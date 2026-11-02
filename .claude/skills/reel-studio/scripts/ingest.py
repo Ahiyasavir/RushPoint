@@ -51,7 +51,7 @@ def probe(p: Path) -> dict:
                 out["w"], out["h"] = out["h"], out["w"]
             def f(x):
                 a, b = (x or "0/1").split("/")
-                return float(a) / float(b or 1)
+                return float(a) / (float(b) or 1)
             out["fps_r"], out["fps_avg"] = round(f(s.get("r_frame_rate")), 3), round(f(s.get("avg_frame_rate")), 3)
             out["vfr"] = abs(out["fps_r"] - out["fps_avg"]) > 0.005   # phones: 29.98 avg vs 30 r is VFR
     return out

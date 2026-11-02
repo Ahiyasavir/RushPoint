@@ -25,6 +25,9 @@ progress bar + ASS captions + mux.
 
 ## timeline.json reference
 
+Shot fields read only by `qa.py`: `"card": {"items": n}` (people must read it: time, captions, sound, centred) and `"screen": true` (a full
+screen graphic: centred). `python test_reelchecks.py` runs the verdicts in `lib/reelchecks.py`.
+
 Top level: `id, title, source, rules[], shots[], captions[], overlays[], sfx[], voice{},
 music{}, openings{}, cover{}, screens{}, proofs[], receipt{}, stair_labels{}, dissolve,
 progress_bar, min_seconds, max_seconds, keep_clip_audio, shelved, todo[]`.

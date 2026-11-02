@@ -13,8 +13,8 @@ happened because something already written was not read.
 
 ## Step 0 · Read before the first command (every time)
 
-1. `references/founder-rules.md`: his standing rules (over 90). They outrank any brief.
-2. `references/lessons-2026-10-17.md` (newest: v2 to v3 of five reels; look at every freeze, ship each reel as its chain finishes, the four notes that became rules 79 to 82, backspaces that blinded two checks, captions from the final cut, no faces in git), `lessons-2026-10-16.md` (street interviews, WhatsApp audio decoded in float, the measured field chain, an exact countdown, parallel work; worked example `engine/examples/street-200/`), `lessons-2026-10-13.md` (white background, the voice chain that keeps his timbre, three pass ingest; section 8 is reel 17: six script rounds, a screen insert hook, his real room cleaned, a retouch, and two 20 minute batches thrown away), `lessons-2026-10-05.md` and `lessons-2026-10-02.md`: what went wrong and the fix.
+1. `references/founder-rules.md`: his standing rules (120). They outrank any brief.
+2. `references/lessons-2026-11-02.md` (newest: seven notes on one reel and the check that now stops each, working to a deadline), `lessons-2026-10-17.md` ( v2 to v3 of five reels; look at every freeze, ship each reel as its chain finishes, the four notes that became rules 79 to 82, backspaces that blinded two checks, captions from the final cut, no faces in git), `lessons-2026-10-16.md` (street interviews, WhatsApp audio decoded in float, the measured field chain, an exact countdown, parallel work; worked example `engine/examples/street-200/`), `lessons-2026-10-13.md` (white background, the voice chain that keeps his timbre, three pass ingest; section 8 is reel 17: six script rounds, a screen insert hook, his real room cleaned, a retouch, and two 20 minute batches thrown away), `lessons-2026-10-05.md` and `lessons-2026-10-02.md`: what went wrong and the fix.
 3. `references/pre-delivery-checklist.md`: the zero notes checklist. **Every cut passes it before it is sent.**
 4. `references/kill-criteria.md`: the seven question test (the seventh: what does the VIEWER get?).
 5. `references/gotchas.md` + `~/.claude/toolkits/video-editing/README.md` (the long list).
@@ -173,6 +173,15 @@ regions, durations), never by hand. Schema: `references/engine.md`. Decide up fr
 - **energy**: a video watched on a phone gets hard cuts, no air between lines and an upbeat bed, also
   when it explains rules (rule 57). Dissolves and a calm bed are for a classroom projector.
 
+**A screen he must read or an incoming call** (`examples/day0-challenge/`): declare it in the timeline. `"card": {"items": n}` on a shot
+people must read, `"screen": true` on any other full screen graphic. QA then checks it is centred on the frame (not pushed left of the
+platform buttons), holds 1 s + 0.5 s per item (at least 3 s), carries no caption, and has sound under it all the way. Items land one by
+one. **The one thing the viewer must do ("החוקים בתיאור") is the largest thing on the card from its first frame and returns on the last
+shot**, never only in a caption.
+
+**Level his voice before touching the music** (rule 120). Mastering is linear, so louder music means a quieter him. Each line gets its own
+gain; QA reports the median and any line 4 dB under it.
+
 ## Step 6 · Iterate on opening A only
 
 ```bash
@@ -198,7 +207,8 @@ group it freezes on whoever stands in front (two of eleven were wrong in the str
 **And read the reel as a stranger who hears it once:** whose face is on screen while who speaks (label it
 when the camera shows someone else, rule 82), what the last line sounds like (sarcasm is not an ending, 81),
 any word that reads as pressure even as a joke (79), any insert that shows a different event (80).
-**A cut with any ✖ in QA is never sent** (rule 55). Walk `pre-delivery-checklist.md`. Only then send it to him
+**A cut with any ✖ in QA is never sent** (rule 55), least of all when he is pressing: `phone_copy.py` refuses it, and refuses a file
+with no matching QA report (`--unchecked` only for a rough cut he asked for). Walk `pre-delivery-checklist.md`. Only then send it to him
 (`SendUserFile`, display render) with a short Hebrew note: what changed, what is open.
 Every piece of feedback that is a RULE (not a one off) goes into `founder-rules.md` and
 the `feedback-reel-edit-rules` memory in the same turn. A bug class that reached him gets a
@@ -209,6 +219,9 @@ the `feedback-reel-edit-rules` memory in the same turn. A bug class that reached
 ```bash
 python variants.py <reel> --final     # the declared openings, covers, master quality, only passing files delivered
 ```
+**Under a deadline** ("חייב להיות מוכן"): every open note in one build, never a partial round. A choice he must compare gets two builds, one
+after the other. A request for audio with an unclear licence: say so at once and offer an alternative or his own recording.
+
 **Several reels, or a round of notes: one chain per reel, in parallel, each shipped as it finishes**
 (he asked to save time; three reels took ~10 minutes instead of ~30): `cuts.py` -> `make_timeline.py` ->
 `variants.py --final` (strict QA included, so a small change needs no preview build) -> deliver -> send.
