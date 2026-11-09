@@ -1855,11 +1855,30 @@ const HE = {
     moreActions: 'כל הפעולות',
     moreActionsAria: ({ team }: { team: string }) => `כל הפעולות לקבוצה ${team}`,
 
+    // ── ההזמנה בראש ריצה חיה (change: creator-activation-funnel) ──
+    invite: {
+      codeLabel: 'קוד הצטרפות',
+      instruction: 'שלחו את הקוד לשחקנים. הם מצטרפים מהטלפון.',
+      shareWhatsApp: 'שיתוף בוואטסאפ',
+      copyLink: 'העתקת קישור',
+      shareMessage: ({ code, link }: { code: string; link: string }) =>
+        `בואו לשחק איתנו! נכנסים כאן: ${link} (קוד: ${code})`,
+      chip: ({ code }: { code: string }) => `קוד הצטרפות: ${code}`,
+      waitingTitle: 'עוד אף אחד לא הצטרף',
+      tryAlone: 'נסו לבד',
+      tryAloneHint: 'פותח את המשחק כמו שחקן, בלי הרשמה.',
+      tryAloneFailed: 'לא הצלחנו לפתוח את המשחק. נסו שוב.',
+    },
+
     // ── שם, הסבר ומצב ריק לכל כרטיס (change: run-console-clarity) ──
     panel: {
       joinShare: {
         title: 'קוד כניסה',
         help: 'הקוד והקישור שהמשתתפים צריכים כדי להצטרף לריצה הזו.',
+      },
+      invite: {
+        title: 'הזמינו שחקנים',
+        help: 'הקוד שהשחקנים מקלידים, קוד QR לסריקה ושיתוף בלחיצה אחת.',
       },
       startTeams: {
         title: 'שליטה בריצה',
@@ -1998,6 +2017,10 @@ const HE = {
     subtitle: 'קישור לצפייה במשחק. מי שמקבל אותו רואה את כל השלבים והמשימות, בלי שהמשחק מתפרסם בגלריה.',
     menuLabel: 'שיתוף',
     createCta: 'יצירת קישור',
+    // creator-activation-funnel: a share link shows the game, it does not start one.
+    nextStepExplain: 'הקישור מראה את המשחק, הוא לא מתחיל ריצה. כדי שחברים ישחקו, הפעילו ריצה ושלחו להם את קוד ההצטרפות.',
+    nextStepLaunch: 'הפעלת ריצה עם קוד הצטרפות',
+    nextStepPlay: 'נסו את המשחק עכשיו',
     creating: 'יוצר…',
     listTitle: 'הקישורים שיצרתם',
     empty: 'עדיין לא יצרתם קישור למשחק הזה.',
@@ -2042,6 +2065,9 @@ const HE = {
     readOnlyHelp: 'זו תצוגה של המשחק כפי שהיוצר בנה אותו. שום דבר כאן לא ניתן לעריכה.',
     answersShown: 'הקישור הזה מציג גם תשובות, רמזים וקודים.',
     notFoundTitle: 'הקישור לא פעיל',
+    // creator-activation-funnel: a dead link still leads somewhere.
+    goneCreate: 'צרו משחק משלכם',
+    goneSignUpAndCreate: 'הירשמו וצרו משחק משלכם',
     notFound: 'הקישור הזה לא קיים או שהוסר. בקשו מהיוצר קישור חדש.',
     revoked: 'היוצר ביטל את הקישור הזה.',
     expired: 'פג התוקף של הקישור הזה.',
@@ -5178,11 +5204,30 @@ const EN: typeof HE = {
     moreActions: 'All actions',
     moreActionsAria: ({ team }: { team: string }) => `All actions for ${team}`,
 
+    // ── The invite that leads a live run (change: creator-activation-funnel) ──
+    invite: {
+      codeLabel: 'Join code',
+      instruction: 'Send this code to your players. They join on their phone.',
+      shareWhatsApp: 'Share on WhatsApp',
+      copyLink: 'Copy link',
+      shareMessage: ({ code, link }: { code: string; link: string }) =>
+        `Come play with us! Join here: ${link} (code: ${code})`,
+      chip: ({ code }: { code: string }) => `Join code: ${code}`,
+      waitingTitle: 'Nobody has joined yet',
+      tryAlone: 'Try it alone',
+      tryAloneHint: 'Opens the game as a player, no sign up.',
+      tryAloneFailed: 'We could not open the game. Try again.',
+    },
+
     // ── A name, an explanation and an empty state per card (change: run-console-clarity) ──
     panel: {
       joinShare: {
         title: 'Access code',
         help: 'The code and link participants need in order to join this run.',
+      },
+      invite: {
+        title: 'Invite players',
+        help: 'The code players type, a QR to scan, and one tap sharing.',
       },
       startTeams: {
         title: 'Run controls',
@@ -5321,6 +5366,10 @@ const EN: typeof HE = {
     subtitle: 'A link that opens the game for reading. Whoever gets it sees every stage and mission, without the game being published to the gallery.',
     menuLabel: 'Share',
     createCta: 'Create a link',
+    // creator-activation-funnel: a share link shows the game, it does not start one.
+    nextStepExplain: 'This link shows the game, it does not start a run. To have friends play, launch a run and send them the join code.',
+    nextStepLaunch: 'Launch a run with a join code',
+    nextStepPlay: 'Try the game now',
     creating: 'Creating...',
     listTitle: 'Your links',
     empty: 'You have not created a link for this game yet.',
@@ -5365,6 +5414,9 @@ const EN: typeof HE = {
     readOnlyHelp: 'This is the game as its creator built it. Nothing here can be edited.',
     answersShown: 'This link also shows answers, hints and station codes.',
     notFoundTitle: 'This link is not active',
+    // creator-activation-funnel: a dead link still leads somewhere.
+    goneCreate: 'Create your own game',
+    goneSignUpAndCreate: 'Sign up and create your own game',
     notFound: 'This link does not exist, or it was removed. Ask the creator for a new one.',
     revoked: 'The creator turned this link off.',
     expired: 'This link has expired.',

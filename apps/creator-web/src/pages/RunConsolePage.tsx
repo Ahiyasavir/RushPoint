@@ -13,7 +13,7 @@ import {
   skipStage, skipTaskForTeam, returnTeamTo, adjustTeamScore, setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, markTeamArrived,
   deactivateFlashMission, reviewFlashMission, acknowledgeAlert, clearTeamOutOfBounds, activateHotZone, deactivateHotZone,
   getRunAnalytics, getRunSummary, getRunHeatmap, getRunFeedbackSummary, createTrackable, getRunTrackables,
-  createZone, deleteZone, getRunZones, hideFeedItem, getRunSurveyResults, getGame,
+  createZone, deleteZone, getRunZones, hideFeedItem, getRunSurveyResults, getGame, launchRun,
   sendTeamChatMessage, sendStaffChannelMessage, reviewStationSubmission, setRunTaskStatus,
   type RunTeamRow, type RunAnalyticsResult, type RunHeatmapResult, type SurveyResultRow,
 } from '../services/calls';
@@ -77,7 +77,7 @@ import {
   summaryChips, CONSOLE_MEDIUM_QUERY, CONSOLE_WIDE_QUERY,
   type PanelId, type RunStatus, type GroupSummary, type SectionId, type RunConsoleSection,
   type ColumnLayout, type SummaryChipKey,
-  sectionIndexPanels,
+  sectionIndexPanels, inviteMode, isLobbyWaiting,
 } from '../lib/runConsoleLayout';
 import { downloadCsv as saveCsv, downloadUrl } from '../lib/downloadFile';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -105,6 +105,9 @@ import {
 } from '../lib/teamAttention';
 import { dialog } from '../components/dialog';
 import { toast } from '../components/toast';
+import { trackFunnel } from '../lib/funnelEvents';
+import { openPlayTab, handOffTestDrive, closePlayTab, testDriveUrl } from '../lib/testDriveHandoff';
+import { TAP_TEXT } from '../lib/interaction';
 import { describeCallFailure } from '../lib/callFeedback';
 import { playAlert, unlockAudio, playUrgent, audioState } from '../lib/sound';
 import { useT, useLanguage } from '../components/LanguageContext';
@@ -1601,6 +1604,9 @@ export default function RunConsolePage() {
         </>
       );
       case 'stationQr': return <StationQrPrint gameId={gameId!} runId={runId!} />;
+      case 'invite': return (
+        <InvitePanel accessCode={activeRun.accessCode} mode={inviteMode(teams.length)} gameId={gameId!} runId={runId!} />
+      );
       case 'broadcast': return <AnnouncementCard ctx={ctx} teams={teams} />;
 
       // Live SOS / alerts — the organizer sees these the moment a team raises one.
@@ -1759,7 +1765,10 @@ export default function RunConsolePage() {
               // Not loaded yet is not "no teams" (overnight 2026-09-29, same fix as the signal strip).
               <Spinner label={t.runConsole.loadingTeams} />
             ) : teams.length === 0 ? (
-              <PanelEmpty panel="teams" />
+              // creator-activation-funnel: a live, loaded, empty lobby is a waiting state with a job.
+              isLobbyWaiting({ status: runStatus, teamCount: 0, teamsLoaded: lastTeamsSyncAt != null || teamsStale })
+                ? <LobbyWaiting accessCode={activeRun.accessCode} gameId={gameId!} runId={runId!} />
+                : <PanelEmpty panel="teams" />
             ) : (() => {
               const rankIndex = new Map((activeRun.leaderboard?.rankings ?? []).map((r, i) => [r.teamId, i + 1]));
               const removedCount = teams.filter((tm) => tm.removed === true).length;
@@ -2739,6 +2748,130 @@ function JoinShare({ accessCode }: { accessCode: string }) {
       )}
       </div>
     </PanelShell>
+  );
+}
+
+// ── Invite and empty lobby (change: creator-activation-funnel) ─────────────────
+// 2026-11-08: four new creators on phones, zero players. One launched and polled an empty lobby
+// for three and a half minutes with nothing on screen saying what to do. The invite now LEADS a
+// live run: full while nobody has joined (code, share, copy, QR, try it alone), a one row chip
+// once a team is in. The WhatsApp share is a plain link, so dismissing it can never raise an error.
+function whatsAppHref(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+function InvitePanel({ accessCode, mode, gameId, runId }: {
+  accessCode: string; mode: 'full' | 'compact'; gameId: string; runId: string;
+}) {
+  const t = useT();
+  const inv = t.runConsole.invite;
+  const link = `${PLAY_URL}/?code=${accessCode}`;
+  const [qr, setQr] = useState('');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { trackFunnel('invite_shown', { gameId, runId }); }, [gameId, runId]);
+  useEffect(() => {
+    if (mode !== 'full') return;
+    QRCode.toDataURL(link, { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''));
+  }, [link, mode]);
+  async function copy() {
+    await copyToClipboard(link, () => {
+      trackFunnel('join_code_copied', { gameId, runId });
+      setCopied(true); setTimeout(() => setCopied(false), 2000);
+    }, t.runConsole.copyFailed);
+  }
+  const share = whatsAppHref(inv.shareMessage({ code: accessCode, link }));
+  const onShare = () => trackFunnel('join_code_shared', { gameId, runId });
+
+  if (mode === 'compact') {
+    return (
+      <Card dataPanel="invite" className="px-3 py-2">
+        {/* One row at 375px (measured): the code button gives way before the share link does. */}
+        <div className="flex flex-nowrap items-center gap-1.5">
+          <Icon name="key" className="w-4 h-4 shrink-0 text-ink-fire" aria-hidden />
+          <button type="button" onClick={copy} className={`${TAP_TEXT} min-w-0 truncate px-1 text-sm font-mono font-semibold text-[--ink-1] hover:text-ink-fire`}
+            aria-label={inv.copyLink}>
+            {copied ? t.runConsole.linkCopied : inv.chip({ code: accessCode })}
+          </button>
+          <a href={share} target="_blank" rel="noopener noreferrer" onClick={onShare}
+            className={`${TAP_TEXT} ms-auto shrink-0 gap-1.5 rounded-lg px-2 text-[13px] font-semibold text-ink-fire hover:bg-[--surface-2]`}>
+            <Icon name="chat" className="w-4 h-4 shrink-0" aria-hidden />
+            {inv.shareWhatsApp}
+          </a>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <PanelShell panel="invite">
+      <div className="text-center">
+        <div className="text-[13px] text-[--ink-3]">{inv.codeLabel}</div>
+        <div className="text-4xl font-mono font-bold text-ink-fire tracking-[0.3em] my-1" dir="ltr">{accessCode}</div>
+        <p dir="auto" className="text-sm text-[--ink-2] mb-3">{inv.instruction}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <a href={share} target="_blank" rel="noopener noreferrer" onClick={onShare}
+            className={`${TAP_TEXT} gap-2 rounded-xl bg-gradient-to-r from-rp-fire to-rp-amber px-4 text-sm font-semibold text-white`}>
+            <Icon name="chat" className="w-4 h-4 shrink-0" aria-hidden />
+            {inv.shareWhatsApp}
+          </a>
+          <Button variant="ghost" className="min-h-11" onClick={copy}>
+            {copied ? t.runConsole.linkCopied : inv.copyLink}
+          </Button>
+        </div>
+        {qr && <img src={qr} alt={t.runConsole.joinQrCode} className="mx-auto mt-3 rounded-lg bg-white p-1.5 w-32 h-32" />}
+        <div className="mt-3 pt-3 border-t border-[--rp-border]">
+          <TryAloneButton gameId={gameId} runId={runId} />
+        </div>
+      </div>
+    </PanelShell>
+  );
+}
+
+/** The teams panel while a live run is empty: the code again, what to do, and a way to see the
+ *  player side right now. Reads only what the console already has; adds no polling. */
+function LobbyWaiting({ accessCode, gameId, runId }: { accessCode: string; gameId: string; runId: string }) {
+  const t = useT();
+  const inv = t.runConsole.invite;
+  useEffect(() => { trackFunnel('lobby_empty_seen', { gameId, runId }); }, [gameId, runId]);
+  return (
+    <div className="rounded-xl bg-[--surface-2] px-3 py-3 text-center" data-testid="lobby-waiting">
+      <p className="text-sm font-medium text-[--ink-1]">{inv.waitingTitle}</p>
+      <div className="text-2xl font-mono font-bold text-ink-fire tracking-[0.3em] my-1" dir="ltr">{accessCode}</div>
+      <p dir="auto" className="text-[13px] text-[--ink-3] mb-2">{inv.instruction}</p>
+      <TryAloneButton gameId={gameId} runId={runId} />
+    </div>
+  );
+}
+
+/** Opens the player side of the same game through the existing test drive launch, with the
+ *  Builder's hand-off: tab opened inside the click, this tab used if the browser blocks it. */
+function TryAloneButton({ gameId, runId }: { gameId: string; runId: string }) {
+  const t = useT();
+  const inv = t.runConsole.invite;
+  const [busy, setBusy] = useState(false);
+  async function tryAlone() {
+    trackFunnel('try_alone_clicked', { gameId, runId });
+    const playTab = openPlayTab();
+    setBusy(true);
+    try {
+      const { accessCode } = await launchRun({ gameId, testDrive: true });
+      handOffTestDrive(playTab, testDriveUrl(PLAY_URL, accessCode));
+    } catch (e) {
+      closePlayTab(playTab);
+      console.error('[runConsole] try alone failed:', e);
+      toast.error(inv.tryAloneFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button variant="subtle" className="min-h-11" loading={busy} onClick={tryAlone}>
+        <Icon name="play" className="w-4 h-4 shrink-0" aria-hidden />
+        {inv.tryAlone}
+      </Button>
+      <p dir="auto" className="text-[13px] text-[--ink-3] mt-1">{inv.tryAloneHint}</p>
+    </>
   );
 }
 

@@ -45,6 +45,7 @@ import { useT } from '../components/LanguageContext';
 import { useLanguage } from '../components/LanguageContext';
 import { useLiveRuns } from '../hooks/useLiveRuns';
 import { liveRunForGame } from '../lib/creatorNav';
+import { trackFunnel } from '../lib/funnelEvents';
 import {
   KNOWN_GAME_COUNT_KEY, ONBOARDING_DISMISSED_KEY, PREVIEWED_STORAGE_KEY, TOUR_FIRST_GAME_KEY, firstGameIdKey,
   buildOnboardingChecklist, knownGameCountKey, readKnownGameCount, readPreviewedGames,
@@ -684,6 +685,7 @@ export default function DashboardPage() {
   }
 
   async function launch(g: Game, opts?: { testDrive?: boolean }) {
+    if (!opts?.testDrive) trackFunnel('launch_clicked', { gameId: g.id });
     // ONE launch rule (change: builder-first-task-flow). These used to be four
     // inline predicates duplicating the Builder's guards, and they had already
     // drifted: the Dashboard never checked for a stage with NO tasks, so it
@@ -1309,6 +1311,8 @@ export default function DashboardPage() {
           gameId={sharingLink.id}
           gameTitle={sharingLink.title}
           onClose={() => setSharingLink(null)}
+          onPlayNow={() => void launchAction.run(sharingLink, { testDrive: true })}
+          onLaunchRun={() => void launchAction.run(sharingLink)}
         />
       )}
 

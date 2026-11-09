@@ -21,6 +21,8 @@ import { instructionsVideoUrl } from '@rushpoint/shared';
 import { printsUrl } from '../lib/printDocs';
 import { CapabilityChecklist } from '../components/StaffCodesPanel';
 import { resolvePlayOrigin, CANONICAL_PLAY_URL } from '@rushpoint/shared';
+import { openPlayTab, handOffTestDrive, closePlayTab, testDriveUrl } from '../lib/testDriveHandoff';
+import { trackFunnel } from '../lib/funnelEvents';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, MeasuringStrategy,
   useSensor, useSensors,
@@ -330,6 +332,9 @@ export default function BuilderPage() {
     if (justCreated.current) nav(location.pathname + location.search, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // creator-activation-funnel: one funnel step per game opened, so "launched, then went back to
+  // editing" can be told apart from an autosave flush in the log.
+  useEffect(() => { if (gameId) trackFunnel('builder_opened', { gameId }); }, [gameId]);
   const { user } = useAuth();
   const t = useT();
   const b = t.builder;
@@ -717,6 +722,7 @@ export default function BuilderPage() {
 
   async function saveAndLaunch(testDrive = false) {
     if (!game) return;
+    if (!testDrive) trackFunnel('launch_clicked', { gameId: game.id });
     // A TEST DRIVE opens the participant app, not the organizer console
     // (change: test-drive-straight-to-play). "בדיקה" means "show me my game the
     // way a player sees it"; the console — a QR code and the live-ops panel — is
@@ -820,7 +826,7 @@ export default function BuilderPage() {
       if (choice.kind === 'open') { nav(`/run/${choice.run.gameId}/${choice.run.runId}`); return; }
       if (choice.kind === 'cancel') return;
     }
-    const playTab = testDrive ? window.open('about:blank', '_blank') : null;
+    const playTab = testDrive ? openPlayTab() : null;
     // True once the tab has been sent somewhere real. Every path that ends
     // WITHOUT handing off closes it, so a failed save can't strand the creator on
     // a blank tab.
@@ -828,7 +834,7 @@ export default function BuilderPage() {
     // A late failure explains itself in the Builder tab, so close the blank one
     // FIRST — otherwise the alert is invisible behind the tab the browser just
     // focused, which is the exact trap this whole ordering exists to avoid.
-    const closePlayTab = () => { if (!handedOff) { try { playTab?.close(); } catch { /* already gone */ } } };
+    const closeUnusedPlayTab = () => { if (!handedOff) closePlayTab(playTab); };
     window.clearTimeout(saveTimer.current);
     // Show the liftoff overlay for the whole save+launch wait, and always clear it
     // in a `finally` so a save/readiness refusal or an error can never leave it
@@ -837,7 +843,7 @@ export default function BuilderPage() {
     setLaunching(true);
     try {
       // Don't launch on top of a failed save — the run would use stale/unsaved data.
-      if (!(await save())) { closePlayTab(); await dialog.alert(b.saveFailed); return; }
+      if (!(await save())) { closeUnusedPlayTab(); await dialog.alert(b.saveFailed); return; }
       try {
         const { runId, accessCode } = await launchRun({ gameId: game.id, testDrive });
         // composer-v2-taste: every mission still in a game that really launches is a "yes, this kind".
@@ -850,23 +856,14 @@ export default function BuilderPage() {
         // Launch succeeded — now it's safe to burn the one-time first-launch gate.
         if (needFirstLaunchConfirm) markFirstLaunchConfirmed(user?.uid);
         if (testDrive) {
-          // `testdrive` asks play-web to join without the registration form. It is
-          // a hint only — the server's run.isTestDrive is what actually authorizes
-          // it (see lib/testDriveAutoJoin.ts).
-          const url = `${PLAY_URL}/?code=${encodeURIComponent(accessCode)}&testdrive=1`;
-          if (playTab) {
-            playTab.location.replace(url);
-            try { playTab.opener = null; } catch { /* cross-origin once navigated */ }
-            handedOff = true;
-          }
-          // Popup blocked: send this tab instead, so the button still does what it
-          // says rather than silently doing nothing.
-          else { handedOff = true; window.location.assign(url); }
+          // Popup blocked: handOffTestDrive sends this tab instead (lib/testDriveHandoff.ts).
+          handedOff = true;
+          handOffTestDrive(playTab, testDriveUrl(PLAY_URL, accessCode));
           return;
         }
         nav(`/run/${game.id}/${runId}`);
       } catch (e) {
-        closePlayTab();
+        closeUnusedPlayTab();
         const msg = e instanceof Error ? e.message : '';
         // Out of free runs + credits → offer to open the wallet. In free mode
         // launches never fail for billing, so just surface any other error.
@@ -880,7 +877,7 @@ export default function BuilderPage() {
         }
       }
     } finally {
-      closePlayTab();
+      closeUnusedPlayTab();
       setLaunching(false);
     }
   }
@@ -1612,7 +1609,8 @@ export default function BuilderPage() {
       </header>
 
       {shareOpen && game && (
-        <ShareLinkDialog gameId={game.id} gameTitle={game.title} onClose={() => setShareOpen(false)} />
+        <ShareLinkDialog gameId={game.id} gameTitle={game.title} onClose={() => setShareOpen(false)}
+          onPlayNow={() => void saveAndLaunch(true)} onLaunchRun={() => void saveAndLaunch()} />
       )}
 
       {/* ── Persistent failed-save banner ──────────────────────────────────

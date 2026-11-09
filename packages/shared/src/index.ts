@@ -162,6 +162,8 @@ export * from './gameTemplates';
 export * from './galleryFilter';
 // Time on site accounting (change: admin-engagement-and-outreach).
 export * from './engagement';
+// Creator funnel steps reported to the API log (change: creator-activation-funnel).
+export * from './funnelEvents';
 // Operator notes on a creator (change: admin-user-notes).
 export * from './adminNotes';
 // Admin-only creator activity rollup — pure aggregation, no Firestore/Auth I/O

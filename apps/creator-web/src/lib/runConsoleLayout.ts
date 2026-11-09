@@ -13,6 +13,8 @@
 export type PanelId =
   // run-console-simplify: "עכשיו", the one list of everything waiting for the organizer.
   | 'inbox'
+  // creator-activation-funnel: the join code, QR and share actions, leading a live run.
+  | 'invite'
   | 'joinShare' | 'stationQr' | 'startTeams' | 'alerts' | 'broadcast' | 'liveMap'
   | 'teams' | 'liveStandings' | 'finalStandings'
   | 'hotZone' | 'flashMission' | 'trackables' | 'zones' | 'taskAvailability'
@@ -98,6 +100,10 @@ export const PANEL_GROUP: Record<PanelId, GroupId> = {
   // (start, refresh standings, invite staff, the late-join switch).
   startTeams: 'primary',
   alerts: 'primary',
+  // creator-activation-funnel (2026-11-08: four new creators, zero players). Pinned for the whole
+  // live run, because a late joiner can arrive at any moment; FULL and first while nobody has
+  // joined, a compact chip after (inviteMode). The chip is one row, so the zone stays small.
+  invite: 'primary',
 
   teams: 'teamsAndScores',
   // Moved out of the pinned zone: the map is where you look at the TEAMS.
@@ -173,6 +179,7 @@ function isPanelVisible(id: PanelId, s: RunConsoleState): boolean {
     // run-console-simplify: the inbox is the live console's home; it says "all calm" when empty.
     case 'inbox': return live;
     case 'joinShare': return true;
+    case 'invite': return s.status === 'live';
     case 'stationQr': return true;
     case 'startTeams': return live;
     case 'alerts': return s.alertCount > 0;
@@ -477,7 +484,7 @@ export type ColumnCount = 1 | 2 | 3;
  */
 export const PANEL_PRIORITY: PanelId[] = [
   // Incident response.
-  'alerts', 'inbox', 'startTeams', 'teams', 'liveStandings', 'broadcast', 'liveMap',
+  'alerts', 'inbox', 'startTeams', 'invite', 'teams', 'liveStandings', 'broadcast', 'liveMap',
   // Work queues with a human in the loop. The staff channel ranks ABOVE the team
   // chat: a marshal writing here is a staff member reporting a problem or asking
   // for a decision, which is a higher-urgency signal than a participant question.
@@ -576,8 +583,10 @@ function assignWithPriority(
  */
 export function pinnedPanelIds(plan: RunConsolePlan, opts: { teamCount: number }): PanelId[] {
   const panels = pinnedPanels(plan);
+  // creator-activation-funnel: while nobody has joined, the invite is the ONLY thing the organizer
+  // is doing, so it leads even an open alert.
   const rank = opts && opts.teamCount === 0
-    ? (id: string) => (id === 'joinShare' ? -1 : panelPriority(id))
+    ? (id: string) => (id === 'invite' ? -2 : id === 'joinShare' ? -1 : panelPriority(id))
     : panelPriority;
   return [...panels]
     .map((id, index) => ({ id, index }))
@@ -646,4 +655,21 @@ export const SECTION_INDEX_MIN_PANELS = 3;
 export function sectionIndexPanels(panels: readonly PanelId[] | null | undefined): PanelId[] {
   const list = Array.isArray(panels) ? panels : [];
   return list.length >= SECTION_INDEX_MIN_PANELS ? [...list] : [];
+}
+
+
+// ── Invite and empty lobby (change: creator-activation-funnel) ───────────────
+//
+// 2026-11-08: one new creator launched and polled an empty lobby for three and a half minutes,
+// another launched and went back to editing. Nothing on the console said what to do next.
+
+/** Full while nobody has joined; a compact chip once anyone has. Junk reads as full. */
+export function inviteMode(teamCount: number): 'full' | 'compact' {
+  return Number.isFinite(teamCount) && teamCount > 0 ? 'compact' : 'full';
+}
+
+/** A live run whose teams have LOADED and number zero: the waiting state, not a blank list.
+ *  Not loaded yet is a spinner, never "nobody came". */
+export function isLobbyWaiting(s: { status: RunStatus; teamCount: number; teamsLoaded: boolean }): boolean {
+  return s.status === 'live' && s.teamsLoaded && s.teamCount === 0;
 }

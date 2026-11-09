@@ -24,6 +24,7 @@ import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { getSharedGame, duplicateGame, launchSharedRun } from '../services/calls';
 import { SHARE_RETURN_KEY } from '../lib/publicCreatorPath';
 import { Icon } from '../components/Icon';
+import { goneAction } from '../lib/sharedGameGone';
 
 const RoutePreviewMap = lazyWithRetry('sharedRouteMap', () => import('../components/RoutePreviewMap'));
 
@@ -127,6 +128,7 @@ export default function SharedGamePage({ token: tokenProp, signedIn = true }: {
   }
 
   if (state.phase === 'gone') {
+    const action = goneAction(state.reason, signedIn, import.meta.env.BASE_URL || '/');
     return (
       <div className="max-w-md mx-auto py-20 text-center">
         <div className="mb-3 flex justify-center text-[--ink-3]" aria-hidden="true"><Icon name="link" className="w-10 h-10" /></div>
@@ -134,6 +136,11 @@ export default function SharedGamePage({ token: tokenProp, signedIn = true }: {
         <p className="text-sm text-[--ink-3]">
           {state.reason === 'revoked' ? g.revoked : state.reason === 'expired' ? g.expired : g.notFound}
         </p>
+        {/* creator-activation-funnel: a way forward, never back to this dead link. A full page load
+            on purpose: signed out, AuthGate then shows sign in; signed in, the dashboard. */}
+        <Button className="mt-5 min-h-11" onClick={() => window.location.assign(action.href)}>
+          {action.label === 'create' ? g.goneCreate : g.goneSignUpAndCreate}
+        </Button>
       </div>
     );
   }

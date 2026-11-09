@@ -15162,6 +15162,34 @@ async function main() {
       { codeIn: ['functions/unauthenticated'] });
   }); // scenario: reportClientEvent
 
+  // change: creator-activation-funnel. The console reports a CLOSED set of funnel steps so a cohort's
+  // path from built game to first player can be read from the log. Signed-in callers only, one log
+  // line, no document: the module imports no database handle at all (pinned structurally, with the
+  // payload checks, by scripts/test-funnel-events.ts), so "zero writes" holds by construction rather
+  // than by an op count this suite cannot see.
+  await scenario('recordFunnelEvent (creator funnel steps)', async () => {
+    const funnelCreator = makeParty('funnel-creator');
+    await signInAnonymously(funnelCreator.auth);
+    for (const event of ['builder_opened', 'launch_clicked', 'invite_shown', 'join_code_copied', 'join_code_shared',
+      'share_link_created', 'share_link_copied', 'try_alone_clicked', 'lobby_empty_seen']) {
+      const res = await funnelCreator.call('recordFunnelEvent', { event, gameId: 'g-e2e', runId: 'r-e2e' });
+      check(`recordFunnelEvent: ${event} is accepted`, res?.ok === true, JSON.stringify(res));
+    }
+    await expectError('recordFunnelEvent: an unknown event is refused',
+      funnelCreator.call('recordFunnelEvent', { event: 'game_deleted' }),
+      { codeIn: ['functions/invalid-argument'] });
+    await expectError('recordFunnelEvent: an over long id is refused',
+      funnelCreator.call('recordFunnelEvent', { event: 'invite_shown', runId: 'x'.repeat(129) }),
+      { codeIn: ['functions/invalid-argument'] });
+    await expectError('recordFunnelEvent: a free text field is refused, never logged',
+      funnelCreator.call('recordFunnelEvent', { event: 'builder_opened', note: 'Dana from school' }),
+      { codeIn: ['functions/invalid-argument'] });
+    const stranger = makeParty('funnel-stranger'); // never signed in
+    await expectError('recordFunnelEvent: a caller with no sign-in is refused',
+      stranger.call('recordFunnelEvent', { event: 'builder_opened' }),
+      { codeIn: ['functions/unauthenticated'] });
+  }); // scenario: recordFunnelEvent
+
   await scenario('route after: a full station waits for its slot, never vanishes', async () => {
     // Found by the 8 team load sim (22.10, 2 runs in 7): a team sent to a station "after this mission"
     // found it full when it became free, the queue dropped itself in silence, the team was handed

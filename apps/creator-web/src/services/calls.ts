@@ -1,6 +1,6 @@
 // Typed wrappers around every creator-facing Cloud Function callable.
 import { callable, publicCallable } from './api';
-import type { WaivableKind, RunEventDetails, PrintRecordKey } from '@rushpoint/shared';
+import type { WaivableKind, RunEventDetails, PrintRecordKey, FunnelEvent } from '@rushpoint/shared';
 import type {
   Game,
   StaffCapability,
@@ -497,6 +497,13 @@ export const recordEngagement = callable<
   { deltaMs: number },
   { ok: boolean; applied: number }
 >('recordEngagement');
+
+// Creator funnel step (change: creator-activation-funnel). One structured log line on the
+// server, no document. Call it through lib/funnelEvents.ts, which never lets it throw.
+export const recordFunnelEvent = callable<
+  { event: FunnelEvent; gameId?: string; runId?: string },
+  { ok: boolean }
+>('recordFunnelEvent');
 
 // Private operator note about one creator (change: admin-user-notes). Admin only.
 // An empty `note` CLEARS it (the server deletes the document rather than storing a blank).
