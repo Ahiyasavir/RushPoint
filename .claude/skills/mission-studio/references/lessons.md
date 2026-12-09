@@ -5,6 +5,146 @@ the skill now catches it. **Add an entry after every round of feedback** (SKILL.
 
 ---
 
+## 2026-12-09 · Hanukkah race, seventh version: "you rely on things we don't have"
+
+### L55 · Inventory first: only what is certain to exist; and "סוחף" beats "clever"
+**His words:** "אין לי מנעול, אין לי פח שמן, אתה מתבסס על דברים שאין לנו. בנוסף זה לא מספיק סוחף
+בני נוער". Earlier the same night: "צריך להיות במשימות משהו שיגרום לנוער להתרגש, לצחוק, לחייך,
+להסתקרן".
+**Rules:** (1) Before designing an event, write the inventory and design ONLY from it: the teens,
+their phones, the street and its people, the stickers on the teams, and the plants he named. A
+"from home" prop (lock, box, paper, a jar) is an assumption until he confirms it. (2) After two
+rejected rounds, stop polishing full plans: show many one line concepts and let him pick, then
+build only from his picks. Seven full rewrites cost him an evening.
+
+---
+
+## 2026-12-09 · Hanukkah race, fourth batch: two kept, three dropped
+
+### L54 · Ask "would a teen get excited?", not "is it clever?"; and a dare must be one step, not a campaign
+**His words:** 8 ways to show eight: "נראלך שנוער התלהב מזה?". A hanukkiah of 8 lights with no phone:
+"זה לא חכם ולא מובן בכלל". Paratroopers at the Wall recreation: "אהבתי". Recruit 8 strangers to march
+and sing: "נשמע מורכב קצת, לא בטוח שיהיה להם אומץ לעשות את זה". The teleshop ad passed with no note.
+**Rules:** (1) A clever constraint with no payoff on camera (a list of eights) is a worksheet.
+(2) If the instruction needs the clever answer explained to be understood, it is unclear, not
+smart (L3). (3) A dare with strangers is ONE ask of one or two people (a testimonial, a dance, a
+dare he loved before); recruiting a crowd is a campaign teens will not start. (4) A famous photo
+recreation with improvised props keeps winning (Beatles, Last Supper, the paratroopers).
+
+---
+
+## 2026-12-09 · Hanukkah race, third batch: "the plants" rejected on logistics and spirit
+
+### L53 · Every mission needs a creative element that bonds, amuses and makes them think; plants are scarce
+**His words:** "אין לי מספיק שתולים בשביל זה". On tailing a courier: "לא טוב, הקבוצה מסומנת
+במדבקות, הוא יכול לזהות אותם בלי בעיה". On a finale where all teams flash at him: "סיום מטופש
+מאוד". Then: "חייב להיות משהו מעניין, בכל משימה צריך איזה אלמנט יצירתי, שיגרום לקבוצה להתגבש,
+לצחוק, לחשוב, לצאת מהקופסא".
+**Rules:**
+1. A plant is a scarce resource: budget ONE or two per event and spend them on the single
+   mission that needs a human (his light contact). Every other mission must run with no staff.
+2. At his events teams wear stickers, so any mechanic that needs a team to be anonymous (tailing,
+   blending in, a spy who must not recognise them) is dead on arrival.
+3. A finale is a peak (Kahneman), so it must be the strongest mission, not a ceremony. A
+   gesture toward the organiser is a ceremony.
+4. **His five part test, for EVERY mission:** a creative element; the team bonds (everyone is
+   needed); they laugh; they think; the obvious answer is not the best one (out of the box).
+   Taskmaster style tasks fit it best: precise wording, a constraint that removes the easy path,
+   and a clever answer the team has to find.
+**Detect:** write the five words next to each draft and fill each with the concrete thing that
+delivers it. A blank is a rewrite.
+
+---
+
+## 2026-12-09 · Hanukkah race, second batch also rejected; he described the mission he wants
+
+### L52 · The mission he connects to: decode a place, signal a hidden plant, the dark answers back
+**His words:** "אני לא מספיק אהבתי את המשימות, הינה משימה נגיד שאני כן מתחבר אליה, הקבוצה הולכת
+למקום (מקום שהם יצטרכו לפענח) ויש מישהו שעומד רחוק מהם. עכשיו הם צריכים לאותת עם פלש בפלאפון
+איזשהו סדר מסוים... השתול שלנו שמתחבא שם מאותת להם בחזרה כמות איטוטים... זאת נגיד משימה חזקה".
+**What batch 2 got wrong:** it had Morse, but PASSIVE (decode a looping beacon) and a Milgram
+stare, a freeze and a trailer. He wants the five parts of his example together:
+1. **Earn the place**: they must DECODE where to go, not be pinned there.
+2. **A hidden human who is in on it** (a plant). The street contains a secret, and only they know.
+3. **A protocol they perform exactly** (a pattern), at a distance, with what they hold.
+4. **The world answers back**: they signal into the dark, and somewhere a light replies. That
+   reply is the peak moment.
+5. **It yields a piece of something** (digits of a code), counted under pressure.
+Same family as everything else he loved: the agent's whisper, the liar vendors, Morse between
+halves. A spy movie in a real street, with real people in on it.
+**Rule:** for a race he calls important, design the missions as CONTACTS: each one is a covert
+exchange with a plant (staff or a recruited vendor) behind a decoded place, a password or a
+protocol, and a reply that must be read. Vary the CHANNEL (light, whisper, a vendor's line,
+following a courier), never the DNA. Stunts and creation tasks are at most the garnish.
+**Detect:** for each mission ask: who is hiding, what do they have to do exactly to make that
+person answer, and what does the answer give them? No hidden person ⇒ not this family.
+
+---
+
+## 2026-12-09 · Hanukkah race (10.12), first batch: "לא מספיק מעניינות"
+
+### L51 · A theme is a costume, not a mechanic: start from the mechanism, then dress it in the holiday
+**His words:** "אלה משימות לא מספיק מעניינות, אני רוצה שתחזור למחקר שלך של איך ליצור משימות
+מעניינות לבני נוער".
+**What I did:** I started from Hanukkah FACTS (gematria of the dreidel, Hillel and Shammai streets,
+the sons of Mattathias, Rosh Chodesh with no moon) and bolted the bank's commonest moves onto them.
+Count of the eight: four were "ask a stranger for X" (a story on one foot, sufganiya vs latke,
+shalom in 8 languages, names of the sons), two were trivia or arithmetic (gematria, the moon), one
+a human pose (the hanukkiah), one a known classic (mislabeled jars). Every one passed the lint.
+**Why it failed:** trivia is the least accepted trope in the research, and four stranger asks in
+one race is one mechanic four times. The theme was clever; the missions were not. A clever FACT
+behind a mission is not a clever MISSION.
+**Rule:** for an event theme, list the mechanism first (L50: signalling, codes, deduction, split
+information, rule discovery, a real experiment, a rival in real time), and only then ask what
+in the theme can carry it. Per batch: at most ONE "ask a stranger for something", ZERO missions
+whose core is knowing or looking up a fact, and at least half the missions must pass two items
+of the cool test (cool-vs-troll section 2) on the mechanism alone, with the theme removed.
+**Detect:** in step 2, write each concept's four word mechanic, then delete the holiday words: if
+what is left is "ask a stranger", "answer a question" or "pose for a photo", it is not the
+mission he asked for. The lint cannot see this; only the mechanic count can.
+
+---
+
+## 2026-11-04 · Round 3 verdicts: three rejected, one idea loved
+
+### L50 · "Original" is not enough: the third round was a different idea each, and all three were weak
+**His words:** reflection photo: "זה נראלי לגיל 11 עד 13 וגם זה לא כזה מפוצץ". AI or real: "לא כזה
+מוצלח". Compass bearing: "גם לא כזה מוצלח". Flashlight Morse between two halves (which I had DROPPED
+as "night only"): "זה גאונייי, לאאאא תעשה את זה". Then: "תעשה מחקר ותכין משימות חכמות הפעם".
+**What I got wrong:** (1) I killed his favourite idea on a logistics objection (only at night) that is
+just a tag (`evening`/dark), not a reason to drop it; an objection that restricts WHEN a mission can
+run is a tag, an objection that deletes the point is a kill (L2). (2) I filled the round with
+physical or craft tasks (a pose in a window, a walk, a prep-heavy collage) while he wanted a clever
+MECHANISM. (3) A photo of the team posing is a kid game by his reading (L23), even with a clock.
+**What he rewards:** two physically separated halves that must communicate through a channel they
+build or decode (Morse by light, the split code). Brainy, a secret, a system that works. "חכם" means
+the cleverness is in the mechanism, not in a prop or a pose.
+**Rule:** when he asks for "smart", generate from SIGNALLING, CODES, DEDUCTION and SPLIT INFORMATION,
+and write the four word mechanic first. Before dropping an idea he liked or an idea that excites
+the brief, ask whether the objection is a tag. Never repeat a reflection or a bearing walk.
+
+---
+
+## 2026-11-04 · New teen batch: "מגניב, לא טרול, ומקורי"
+
+### L49 · Original means a new MECHANIC, not a new topic
+**His words:** "המשימות צריכות להיות מאוד מאוד מגניבות, לא משהו שיהיה טרול אצל הנוער, היעד גילאי 14 עד
+17" and, mid-task, "אני רוצה משימות מקוריות שהן לא אותו סגנון של מה שהיה פה עד עכשיו".
+**What I found reading the 186 entries:** they are almost all one of seven moves: find an object and
+photograph it, ask a stranger for something, strike a pose, a film parody, an in-camera trick, a
+riddle, a home chore; about 70 percent are photo or video proof. A "new" mission that is one of
+those with a fresh topic reads to him as the same style.
+**Rule:** compare by mechanic (four words), not by subject. The families the bank lacked are in
+`cool-vs-troll.md` section 4. Check the proof type too: prefer numeric, quiz, geofence with a clock
+and station codes.
+**Detect:** step 2 now requires the four word mechanic for each survivor, and a bank scan for it.
+**Also:** "cool" and "troll" are defined with a test each in `cool-vs-troll.md`; the troll test is the
+classmate who is not on the team watching the clip (cringe is vicarious embarrassment).
+**Status:** the six missions from this round are drafts, not his verdicts. Do not treat them as
+approved until he reads them.
+
+---
+
 ## 2026-10-22 · After the review: the bank must grow, and be richly tagged
 
 ### L48 · Every approved mission goes into the bank, with every tag that is true of it

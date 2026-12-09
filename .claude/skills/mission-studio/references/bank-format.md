@@ -50,7 +50,15 @@ every such action gets a Quick Setup step (bilingual prompt "עברית\n\nEngli
 The old rule 71 gate ("a crowded photo mission must say ask permission") was removed on
 2026-10-22 at his request; do not re-add the phrase or the gate.
 
+## Also required: a rating
+Every new key needs a line in `BANK_QUALITY` (`apps/creator-web/src/lib/missionQuality.ts`), 1 to 5
+from his verdict (3 when he approved in bulk without notes). `scripts/test-mission-quality.ts`
+fails, and `npm test` with it, if a key is unrated.
+
 ## Tests to run after editing
+```bash
+npx tsx scripts/test-mission-quality.ts
+```
 ```bash
 npx tsx scripts/test-task-bank.ts
 npx tsx scripts/test-task-bank-tag-laws.ts

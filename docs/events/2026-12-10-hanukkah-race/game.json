@@ -1,0 +1,470 @@
+{
+  "format": "rushpoint.game",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-09T12:15:35.528Z",
+  "game": {
+    "title": "מרוץ חנוכה 10.12",
+    "description": "מרוץ חנוכה בלב ירושלים. 5 משימות לקבוצה, ובסוף קרב היציעים בכיכר ספרא.",
+    "mode": "team",
+    "scoringPreset": "fixed_points_speed",
+    "autoStartLateJoiners": true,
+    "safeZone": {
+      "center": {
+        "lat": 31.782,
+        "lng": 35.221
+      },
+      "radiusMeters": 550
+    },
+    "instructions": {
+      "title": "לפני שיוצאים",
+      "bodyHe": "נשארים ביחד כל הזמן. אף אחד לא הולך לבד, אף פעם.\nחוצים רק במעבר חצייה, גם את מסילת הרכבת ביפו. לא רצים על הכביש.\nמכבדים אנשים: מבקשים בנימוס, ומי שלא רוצה, אומרים תודה וממשיכים. לא נכנסים לעסקים ולא קונים כלום.\nלא מטפסים ולא נוגעים בפסלים.\nבמצב מצוקה לוחצים SOS, והצוות מגיע.\nב 20:05 בכיכר ספרא: הקבוצה שמביאה הכי הרבה בני נוער מקבלת נקודות, ואחר כך יש טורניר. פותחים קבוצת ווצאפ ומוסיפים רק בני נוער בגילכם.\nב 20:20 כולם בכיכר ספרא."
+    },
+    "stages": [
+      {
+        "id": "h-where",
+        "order": 0,
+        "title": "איפה זה?",
+        "isFinal": false,
+        "requiredTaskCount": 1,
+        "narrative": {
+          "intro": {
+            "title": "איפה זה?",
+            "bodyHe": "תמונה של מקום בעיר. תמצאו אותו, ותעשו שם משהו."
+          }
+        },
+        "tasks": [
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "lion",
+            "title": "איפה האריה?",
+            "description": "תצלמו את כל הקבוצה בתנוחה של האריה שעל הגג: כנפיים פרושות וכף אחת על הספר.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "adminNotes": "בניין ג'נרלי. האריה המכונף על הגג. מצלמים מלמטה, לא מטפסים ולא עולים לגג."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 2,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "coordinates": {
+              "lat": 31.78036,
+              "lng": 35.22178
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 60,
+            "hideLocation": true,
+            "locationClue": "תמצאו את המקום שבתמונה. הוא במרחק הליכה מכם.",
+            "hint": "גג של בניין ביפו, ליד שלומציון.",
+            "hintPenalty": 50
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "harp",
+            "title": "איפה הנבל?",
+            "description": "תצלמו סרטון של 10 שניות: כל הקבוצה מנגנת על הנבל בלי לגעת בו, ואחד מכם מנצח על התזמורת.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "captureKind": "video",
+              "videoMaxSeconds": 20,
+              "adminNotes": "כיכר המוזיקה, פסל הנבל עם המזרקה. אסור לגעת או לטפס על הפסל."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 2,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "coordinates": {
+              "lat": 31.78066,
+              "lng": 35.21946
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 60,
+            "hideLocation": true,
+            "locationClue": "תמצאו את המקום שבתמונה. הוא במרחק הליכה מכם.",
+            "hint": "כיכר קטנה בנחלת שבעה, עם מסעדות.",
+            "hintPenalty": 50
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "door",
+            "title": "איפה הדלת?",
+            "description": "תצלמו את הקבוצה על המדרגות כמו תמונה משפחתית מלפני מאה שנה, בלי חיוך.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "adminNotes": "בית טיכו, הכניסה עם הקשת. מצלמים על המדרגות החיצוניות בלבד, לא נכנסים לבית."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 2,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "coordinates": {
+              "lat": 31.78351,
+              "lng": 35.21977
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 60,
+            "hideLocation": true,
+            "locationClue": "תמצאו את המקום שבתמונה. הוא במרחק הליכה מכם.",
+            "hint": "בית אבן ברחוב הרב קוק.",
+            "hintPenalty": 50
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "gate",
+            "title": "איפה השער?",
+            "description": "תצלמו את הקבוצה מתחת לשער כמו עטיפה של אלבום ראשון של להקה.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "adminNotes": "חצר פיינגולד, השער המעוטר. מצלמים מהמעבר, לא נכנסים לעסק."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 2,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "coordinates": {
+              "lat": 31.78041,
+              "lng": 35.22046
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 60,
+            "hideLocation": true,
+            "locationClue": "תמצאו את המקום שבתמונה. הוא במרחק הליכה מכם.",
+            "hint": "חצר נסתרת שנכנסים אליה מרחוב יפו.",
+            "hintPenalty": 50
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "domes",
+            "title": "איפה הכיפות?",
+            "description": "תצלמו את הקבוצה כך שכל אחד נראה כאילו הוא מחזיק כיפה אחת על כף היד.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "adminNotes": "הכנסייה הרוסית (השילוש הקדוש). הטריק: פרספקטיבה, מרחיקים את הכיפות מהמצלמה. מצלמים מהמדרכה."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 2,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "coordinates": {
+              "lat": 31.78155,
+              "lng": 35.22286
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 80,
+            "hideLocation": true,
+            "locationClue": "תמצאו את המקום שבתמונה. הוא במרחק הליכה מכם.",
+            "hint": "כיכר מוסקבה, במגרש הרוסים.",
+            "hintPenalty": 50
+          }
+        ]
+      },
+      {
+        "id": "h-underground",
+        "order": 1,
+        "title": "המחתרת",
+        "isFinal": false,
+        "requiredTaskCount": 2,
+        "exclusiveGroups": [
+          {
+            "id": "signal-site",
+            "taskIds": [
+              "signalA",
+              "signalB"
+            ]
+          }
+        ],
+        "narrative": {
+          "intro": {
+            "title": "המחתרת",
+            "bodyHe": "המכבים היו מחתרת. הערב איש הקשר שלנו מחכה במדרחוב."
+          }
+        },
+        "tasks": [
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "contact",
+            "title": "איש הקשר",
+            "description": "איש הקשר שלנו עומד באמצע מדרחוב בן יהודה: כובע צמר כתום, צעיף ירוק ומשקפי שמש. תשאלו אותו \"יש לך שמן מהפך הקטן?\", והוא ילחש לכם פעם אחת את האות שלכם ואת הקוד. אסור לכתוב ואסור לצלם.",
+            "type": "smart_station",
+            "smart": {
+              "enabled": true,
+              "verificationType": "code_verification",
+              "secretCode": "4721",
+              "codeInputLabel": "הקוד של איש הקשר",
+              "adminNotes": "שתול 1. כובע צמר כתום, צעיף ירוק, משקפי שמש, עומד באמצע המדרחוב. למי ששואל \"יש לך שמן מהפך הקטן?\" הוא לוחש פעם אחת, ולא חוזר: האות \"קצר, ארוך, קצר קצר\" והקוד 4721. מי שלא שאל את המשפט הנכון לא מקבל כלום. אסור שיכתבו או יצלמו."
+            },
+            "pointValue": 150,
+            "maxConcurrentTeams": 2,
+            "timeLimitMinutes": 6,
+            "estimatedMinutes": 4,
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 120
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "signalA",
+            "title": "האות",
+            "description": "תכוונו את הפנס אל החושך ותאותתו את האות שאיש הקשר לחש לכם. השתול שלנו מסתתר כאן, ואם יראה אתכם יענה בהבהובים: ארוך זה התחלה, ואחריו שלוש ספרות.",
+            "type": "smart_station",
+            "smart": {
+              "enabled": true,
+              "verificationType": "code_verification",
+              "secretCode": "231",
+              "attemptLimit": 1,
+              "codeInputLabel": "שלוש הספרות",
+              "adminNotes": "שתול 2, מגרש הרוסים (ירגב צגפחמי באתב\"ש). מוסתר במרחק 40 עד 80 מטר מהכנסייה, עם פנס. עונה רק לאות \"קצר, ארוך, קצר קצר\". התשובה: הבהוב ארוך, הפסקה, שני הבהובים קצרים, הפסקה, שלושה, הפסקה, אחד, הפסקה, שוב ארוך, ומההתחלה. הקוד 231. לא עונה לאות אחר."
+            },
+            "pointValue": 300,
+            "maxConcurrentTeams": 1,
+            "timeLimitMinutes": 8,
+            "estimatedMinutes": 6,
+            "coordinates": {
+              "lat": 31.78155,
+              "lng": 35.22286
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 90,
+            "hideLocation": true,
+            "locationClue": "המקום: ירגב צגפחמי. מפענחים כמו ירמיהו, שכתב ששך וכיוון לבבל.",
+            "hint": "הכלל: האות הראשונה באלפבית מתחלפת באחרונה, השנייה בלפני אחרונה, וכן הלאה. א הופך ל ת, ב הופך ל ש.",
+            "hintPenalty": 50,
+            "unlockAfterTaskIds": [
+              "contact"
+            ]
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "signalB",
+            "title": "האות",
+            "description": "תכוונו את הפנס אל החושך ותאותתו את האות שאיש הקשר לחש לכם. השתול שלנו מסתתר כאן, ואם יראה אתכם יענה בהבהובים: ארוך זה התחלה, ואחריו שלוש ספרות.",
+            "type": "smart_station",
+            "smart": {
+              "enabled": true,
+              "verificationType": "code_verification",
+              "secretCode": "412",
+              "attemptLimit": 1,
+              "codeInputLabel": "שלוש הספרות",
+              "adminNotes": "שתול 3, כיכר ספרא (למלג חוגת באתב\"ש). מוסתר במרחק 40 עד 80 מטר מהרחבה, עם פנס. עונה רק לאות \"קצר, ארוך, קצר קצר\". התשובה: הבהוב ארוך, הפסקה, ארבעה הבהובים, הפסקה, אחד, הפסקה, שניים, הפסקה, שוב ארוך, ומההתחלה. הקוד 412."
+            },
+            "pointValue": 300,
+            "maxConcurrentTeams": 1,
+            "timeLimitMinutes": 8,
+            "estimatedMinutes": 6,
+            "coordinates": {
+              "lat": 31.7801,
+              "lng": 35.2238
+            },
+            "triggerMode": "radius",
+            "geofenceRadiusMeters": 90,
+            "hideLocation": true,
+            "locationClue": "המקום: למלג חוגת. מפענחים כמו ירמיהו, שכתב ששך וכיוון לבבל.",
+            "hint": "הכלל: האות הראשונה באלפבית מתחלפת באחרונה, השנייה בלפני אחרונה, וכן הלאה. א הופך ל ת, ב הופך ל ש.",
+            "hintPenalty": 50,
+            "unlockAfterTaskIds": [
+              "contact"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "h-city",
+        "order": 2,
+        "title": "העיר",
+        "isFinal": true,
+        "requiredTaskCount": 2,
+        "narrative": {
+          "intro": {
+            "title": "העיר",
+            "bodyHe": "שתי משימות עם אנשים, ואז לכיכר ספרא."
+          },
+          "outro": {
+            "title": "סיימתם",
+            "bodyHe": "לכיכר ספרא. ב 20:05 קרב היציעים: כל מי שהבאתם נספר."
+          }
+        },
+        "tasks": [
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "song",
+            "title": "השיר של העיר",
+            "description": "תמצאו 5 זרים, וכל אחד שר שורה אחת מ\"באנו חושך לגרש\", ברצף, בסרטון אחד. השיר לא נעצר עד הסוף.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "captureKind": "video",
+              "videoMaxSeconds": 60,
+              "adminNotes": "מבקשים יפה. מי שלא רוצה, מחפשים מישהו אחר. כל חמשת הזרים שרים שורה אחת, ברצף."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 3,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "locationless": true,
+            "triggerMode": "instant",
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            }
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "nick",
+            "title": "הכינוי",
+            "description": "תבקשו מ 3 זרים לתת לקבוצה שלכם כינוי ולהסביר למה. סרטון של שלושתם, ובסוף כל הקבוצה אומרת את הכינוי שהכי הצחיק אתכם.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "captureKind": "video",
+              "videoMaxSeconds": 60,
+              "adminNotes": "שלושה זרים שונים, כל אחד נותן כינוי ונימוק."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 3,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "locationless": true,
+            "triggerMode": "instant",
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            }
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "teacher",
+            "title": "המורה מהרחוב",
+            "description": "תמצאו מישהו שמדבר שפה שאף אחד מכם לא מדבר, ותבקשו ממנו ללמד אתכם להגיד \"נס גדול היה פה\". כל אחד מכם אומר את זה בסרטון, ובסוף המורה אומר אם זה היה נכון.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "captureKind": "video",
+              "videoMaxSeconds": 60,
+              "adminNotes": "שפה שאף אחד בקבוצה לא מדבר. כל חברי הקבוצה אומרים את המשפט."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 3,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "locationless": true,
+            "triggerMode": "instant",
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            }
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "news",
+            "title": "המבזק",
+            "description": "מבזק חדשות של 40 שניות מהמדרחוב: \"נס קטן קרה היום בירושלים\". הכתב מראיין זר אמיתי על נס קטן שקרה לו השבוע, באמת.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "captureKind": "video",
+              "videoMaxSeconds": 40,
+              "adminNotes": "הזר מספר נס קטן אמיתי, לא משחק תפקיד."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 3,
+            "timeLimitMinutes": 10,
+            "estimatedMinutes": 8,
+            "locationless": true,
+            "triggerMode": "instant",
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            }
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "petition",
+            "title": "העצומה",
+            "description": "תצלמו סרטון של דקה: 8 זרים, אחד אחרי השני, אומרים למצלמה את השם שלהם ו\"אני חותם!\" על העצומה: \"מפסיקים את השערורייה: חותמים עכשיו לחייב את יוני ירושלים להוציא רישיון טיסה!\"",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "captureKind": "video",
+              "videoMaxSeconds": 60,
+              "adminNotes": "שמונה זרים שונים. אומרים שם ו\"אני חותם!\". מבקשים בנימוס."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 3,
+            "timeLimitMinutes": 12,
+            "estimatedMinutes": 10,
+            "locationless": true,
+            "triggerMode": "instant",
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            }
+          },
+          {
+            "difficulty": 3,
+            "expectedDurationMinutes": 4,
+            "id": "para",
+            "title": "הצנחנים בכותל",
+            "description": "תשחזרו את התמונה המפורסמת של הצנחנים בכותל, עם קיר אבן מאחוריכם. את הקסדות תמציאו ממה שיש לכם.",
+            "type": "photo",
+            "smart": {
+              "enabled": true,
+              "verificationType": "photo_upload",
+              "autoApprove": true,
+              "adminNotes": "הצילום של דוד רובינגר, 1967. קיר אבן כלשהו, קסדות מאולתרות. לא מטפסים על הקיר."
+            },
+            "pointValue": 200,
+            "maxConcurrentTeams": 3,
+            "timeLimitMinutes": 8,
+            "estimatedMinutes": 6,
+            "locationless": true,
+            "triggerMode": "instant",
+            "coordinates": {
+              "lat": 31.78154,
+              "lng": 35.21793
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
