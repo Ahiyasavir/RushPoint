@@ -157,6 +157,11 @@ export const FIRESTORE_PATHS = {
   teamLocation: (ownerUid: string, gameId: string, runId: string, teamId: string) =>
     `users/${ownerUid}/games/${gameId}/runs/${runId}/teamLocations/${teamId}`,
 
+  // Per run event log (change: run-event-log). Append-only, Admin SDK writes only, owner read.
+  // Holds what players typed, so it is PII and dies in the 90-day prune (PII_BULK_SUBCOLLECTIONS).
+  runEventsCol: (ownerUid: string, gameId: string, runId: string) =>
+    `users/${ownerUid}/games/${gameId}/runs/${runId}/events`,
+
   stationSecret: (taskId: string) => `stationSecrets/${taskId}`,
 
   stationReview: (reviewId: string) => `stationReviews/${reviewId}`,

@@ -3,6 +3,12 @@
 > By UDI 1 (PC), 13.12. Adjustment by claude2: `normalizeAnswerForLog` is `normalizeAnswerText`
 > from `packages/shared/src/answerText.ts` (change `lenient-answers`), the comparison's own form.
 
+## Already recorded (found 13.12, claude2)
+Answers were NOT unrecorded: since 26.8 (post-run-player-report) every station/quiz answer is kept as
+`RunTaskRecord.answerLog` (first 5 + the last, per team and task) and exported in the Run Console
+player report. The 10.12 typed answers are likely readable there. The event log adds a run-wide,
+uncapped answer timeline; its new information is arrivals, control refusals, expiries and the phone.
+
 ## Data model
 Path (new, in `FIRESTORE_PATHS`): `users/{ownerUid}/games/{gameId}/runs/{runId}/events/{eventId}`
 (`runEvent(...)`, `runEventsCol(...)`). Append-only, Admin SDK writes only.

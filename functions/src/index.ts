@@ -25,11 +25,12 @@ import { buildAnswerLogEntry, appendAnswerLog, type RunTeam } from '@rushpoint/s
 // than guessing at an amount to subtract from a live scoreboard.
 import { sosCallbackVerdict } from '@rushpoint/shared';
 import { isMediaHash, resendVerdict } from '@rushpoint/shared';
-import { planApprovalReversal, appendScoreLedger, validateRunContacts, contactsFor, matchAnswerOutcome, answerTextMatches, answerNearMiss, mediaDurationForRecord, autoApproveLengthVerdict, type AnswerOutcome } from '@rushpoint/shared';
+import { planApprovalReversal, appendScoreLedger, validateRunContacts, contactsFor, matchAnswerOutcome, answerTextMatches, answerNearMiss, normalizeAnswerText, mediaDurationForRecord, autoApproveLengthVerdict, type AnswerOutcome } from '@rushpoint/shared';
 import { defaultCodeCapabilities, normalizeStaffCapabilities, normalizeStaffCode, resolveStaffAccess, STAFF_REFUSAL_REASON, type StaffCapability, type Game } from '@rushpoint/shared';
 import { shouldWritePin, shouldRetainTrackPoint } from '@rushpoint/shared';
 import { validate } from './validation';
 import { storageOriginOpts } from './storageOriginOpts';
+import { recordRunEvent } from './obs/runEvents';
 
 /**
  * Record ONE station-code attempt on the team's stored task record.
@@ -1966,9 +1967,21 @@ export const verifyStationCode = loggedCallable('verifyStationCode', async (data
     // into a 500 — the participant still gets the same 'Incorrect code' refusal.
     await recordStationCodeAttempt(teamRef, taskId, code, false)
       .catch(() => { /* recording is never allowed to fail a submission */ });
+    // run-event-log: the run wide record (the answerLog above keeps 6 per team and task).
+    await recordRunEvent({ ownerUid, gameId, runId }, 'answer.wrong', {
+      teamId: resolvedTeamId, deviceUid: uid, taskId,
+      data: {
+        typed: code, normalized: normalizeAnswerText(code), callable: 'verifyStationCode',
+        nearMiss: nearMiss ? nearMiss.kind : null,
+      },
+    });
     throw new functions.https.HttpsError('failed-precondition', 'Incorrect code', nearMiss ? { nearMiss } : undefined);
   }
 
+  await recordRunEvent({ ownerUid, gameId, runId }, 'answer.right', {
+    teamId: resolvedTeamId, deviceUid: uid, taskId,
+    data: { typed: code, normalized: normalizeAnswerText(code), callable: 'verifyStationCode' },
+  });
   const now = new Date().toISOString();
   // NB: nest under the `taskVerifications` map via a real nested object. Dotted
   // keys in .set({merge}) become *literal* top-level field names, not map paths.

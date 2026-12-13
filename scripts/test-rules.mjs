@@ -77,6 +77,7 @@ async function main() {
     await setDoc(doc(db, `users/${OWNER}/games/${GAME}/runs/${RUN}/teams/${TEAM}`), { score: 0 });
     await setDoc(doc(db, `users/${OWNER}/games/${GAME}/runs/${RUN}/teams/${TEAM2}`), { score: 0 });
     await setDoc(doc(db, `users/${OWNER}/games/${GAME}/runs/${RUN}/alerts/a1`), { type: 'sos' });
+    await setDoc(doc(db, `users/${OWNER}/games/${GAME}/runs/${RUN}/events/e1`), { type: 'answer.wrong', data: { typed: 'x' } });
     // team-hq-chat: one thread doc per team; deviceUids mirrored so isAttachedDevice() applies.
     await setDoc(doc(db, `users/${OWNER}/games/${GAME}/runs/${RUN}/chat/${TEAM}`),
       { teamId: TEAM, deviceUids: [TEAM, DEVICE], messages: [], updatedAt: '2020-01-01T00:00:00Z' });
@@ -136,6 +137,11 @@ async function main() {
   await check('owner CANNOT write a run doc (CF-only)', assertFails(setDoc(doc(owner, runPath), { status: 'hacked' })));
   await check('team CANNOT write its own team doc (no score self-edit)', assertFails(setDoc(doc(team, `${runPath}/teams/${TEAM}`), { score: 9999 })));
   await check('owner CANNOT write a team doc', assertFails(setDoc(doc(owner, `${runPath}/teams/${TEAM}`), { score: 9999 })));
+  // run-event-log: owner reads the log; a participant cannot read what other teams typed; nobody writes.
+  await check('owner CAN read the run event log', assertSucceeds(getDoc(doc(owner, `${runPath}/events/e1`))));
+  await check('a participant CANNOT read the run event log', assertFails(getDoc(doc(team, `${runPath}/events/e1`))));
+  await check('owner CANNOT write the run event log', assertFails(setDoc(doc(owner, `${runPath}/events/e2`), { type: 'answer.right' })));
+  await check('a participant CANNOT write the run event log', assertFails(setDoc(doc(team, `${runPath}/events/e3`), { type: 'client.gps' })));
   // composer-v2-learning: keep / swap counts are readable by any signed-in creator, writable by no client.
   await check('a signed-in client CAN read mission stats', assertSucceeds(getDoc(doc(owner, 'missionStats/all'))));
   await check('an unauthenticated client CANNOT read mission stats', assertFails(getDoc(doc(anon, 'missionStats/all'))));

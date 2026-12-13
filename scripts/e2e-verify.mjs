@@ -882,6 +882,19 @@ async function main() {
   check('lenient-answers: a code one letter off is refused with details.nearMiss {word, index 1}',
     nearMissDetail?.kind === 'word' && nearMissDetail?.index === 1, JSON.stringify(nearMissDetail));
 
+  // run-event-log (race 10.12 debrief מ15): the wrong code is in the run's event log, with what was
+  // typed and how it was compared, and NO event carries the station's secret.
+  const eventsPath = `users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`;
+  const evWrong = (await creator.getColAt(eventsPath))
+    .filter((e) => e.type === 'answer.wrong' && e.taskId === CODE_TASK_ID);
+  check('run-event-log: a wrong station code is logged with typed + normalized + nearMiss',
+    evWrong.some((e) => e.data?.typed === 'ZIOM' && e.data?.normalized === 'ziom' && e.data?.nearMiss === 'word'
+      && e.teamId === playerCred.user.uid && e.source === 'server' && typeof e.at === 'string'),
+    JSON.stringify(evWrong.map((e) => e.data)));
+  let eventsDenied = false;
+  try { await player.getColAt(eventsPath); } catch { eventsDenied = true; }
+  check('run-event-log: a participant cannot read the event log', eventsDenied);
+
   // [anti-cheat row 38] a participant may NOT act on another team — a payload
   // teamId that isn't the caller is rejected with permission-denied (IDOR fix).
   let idorRejected = false;
@@ -932,6 +945,15 @@ async function main() {
     teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: '  zion! ',
   });
   check('verifyStationCode accepts the correct code (case, spaces and "!" ignored)', verifyRes?.verified === true);
+  {
+    const evs = await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`);
+    check('run-event-log: the right code is logged as answer.right',
+      evs.some((e) => e.type === 'answer.right' && e.taskId === CODE_TASK_ID && e.data?.normalized === 'zion'));
+    // Every logged answer here was typed by the player; none is the key itself, and no event has
+    // a field holding the secret under another name.
+    check('run-event-log: no event carries a secretCode field',
+      evs.every((e) => !JSON.stringify(e).includes('secretCode')), JSON.stringify(evs.map((e) => Object.keys(e.data ?? {}))));
+  }
 
   // ── 8. Stage 1 done → stage 2 should unlock ─────────────────────────────────
   state = await player.call('getMyTeamState', { code: accessCode });
@@ -1180,6 +1202,9 @@ async function main() {
       });
     } catch (e) { viewerCode = e?.message ?? ''; }
     check('a viewing phone still cannot ANSWER (answers stay on one phone)', /not-controller/.test(viewerCode ?? ''), viewerCode);
+    check('run-event-log: the refused viewing phone is logged as controller.rejected',
+      (await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`))
+        .some((e) => e.type === 'controller.rejected' && e.deviceUid === device2Cred.user.uid && e.teamId === playerCred.user.uid));
     let strangerSubmit = null;
     try {
       await stranger.call('submitStationPhoto', {
@@ -2741,7 +2766,11 @@ async function main() {
 
   // Sanitized payload: surveyChoices present, allowlist green.
   const stateA0 = await svA.call('getMyTeamState', { code: cS });
-  const choiceTask = stateA0?.activeStageTasks?.find((t) => t.id === 'sv-choice');
+  // routing-spread: the two survey tasks tie, so each team may hold either one first; only the
+  // ASSIGNED task ships, so look for the choice task on whichever team holds it.
+  const stateB0 = await svB.call('getMyTeamState', { code: cS });
+  const choiceTask = [...(stateA0?.activeStageTasks ?? []), ...(stateB0?.activeStageTasks ?? [])]
+    .find((t) => t.id === 'sv-choice');
   check('survey choice task exposes surveyChoices to the participant',
     Array.isArray(choiceTask?.surveyChoices) && choiceTask.surveyChoices.length === 3, JSON.stringify(choiceTask?.surveyChoices));
   assertTaskPayloadAllowlisted('sanitizer(survey)', choiceTask);
@@ -4257,7 +4286,7 @@ async function main() {
   }); // scenario: video mission duration range
 
   await scenario('task expiry (timed close + in-flight auto-skip)', async () => {
-    // A 2-task stage where E expires 12s after launch (fractional minutes are
+    // A 2-task stage where E expires 30s after launch (fractional minutes are
     // honored exactly so tests don't wait whole minutes; the window still leaves
     // room for the join/start round-trips — launchedAt is set at launchRun). E is
     // at the team's location so routing picks it first; F is far away with a
@@ -4273,10 +4302,13 @@ async function main() {
         { id: 'xs0', order: 0, title: 'Pop-up stations', isFinal: true, tasks: [
           { id: 'x-e', title: 'Flash bonus', type: 'field', triggerMode: 'instant',
             coordinates: { lat: 0, lng: 0 }, difficulty: 2, estimatedMinutes: 1, pointValue: 50, maxConcurrentTeams: 9,
-            expiresAfterMinutes: 0.2 }, // 12s
+            expiresAfterMinutes: 0.5 }, // 30s
+          // routing-spread: startTeams routes with no fix, so two open stations tie and the per
+          // team tie break may hand out either. x-f opens 15 s after launch, so at the start only
+          // the flash task is open, and x-f is there to route to once the flash window closes.
           { id: 'x-f', title: 'Steady station', type: 'field', triggerMode: 'instant',
             coordinates: { lat: 1, lng: 1 }, difficulty: 2, estimatedMinutes: 1, pointValue: 50, maxConcurrentTeams: 9,
-            expiresAfterMinutes: 120 },
+            releaseAfterMinutes: 0.25, expiresAfterMinutes: 120 },
         ] },
       ],
     });
@@ -4297,11 +4329,11 @@ async function main() {
     // assertion reads x-e (the assigned flash task) instead of the unassigned x-f.
     // Same contract: expiresAfterMinutes reaches the client for the countdown UI.
     const fTask = s0?.activeStageTasks?.find((t) => t.id === 'x-e');
-    check('expiry: expiresAfterMinutes survives the sanitizer', fTask?.expiresAfterMinutes === 0.2, fTask?.expiresAfterMinutes);
+    check('expiry: expiresAfterMinutes survives the sanitizer', fTask?.expiresAfterMinutes === 0.5, fTask?.expiresAfterMinutes);
     // expiry-countdown-from-server (race 10.12 debrief מ2): the window ships as a DURATION on the
     // server's clock, so a phone with a drifted clock shows the same countdown as every other.
-    check('expiry: activeTaskExpiresInMs is a duration within the 12 s window',
-      typeof s0?.activeTaskExpiresInMs === 'number' && s0.activeTaskExpiresInMs > 0 && s0.activeTaskExpiresInMs <= 12_000,
+    check('expiry: activeTaskExpiresInMs is a duration within the 30 s window',
+      typeof s0?.activeTaskExpiresInMs === 'number' && s0.activeTaskExpiresInMs > 0 && s0.activeTaskExpiresInMs <= 30_000,
       s0?.activeTaskExpiresInMs);
     check('expiry: the unassigned sibling task is absent from the payload',
       s0?.activeStageTasks?.find((t) => t.id === 'x-f') === undefined,
@@ -4311,7 +4343,7 @@ async function main() {
     // Let the flash window close (server clock decides, not the client). Wait
     // relative to the run's actual launchedAt, not a blind sleep.
     const launchedMs = Date.parse((await creator.getDocAt(`users/${OWNER}/games/${gX}/runs/${rX}`)).data?.launchedAt);
-    const closeAt = launchedMs + 0.2 * 60_000 + 500; // +0.5s server-clock margin
+    const closeAt = launchedMs + 0.5 * 60_000 + 500; // +0.5s server-clock margin
     if (Date.now() < closeAt) await new Promise((r) => setTimeout(r, closeAt - Date.now()));
 
     // A closed task cannot be completed even by a direct call.
@@ -7210,8 +7242,11 @@ async function main() {
     //    completeTask AGAIN with identical args (as a client would after a lost
     //    response) — the already-completed guard should make this a pure no-op:
     //    no second release, no second (extra) assignment.
-    const cDone = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, lat: 31.78, lng: 35.21 });
-    const cRetry = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, lat: 31.78, lng: 35.21 });
+    // routing-spread: startTeams routes with no fix, so the two stations tie and the per team tie
+    // break may hand out either one. Complete it standing at the station that was really assigned.
+    const at = first.taskId === 'rt-b' ? { lat: 31.79, lng: 35.22 } : { lat: 31.78, lng: 35.21 };
+    const cDone = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, ...at });
+    const cRetry = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, ...at });
     check('retry completeTask: duplicate call is a no-op (no nextTaskId)',
       cRetry?.nextTaskId == null, JSON.stringify({ cDone, cRetry }));
     // WO-3: the no-op replay is now OBSERVABLE — a duplicate returns already:true
@@ -14060,7 +14095,8 @@ async function main() {
     }
 
     tmState = await tmPlayer.call('getMyTeamState', { code: tc });
-    const q1Rec = tmState?.team?.stages?.[0]?.tasks?.find((t) => t.taskId === 'tm-q1');
+    // routing-spread: two tied tasks are split per team, so the first one is whichever was assigned.
+    const q1Rec = tmState?.team?.stages?.[0]?.tasks?.find((t) => t.taskId === firstTask.taskId);
     check('test mode: a WRONG answer still completes the task', q1Rec?.status === 'completed', q1Rec?.status);
     const nextTask = tmState?.team?.stages?.[0]?.tasks?.find((t) => t.status === 'assigned');
     check('test mode: the participant is routed onward after a wrong answer', !!nextTask, nextTask?.taskId);
@@ -14074,7 +14110,7 @@ async function main() {
         // CORRECT this time, so the scenario covers both scoring outcomes — and it
         // still proves the cap never armed, because the old rule refuses even a
         // correct answer once a task is locked.
-        const r2 = await tmPlayer.call('submitTaskAnswer', { code: tc, taskId: nextTask.taskId, answer: 'x' });
+        const r2 = await tmPlayer.call('submitTaskAnswer', { code: tc, taskId: nextTask.taskId, answer: nextTask.taskId === 'tm-q1' ? 'a' : 'x' });
         check('test mode: a second answer is accepted with the same neutral shape',
           r2?.recorded === true && !('correct' in r2), JSON.stringify(r2));
       } catch (e) { secondThrew = e?.code ?? String(e); }
@@ -14094,7 +14130,7 @@ async function main() {
     const ownerTeamDoc = (await tmDb
       .collection(`users/${OWNER}/games/${tg}/runs/${tr}/teams`).get()).docs[0]?.data();
     const ownerRecs = (ownerTeamDoc?.stages ?? []).flatMap((st) => st.tasks ?? []);
-    const gradedRec = ownerRecs.find((r) => r.taskId === 'tm-q1');
+    const gradedRec = ownerRecs.find((r) => r.taskId === firstTask.taskId);
     check('test mode: the owner can read WHAT the participant answered',
       gradedRec?.submittedAnswer === 'definitely-wrong', JSON.stringify(gradedRec?.submittedAnswer));
     check('test mode: the owner can read WHETHER it was correct',

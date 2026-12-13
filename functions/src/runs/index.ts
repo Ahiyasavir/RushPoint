@@ -10,6 +10,7 @@
 import { randomInt, randomBytes } from 'node:crypto';
 import * as functions from 'firebase-functions';
 import { loggedCallable, logBestEffort } from '../obs/log';
+import { recordRunEvent } from '../obs/runEvents';
 import { enforceRateLimit } from '../rateLimitStore';
 import { db, docCachePolicy } from '../firebase';
 import { cachedGetDoc, cachedGetCollection } from '../docCache';
@@ -5460,7 +5461,16 @@ export async function resolveCallerTeam(
       team = q.docs[0].data() as RunTeam;
     }
   }
-  if (opts.requireController) assertController(team, uid);
+  if (opts.requireController) {
+    try {
+      assertController(team, uid);
+    } catch (err) {
+      // run-event-log (race 10.12 debrief מ13, #23): a phone that is not the team's sending phone
+      // tried to act. Logged so the debrief can count it, then refused exactly as before.
+      await recordRunEvent(ctx, 'controller.rejected', { teamId: team.id, deviceUid: uid, data: {} });
+      throw err;
+    }
+  }
   return { ctx, teamId: team.id, team, teamRef };
 }
 
@@ -6623,6 +6633,18 @@ export const markTeamArrived = loggedCallable('markTeamArrived', async (data, co
 // The verdict is LATCHED (`RunTaskRecord.arrivedAt`) rather than re-evaluated per
 // read: arrival must survive a reload, a GPS dropout, and an offline spell. A
 // per-read evaluation would re-seal the task in the player's hands mid-play.
+// run-event-log: "too far" arrival probes are logged at most once per ARRIVAL_MISS_LOG_MS per
+// team and mission. In process (telemetry only: several processes would just log a little more).
+const ARRIVAL_MISS_LOG_MS = 60_000;
+const lastArrivalMissLog = new Map<string, number>();
+function shouldLogArrivalMiss(key: string, nowMs: number): boolean {
+  const last = lastArrivalMissLog.get(key);
+  if (last !== undefined && nowMs - last < ARRIVAL_MISS_LOG_MS) return false;
+  if (lastArrivalMissLog.size > 20_000) lastArrivalMissLog.clear();
+  lastArrivalMissLog.set(key, nowMs);
+  return true;
+}
+
 export const reportArrival = loggedCallable('reportArrival', async (data, context) => {
   const uid = requireAuth(context);
   await enforceRateLimit(uid, 'reportArrival');
@@ -6652,6 +6674,9 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
   // arrival-needs-a-usable-fix: did the grace window let a coarse fix unseal this?
   // Recorded on the latch below, organizer-facing only.
   let unsealUnverified = false;
+  // run-event-log (race 10.12: 323 attempts, 15 unsealed, no reason kept for the rest).
+  const eventTarget = { ownerUid: ctx.ownerUid, gameId: ctx.gameId, runId: ctx.runId };
+  let arrivalMeasure: { distanceM: number; accuracyM: number | null; radiusM: number } | null = null;
 
   // located-mission-arrival: a located mission of a gated run is checked exactly like a hidden one
   // (same fix, radius, accuracy and grace rules). Anything else has nothing to unseal — a no-op
@@ -6674,6 +6699,11 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
       }
     } else {
       const distM = haversineKm({ lat, lng }, c!) * 1000;
+      arrivalMeasure = {
+        distanceM: Math.round(distM),
+        accuracyM: typeof accuracyMeters === 'number' && Number.isFinite(accuracyMeters) ? Math.round(accuracyMeters) : null,
+        radiusM: task.geofenceRadiusMeters ?? defaultRadiusFor(mode),
+      };
       // A coarse fix must not UNSEAL a hidden mission either (change:
       // arrival-needs-a-usable-fix) - revealing the spot to someone who is not there
       // is the same defect wearing the treasure-hunt costume. Retriable, and the
@@ -6703,6 +6733,9 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
             { merge: true },
           ).catch(() => undefined);
         }
+        await recordRunEvent(eventTarget, 'arrival.attempt', {
+          teamId, deviceUid: uid, taskId, data: { ...arrivalMeasure, outcome: 'low_accuracy' },
+        });
         return { arrived: false, retriable: true, reason: 'Hold still for a moment so we can see where you are' };
       }
       unsealUnverified = fix.unverified;
@@ -6715,6 +6748,13 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
         // Reason strings for hidden tasks are digit-free by contract; never fall
         // back to a message that carries the distance. A VISIBLE located mission's point is on
         // the map already, so the distance is no secret there (located-mission-arrival).
+        // The phone probes while walking, so "too far" is logged at most once a minute per team
+        // and mission (a write per probe would cost thousands at 100 teams).
+        if (shouldLogArrivalMiss(`${ctx.runId}:${teamId}:${taskId}`, nowMs)) {
+          await recordRunEvent(eventTarget, 'arrival.attempt', {
+            teamId, deviceUid: uid, taskId, data: { ...arrivalMeasure, outcome: 'too_far' },
+          });
+        }
         return {
           arrived: false,
           reason: verdict.reason ?? (task.hideLocation ? 'Not here yet — keep following the clue' : 'Not here yet — walk to the point on the map'),
@@ -6722,6 +6762,12 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
         };
       }
     }
+  }
+
+  if (arrivalMeasure) {
+    await recordRunEvent(eventTarget, 'arrival.attempt', {
+      teamId, deviceUid: uid, taskId, data: { ...arrivalMeasure, outcome: 'unsealed' },
+    });
   }
 
   // Latch. Read-modify-write of the WHOLE stages array — never a dotted-path
