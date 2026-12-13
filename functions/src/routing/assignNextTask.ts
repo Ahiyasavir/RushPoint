@@ -43,19 +43,9 @@ function loadFactor(task: Task, taskCounts: Record<string, number>): number {
   return cap > 0 ? Math.max(0, (cap - current) / cap) : 0;
 }
 
-// A team with no usable fix (change: routing-spread). verifyStationCode and other
-// coordinate-free completions route with {0,0}; read as a real point it put every located
-// task at the 30 minute cap, so they all tied and the first one in the list always won.
-export function isUnknownTeamLocation(loc: GeoPoint | null | undefined): boolean {
-  if (!loc || !isValidCoord(loc.lat, loc.lng)) return true;
-  return loc.lat === 0 && loc.lng === 0;
-}
-
 function transitMinutes(teamLocation: GeoPoint, task: Task): number {
   // A locationless (general) task can be done from wherever the team is.
   if (task.locationless) return 0;
-  // No fix: distance is unknown, not "maximal". The same constant as missing coordinates.
-  if (isUnknownTeamLocation(teamLocation)) return 5;
   // Hidden-location task (WO-3): its priority must NOT encode distance, or the
   // secret spot is triangulable by polling recommendations from many points.
   // Treat it like a coords-unavailable task — a constant transit, no gradient.

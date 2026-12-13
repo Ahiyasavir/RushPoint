@@ -197,6 +197,7 @@ const HE = {
     // mission-time-limit
     timeLimitLeft: ({ time }: { time: string }) => `נשאר ${time}`,
     timeLimitUpNotice: 'הזמן נגמר, ממשיכים הלאה…',
+    timeExtended: ({ n }: { n: number }) => (n === 1 ? 'המטה הוסיף לכם דקה' : `המטה הוסיף לכם ${n} דקות`),
     // mission-countdown-fuse: the phase beside the burning fuse, and what a screen reader hears once.
     fuseCalm: 'הזמן שלכם',
     fuseHurry: 'תזדרזו!',
@@ -1351,6 +1352,7 @@ const EN: typeof HE = {
     taskExpiredNotice: 'This mission closed, moving on…',
     timeLimitLeft: ({ time }: { time: string }) => `${time} left`,
     timeLimitUpNotice: 'Time is up, moving on…',
+    timeExtended: ({ n }: { n: number }) => (n === 1 ? 'HQ added a minute' : `HQ added ${n} minutes`),
     // mission-countdown-fuse: the phase beside the burning fuse, and what a screen reader hears once.
     fuseCalm: 'Your time',
     fuseHurry: 'Hurry!',

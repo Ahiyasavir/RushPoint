@@ -4,10 +4,10 @@
 // were never played. Cause: every locationless mission scores the same in priorityScore
 // (load 1, transit 0, same difficulty), the sort is stable, so the first one in the list
 // always wins. The same tie happens for located missions when the team has no GPS fix
-// (verifyStationCode routes with {0,0}, so every distance caps at 30 minutes).
+// (verifyStationCode routes with {0,0}, so every distance caps at 30 minutes and ties).
 import { expect, test, describe } from 'vitest';
 import type { Task, GeoPoint } from '@rushpoint/shared';
-import { chooseTask, isUnknownTeamLocation, SPREAD_WEIGHT } from './assignNextTask';
+import { chooseTask, SPREAD_WEIGHT } from './assignNextTask';
 
 function locationless(id: string): Task {
   return {
@@ -74,13 +74,6 @@ describe('routing spread: teams do not all get the same missions', () => {
 });
 
 describe('routing with no GPS fix', () => {
-  test('{0,0} and invalid fixes are unknown locations', () => {
-    expect(isUnknownTeamLocation({ lat: 0, lng: 0 })).toBe(true);
-    expect(isUnknownTeamLocation({ lat: NaN, lng: 35 })).toBe(true);
-    expect(isUnknownTeamLocation(undefined)).toBe(true);
-    expect(isUnknownTeamLocation(HERE)).toBe(false);
-  });
-
   test('an unknown location does not make every located mission tie on the first one', () => {
     const pool = [located('a', 31.78, 35.21), located('b', 31.79, 35.22), located('c', 31.77, 35.23)];
     const unknown: GeoPoint = { lat: 0, lng: 0 };

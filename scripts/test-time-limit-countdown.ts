@@ -4,7 +4,7 @@
 //   npx tsx scripts/test-time-limit-countdown.ts
 import {
   countdownLeftMs, formatCountdown, countdownUrgent,
-  countdownThresholds, countdownPhase, countdownFraction, countdownMilestone,
+  countdownThresholds, countdownPhase, countdownFraction, countdownMilestone, countdownExtendedByMinutes,
 } from '../apps/play-web/src/lib/timeLimitCountdown';
 
 let failures = 0;
@@ -52,6 +52,17 @@ check('milestone: time up once', countdownMilestone(500, 0, 4 * MIN) === 'up' &&
 check('milestone: a jump across two lines reports the deeper one', countdownMilestone(3 * MIN, 30_000, 4 * MIN) === 'critical');
 check('milestone: time going UP (a re-anchor after a hold) never fires', countdownMilestone(30_000, 3 * MIN, 4 * MIN) === null);
 check('milestone: no previous value never fires (first paint)', countdownMilestone(null, 30_000, 4 * MIN) === null);
+
+// ── "Extended by N minutes" (change: expiry-countdown-from-server; race 10.12 debrief מ2.3) ─────────
+// On 10.12 the limits were changed mid-race four times and the clock just jumped. When a fresh
+// server value is clearly MORE than what the screen showed, the phone says by how much, once.
+check('extended: 4 min on screen, 14 min from the server → 10', countdownExtendedByMinutes(4 * MIN, 14 * MIN) === 10);
+check('extended: rounds to whole minutes', countdownExtendedByMinutes(4 * MIN, 9 * MIN + 20_000) === 5);
+check('a poll a few seconds off is not an extension', countdownExtendedByMinutes(4 * MIN, 4 * MIN + 3_000) === null);
+check('less than a minute more is not an extension', countdownExtendedByMinutes(4 * MIN, 4 * MIN + 50_000) === null);
+check('time going DOWN is not an extension', countdownExtendedByMinutes(4 * MIN, 2 * MIN) === null);
+check('no previous value (first paint): null', countdownExtendedByMinutes(null, 10 * MIN) === null);
+check('garbage: null', countdownExtendedByMinutes(NaN, 10 * MIN) === null && countdownExtendedByMinutes(MIN, null) === null);
 
 console.log(`\n${failures === 0 ? 'ALL COUNTDOWN TESTS PASSED' : failures + ' FAILED'}`);
 process.exit(failures === 0 ? 0 : 1);

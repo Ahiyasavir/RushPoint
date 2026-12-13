@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  haversineKm, expiryInstantMs, defaultRadiusFor, cooldownRemainingSeconds, resolveVideoDuration,
+  haversineKm, defaultRadiusFor, cooldownRemainingSeconds, resolveVideoDuration,
   // How long the server holds a coarse fix before letting it through anyway, so the
   // app can press again for the player at the right moment rather than guessing
   // (change: arrival-needs-a-usable-fix).
@@ -30,7 +30,7 @@ import { applyOrientationIntent } from '../lib/orientation';
 import type { BgKind } from '../lib/backgroundMedia';
 import {
   countdownLeftMs, formatCountdown, countdownPhase, countdownFraction, countdownMilestone,
-  type CountdownPhase,
+  countdownExtendedByMinutes, type CountdownPhase,
 } from '../lib/timeLimitCountdown';
 import { backgroundMedia } from '../services/backgroundMedia';
 import { compressImageWithReport, warnsSlowUpload } from '../lib/imageResize';
@@ -1522,7 +1522,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
           overflow menu surviving into the next mission. Keys need only be unique
           among SIBLINGS, so a per-component prefix keeps the remount and removes
           the collision. */}
-      <ExpiryCountdown key={`expiry-${task.id}`} task={task} launchedAt={state.run.launchedAt} onExpired={onChanged} />
+      <ExpiryCountdown key={`expiry-${task.id}`} leftMs={state.activeTaskExpiresInMs} onExpired={onChanged} />
       <TimeLimitCountdown key={`limit-${task.id}`} leftMs={state.activeTaskTimeLeftMs} paused={state.team.held === true || stoppedFor === task.id}
         totalMs={typeof task.timeLimitMinutes === 'number' && task.timeLimitMinutes > 0 ? task.timeLimitMinutes * 60_000 : null}
         onTimeUp={onChanged} />
@@ -1799,44 +1799,42 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
 // `expiresAfterMinutes` + the run's launchedAt (both already in the payload).
 // On hitting zero it triggers the state refresh, so the server sweep skips the
 // closed task and reroutes the team. The server clock decides — this is display.
-function ExpiryCountdown({ task, launchedAt, onExpired }: {
-  task: SafeTask; launchedAt?: string | null; onExpired: () => void;
+function ExpiryCountdown({ leftMs, onExpired }: {
+  leftMs?: number | null; onExpired: () => void;
 }) {
   const { t } = useT();
-  const closesAt = expiryInstantMs(task, launchedAt ?? undefined);
+  // expiry-countdown-from-server (race 10.12 debrief מ2): the server sends the time left in the
+  // mission's window as a DURATION, counted down from when it arrived. It used to be
+  // closesAt - Date.now() on the phone's own clock, so phones with a drifted clock disagreed.
+  const [anchor, setAnchor] = useState(() => ({ src: leftMs, at: Date.now() }));
+  if (anchor.src !== leftMs) setAnchor({ src: leftMs, at: Date.now() });
   const [now, setNow] = useState(() => Date.now());
   const fired = useRef(false);
+  const remaining = countdownLeftMs(anchor.src, anchor.at, now);
+  const running = remaining != null && remaining > 0;
   useEffect(() => {
-    if (closesAt == null) return;
-    // Stop ticking once the deadline passes — the display is static from then on,
-    // so leaving the interval running would re-render this badge every second for
-    // as long as the (now-closed) task stays assigned. onExpired already fired.
-    const id = setInterval(() => {
-      const t = Date.now();
-      setNow(t);
-      if (t >= closesAt) clearInterval(id);
-    }, 1000);
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [closesAt]);
+  }, [running]);
   useEffect(() => {
-    if (closesAt != null && now >= closesAt && !fired.current) {
+    if (remaining === 0 && !fired.current) {
       fired.current = true;
       onExpired();
     }
-  }, [now, closesAt, onExpired]);
+  }, [remaining, onExpired]);
 
-  if (closesAt == null) return null;
-  const remaining = closesAt - now;
-  if (remaining >= 10 * 60_000) return null; // countdown only inside the last 10 min
+  if (remaining == null) return null;
   if (remaining <= 0) {
     return <p className="mt-2 text-sm text-ink-alert font-medium flex items-center gap-1.5"><Icon name="hourglass" className="w-4 h-4 shrink-0" />{t.task.taskExpiredNotice}</p>;
   }
-  const totalS = Math.ceil(remaining / 1000);
-  const mm = String(Math.floor(totalS / 60)).padStart(2, '0');
-  const ss = String(totalS % 60).padStart(2, '0');
+  // Always visible while a window exists (debrief: "נשארו 12:30", not only in the last 10 minutes).
+  const urgent = remaining < 10 * 60_000;
   return (
-    <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-rp-alert/10 border border-rp-alert/30 px-3 py-1 text-xs font-bold text-ink-alert tabular-nums">
-      <Icon name="hourglass" className="w-3.5 h-3.5" /> {t.task.expiresInLabel({ time: `${mm}:${ss}` })}
+    <div className={urgent
+      ? 'mt-2 inline-flex items-center gap-1.5 rounded-full bg-rp-alert/10 border border-rp-alert/30 px-3 py-1 text-xs font-bold text-ink-alert tabular-nums'
+      : 'mt-2 inline-flex items-center gap-1.5 rounded-full bg-app-raised border border-glass-border px-3 py-1 text-xs font-bold text-zinc-300 tabular-nums'}>
+      <Icon name="hourglass" className="w-3.5 h-3.5" /> {t.task.expiresInLabel({ time: formatCountdown(remaining) })}
     </div>
   );
 }
@@ -1898,13 +1896,26 @@ function TimeLimitCountdown({ leftMs, totalMs, onTimeUp, paused = false }: {
   // last server value, which is up to one poll older and made the clock jump UP at the tap (issue 46,
   // measured in a browser: 4:53 on screen became 4:55 frozen).
   const [anchor, setAnchor] = useState(() => ({ leftMs, src: leftMs, at: Date.now(), paused }));
+  const [extended, setExtended] = useState<{ minutes: number; at: number } | null>(null);
+  useEffect(() => {
+    if (!extended) return;
+    const id = setTimeout(() => setExtended(null), 8_000);
+    return () => clearTimeout(id);
+  }, [extended]);
   if (anchor.paused !== paused) {
     const nowMs = Date.now();
     setAnchor({
       leftMs: paused && !anchor.paused ? countdownLeftMs(anchor.leftMs, anchor.at, nowMs) : leftMs,
       src: leftMs, at: nowMs, paused,
     });
-  } else if (anchor.src !== leftMs) setAnchor({ leftMs, src: leftMs, at: Date.now(), paused });
+  } else if (anchor.src !== leftMs) {
+    const nowMs = Date.now();
+    // expiry-countdown-from-server (race 10.12 debrief מ2.3): the organizer extended the mission.
+    // Say by how much, instead of the clock silently jumping up.
+    const added = countdownExtendedByMinutes(countdownLeftMs(anchor.leftMs, anchor.at, nowMs), leftMs);
+    if (added !== null) setExtended({ minutes: added, at: nowMs });
+    setAnchor({ leftMs, src: leftMs, at: nowMs, paused });
+  }
   const [now, setNow] = useState(() => Date.now());
   const fired = useRef(false);
   const left = paused
@@ -1970,6 +1981,11 @@ function TimeLimitCountdown({ leftMs, totalMs, onTimeUp, paused = false }: {
           <div className={FUSE_FILL[phase]} style={{ insetInlineStart: 0, width: `${fraction * 100}%` }} />
           {fraction > 0 && <span className="rp-fuse-spark" style={{ insetInlineStart: `${fraction * 100}%` }} />}
         </div>
+      )}
+      {extended && (
+        <p className="text-sm font-bold text-ink-go" role="status" data-testid="time-limit-extended">
+          {t.task.timeExtended({ n: extended.minutes })}
+        </p>
       )}
       <span className="sr-only" aria-live="polite">{announce}</span>
     </div>

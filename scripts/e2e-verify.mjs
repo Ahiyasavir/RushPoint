@@ -4298,6 +4298,11 @@ async function main() {
     // Same contract: expiresAfterMinutes reaches the client for the countdown UI.
     const fTask = s0?.activeStageTasks?.find((t) => t.id === 'x-e');
     check('expiry: expiresAfterMinutes survives the sanitizer', fTask?.expiresAfterMinutes === 0.2, fTask?.expiresAfterMinutes);
+    // expiry-countdown-from-server (race 10.12 debrief מ2): the window ships as a DURATION on the
+    // server's clock, so a phone with a drifted clock shows the same countdown as every other.
+    check('expiry: activeTaskExpiresInMs is a duration within the 12 s window',
+      typeof s0?.activeTaskExpiresInMs === 'number' && s0.activeTaskExpiresInMs > 0 && s0.activeTaskExpiresInMs <= 12_000,
+      s0?.activeTaskExpiresInMs);
     check('expiry: the unassigned sibling task is absent from the payload',
       s0?.activeStageTasks?.find((t) => t.id === 'x-f') === undefined,
       JSON.stringify((s0?.activeStageTasks ?? []).map((t) => t.id)));

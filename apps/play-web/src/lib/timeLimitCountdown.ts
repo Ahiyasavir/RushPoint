@@ -68,3 +68,18 @@ export function countdownMilestone(prevLeft: number | null | undefined, left: nu
   const now = countdownPhase(left, total);
   return PHASE_DEPTH[now] > PHASE_DEPTH[before] ? now : null;
 }
+
+// ── "Extended by N minutes" (change: expiry-countdown-from-server) ───────────────────────────────────
+/** Anything under a minute more is poll noise, not an organizer's extension. */
+export const EXTENSION_MIN_MS = 60_000;
+
+/**
+ * Whole minutes a fresh server value added over what the screen showed, or null. Race 10.12: the
+ * limits were changed mid-race four times and the clock just jumped; now the team is told.
+ */
+export function countdownExtendedByMinutes(shownLeft: number | null | undefined, freshLeft: number | null | undefined): number | null {
+  if (typeof shownLeft !== 'number' || !Number.isFinite(shownLeft)) return null;
+  if (typeof freshLeft !== 'number' || !Number.isFinite(freshLeft)) return null;
+  const added = freshLeft - shownLeft;
+  return added >= EXTENSION_MIN_MS ? Math.round(added / 60_000) : null;
+}

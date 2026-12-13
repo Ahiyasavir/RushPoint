@@ -105,7 +105,7 @@ import {
   timeLimitClockStart,
   isUnlocked,
   lockedTaskIds,
-  unreachableTaskIds,
+  unreachableTaskIds, expiresInMs,
   // skip-keeps-the-stage: completed + operator-skipped, the ids that satisfy an unlock gate.
   gateSatisfiedTaskIds,
   // send-team-back: the pure rewind plan and the organizer-facing score ledger.
@@ -6884,6 +6884,14 @@ async function evaluateTeamOutOfBounds(
   }
 }
 
+/** Time until the held mission's window closes, or null (no held mission, no window). */
+function activeTaskExpiresInMs(team: RunTeam, game: Game, launchedAt: string | undefined, nowMs: number): number | null {
+  const stage = (team.stages ?? []).find((st) => st.status === 'active');
+  const rec = stage?.tasks?.find((r) => r.status === 'assigned');
+  if (!rec) return null;
+  return expiresInMs(findGameTask(game, rec.taskId), launchedAt, nowMs);
+}
+
 /** The held mission's remaining time for this team, or null (no held mission, no limit). */
 function activeTaskTimeLeftMs(team: RunTeam, game: Game, nowMs: number, arrivalGate?: boolean): number | null {
   const stage = (team.stages ?? []).find((st) => st.status === 'active');
@@ -7856,6 +7864,10 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
     // mission-time-limit: how long this team has left on the mission it holds, on the SERVER's
     // clock, as a DURATION (the phone counts it down from when it received it). null = no limit.
     activeTaskTimeLeftMs: activeTaskTimeLeftMs(team, game, Date.now(), run.arrivalGate === true),
+    // expiry-countdown-from-server (race 10.12 debrief מ2): the held mission's WINDOW (expiresAt /
+    // expiresAfterMinutes), also as a duration on the server's clock. The phone used to compute
+    // closesAt - Date.now() itself, and phones with a drifted clock showed different times.
+    activeTaskExpiresInMs: activeTaskExpiresInMs(team, game, run.launchedAt, Date.now()),
     // wave-f (next-task-regression, Bug A): ids of active-stage tasks that are
     // genuinely release/unlock-gated (routing cannot hand them out yet). The play
     // UI uses this — NOT the presence of omitted content — to decide "all
