@@ -3,6 +3,7 @@
 // is never shipped to the client — matchesTaskAnswer runs server-side only.
 import type { Task } from './types';
 import { matchAnswerOutcome, UNMATCHED_OUTCOME_ID } from './answerOutcomes';
+import { answerTextMatches } from './answerText';
 
 /**
  * Parse a `?challenge=<gameId>:<taskId>` deep-link value into its parts.
@@ -36,7 +37,6 @@ export function matchesTaskAnswer(
   task: Pick<Task, 'type' | 'numericAnswer' | 'numericTolerance' | 'answers'>,
   raw: string,
 ): boolean {
-  const given = raw.trim().toLowerCase();
   if (task.type === 'numeric') {
     // Strict parse (wave-h #5): parseFloat is lenient — parseFloat('42abc') === 42,
     // so trailing garbage would grade correct. Number() rejects any non-numeric
@@ -47,8 +47,9 @@ export function matchesTaskAnswer(
     if (Number.isNaN(n) || task.numericAnswer == null) return false;
     return Math.abs(n - task.numericAnswer) <= (task.numericTolerance ?? 0);
   }
-  // quiz (and any answer-list task): match any accepted answer, case-insensitive
-  return (task.answers ?? []).some((a) => a.trim().toLowerCase() === given);
+  // quiz (and any answer-list task): match any accepted answer, leniently (change:
+  // lenient-answers): spacing, punctuation, niqqud and final letters do not decide.
+  return (task.answers ?? []).some((a) => answerTextMatches(raw, a));
 }
 
 /**

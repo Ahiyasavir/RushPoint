@@ -63,6 +63,7 @@ import { navigationTarget, wazeUrl, googleMapsUrl } from '../lib/navigateTo';
 import { currentAssignedRec } from '../lib/currentMission';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { taskMessageClass, shouldOfferRetry, type TaskMessage } from '../lib/failureCopy';
+import { nearMissFromError } from '../lib/nearMissCopy';
 import { Working } from './Working';
 import { capturePosterFrame, posterTaskId } from '../lib/posterFrame';
 import PhotoViewfinder from './PhotoViewfinder';
@@ -1041,7 +1042,16 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
       feedback('task');
       advanceWithCardExit();
     } catch (e) {
-      showError(e instanceof Error && e.message.includes('not-controller') ? t.devices.controlMoved : t.task.wrongCode);
+      if (e instanceof Error && e.message.includes('not-controller')) { showError(t.devices.controlMoved); return; }
+      // lenient-answers: "almost" says which part to check, instead of a bare "wrong code".
+      const nm = nearMissFromError(e);
+      showError(
+        !nm ? t.task.wrongCode
+          : nm.kind === 'wordOrder' ? t.task.nearMissWordOrder
+            : nm.kind === 'word' ? t.task.nearMissWord({ n: nm.index })
+              : nm.kind === 'missingWord' ? t.task.nearMissMissingWord
+                : t.task.nearMissExtraWord,
+      );
     } finally { end(); }
   }
 

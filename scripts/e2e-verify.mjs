@@ -868,6 +868,20 @@ async function main() {
   }
   check('verifyStationCode rejects a wrong code', wrongRejected);
 
+  // lenient-answers (race 10.12, 38 of 41 refused): a code one letter off is refused with a
+  // near-miss detail that names the word, never the code itself.
+  let nearMissDetail = null;
+  try {
+    await player.call('verifyStationCode', {
+      ownerUid: creatorCred.user.uid, gameId, runId,
+      teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: 'ZIOM',
+    });
+  } catch (e) {
+    nearMissDetail = e.details?.nearMiss ?? null;
+  }
+  check('lenient-answers: a code one letter off is refused with details.nearMiss {word, index 1}',
+    nearMissDetail?.kind === 'word' && nearMissDetail?.index === 1, JSON.stringify(nearMissDetail));
+
   // [anti-cheat row 38] a participant may NOT act on another team — a payload
   // teamId that isn't the caller is rejected with permission-denied (IDOR fix).
   let idorRejected = false;
@@ -914,9 +928,10 @@ async function main() {
 
   const verifyRes = await player.call('verifyStationCode', {
     ownerUid: creatorCred.user.uid, gameId, runId,
-    teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: 'zion', // case-insensitive
+    // lenient-answers: case, spacing and punctuation do not decide (the key is 'ZION').
+    teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: '  zion! ',
   });
-  check('verifyStationCode accepts the correct code', verifyRes?.verified === true);
+  check('verifyStationCode accepts the correct code (case, spaces and "!" ignored)', verifyRes?.verified === true);
 
   // ── 8. Stage 1 done → stage 2 should unlock ─────────────────────────────────
   state = await player.call('getMyTeamState', { code: accessCode });
