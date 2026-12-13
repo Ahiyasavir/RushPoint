@@ -6132,7 +6132,7 @@ export async function assignNextInActiveStage(
   const skillRatio = resolveRoutingSkillRatio(game, team, paceSkillRatio);
   const result = await assignTask(
     teamLocation, candidateTasks, completedTaskIds, skillRatio,
-    ownerUid, gameId, runId,
+    ownerUid, gameId, runId, teamId,
   );
   if (result.taskId) {
     // assignTask has already reserved a station slot (run.taskCounts[result.taskId]++).
