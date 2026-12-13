@@ -14,7 +14,9 @@ every walk at 30 minutes.
   tie break (FNV-1a of teamId + taskId, below 0.001).
 - `run.taskAssignTotals[taskId]`: incremented with `taskCounts` in `assignTask` and
   `claimSpecificTask`, never decremented.
-- `isUnknownTeamLocation`: `{0,0}` or an invalid fix is "distance unknown" (constant 5 min), not 30.
+- (Dropped) treating `{0,0}` as "distance unknown": `{0,0}` is a legal point that the e2e suite and
+  real callers use, so it cannot mean "no fix". The located tie is broken by the per team tie break
+  and the spread penalty instead; passing a real fix from `verifyStationCode` is a follow-up.
 - `assignTask` takes a trailing optional `teamId`; `assignNextInActiveStage` passes it.
 
 ## Non-goals
