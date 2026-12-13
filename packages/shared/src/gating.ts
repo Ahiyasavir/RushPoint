@@ -40,10 +40,16 @@ export function isUnlocked(gate: UnlockGate | null | undefined, satisfiedTaskIds
  * prerequisite read as dead. An exclusive-group loss, an expiry, an automatic retirement or a
  * leftover keeps closing its dependents, and so does a legacy skip with no recorded cause: records
  * written before this field existed keep exactly the meaning they had. Total.
+ *
+ * Also a skip on the team's OWN time limit (`'timeLimit'`, change: timeout-keeps-the-stage). Race
+ * 10.12: האלרגיות ran out of time on the finale's first mission, its follow-up was retired as
+ * unreachable and their game ended with 0 in the stage. The team tried the mission; it scores 0,
+ * and what follows stays playable.
  */
 export function satisfiesGate(rec: { status?: unknown; skipCause?: unknown } | null | undefined): boolean {
   if (!rec || typeof rec !== 'object') return false;
-  return rec.status === 'completed' || (rec.status === 'skipped' && rec.skipCause === 'operator');
+  return rec.status === 'completed'
+    || (rec.status === 'skipped' && (rec.skipCause === 'operator' || rec.skipCause === 'timeLimit'));
 }
 
 /** Every task id, across a team's stages, whose record satisfies a gate. Total. */

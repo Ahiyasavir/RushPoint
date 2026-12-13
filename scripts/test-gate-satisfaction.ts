@@ -73,6 +73,22 @@ ok('skipping the MIDDLE link keeps the last one reachable (its other prerequisit
     { f13163ca: 'completed', '2b83fd50': 'skipped', c42b88d4: 'unassigned' },
     { '2b83fd50': 'operator' }), []));
 
+// change: timeout-keeps-the-stage (race 10.12 debrief מ2, #3). האלרגיות ran out of time on
+// "שלוש מילים" while they knew the sentence; "להתנתק כדי להתחבר" waits for it, was retired as
+// unreachable, and their game ended with 0 in the finale. A team that ran out of time on a mission
+// TRIED it: the mission scores 0, but what follows stays playable.
+console.log('\n— a mission lost on its own time limit keeps what follows —');
+const FINALE = [
+  { id: 'shops', unlockAfterTaskIds: [] as string[] },
+  { id: 'slogan', unlockAfterTaskIds: ['shops'] },
+];
+ok('a timeLimit skip satisfies the gate', satisfiesGate({ status: 'skipped', skipCause: 'timeLimit' }));
+ok('the Allergies case: nothing is unreachable after "shops" times out',
+  eq(unreachableTaskIds(FINALE, { shops: 'skipped', slogan: 'unassigned' }, { shops: 'timeLimit' }), []),
+  JSON.stringify(unreachableTaskIds(FINALE, { shops: 'skipped', slogan: 'unassigned' }, { shops: 'timeLimit' })));
+ok('a timed-out mission is in the satisfied ids, so routing unlocks "slogan"',
+  eq(gateSatisfiedTaskIds([{ tasks: [{ taskId: 'shops', status: 'skipped', skipCause: 'timeLimit' }] }] as never), ['shops']));
+
 if (failures > 0) { console.error(`\n${failures} FAILED`); process.exit(1); }
 console.log('\nall passed');
 process.exit(0);
