@@ -1855,6 +1855,7 @@ function ReadinessPanel({ issues, warnings = [], open, onToggle, onActivate, sho
     taskNotPlaced: b.issueTaskNotPlaced,
     taskNotNamed: b.issueTaskNotNamed,
     taskHasPlaceholder: b.issueTaskHasPlaceholder,
+    shortLocatedLimit: b.issueShortLocatedLimit,
     stageUnwinnable: b.issueStageUnwinnable,
   };
   const where = (issue: ReadinessIssue): string => {

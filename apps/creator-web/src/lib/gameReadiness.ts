@@ -16,7 +16,7 @@
 // Splitting readiness into blocking issues and non blocking advisories would
 // change what can launch, and is deliberately left to a follow up.
 import type { Game, Stage, Task } from '@rushpoint/shared';
-import { validateUnlockGraph, requiredTaskCountProblem, playableTasks, launchPlaceholders } from '@rushpoint/shared';
+import { validateUnlockGraph, requiredTaskCountProblem, playableTasks, launchPlaceholders, launchWarnings } from '@rushpoint/shared';
 import { isTaskInteractionValid, isTaskLocationValid } from './wizardLogic';
 
 export type ReadinessCode =
@@ -25,6 +25,7 @@ export type ReadinessCode =
   | 'taskNotPlaced'       // a located task still on the {0,0} sentinel
   | 'taskNotNamed'        // a task whose title is still empty (change: readiness-requires-a-name)
   | 'taskHasPlaceholder'  // a WARNING only, from computeGameWarnings (launch-checks, debrief #9)
+  | 'shortLocatedLimit'   // a WARNING only: a located mission with under 15 minutes, mostly walking (debrief מ6)
   | 'stageUnwinnable';    // requiredTaskCount above what the stage can yield
 
 export interface ReadinessIssue {
@@ -135,6 +136,16 @@ export function computeGameWarnings(game: ReadableGame | null | undefined): Read
       if (launchPlaceholders({ stages: [{ ...stage, tasks: [task] }] } as unknown as Game).length > 0) {
         warnings.push({ code: 'taskHasPlaceholder', stageId: stage.id, stageTitle: stage.title ?? '', taskId: task.id, taskTitle: task.title ?? '' });
       }
+    }
+    // launch-checks (debrief מ6): a located mission whose limit is mostly the walk. The one-team
+    // station warning (מ5) is NOT shown here: a new mission's default cap IS 1 (wizardLogic
+    // blankTask, the bank's safe floor), so it would mark nearly every mission, and whether a cap
+    // of 1 hurts depends on how many teams play, which only the launch knows.
+    const playable = playableTasks(stage) as Task[];
+    for (const w of launchWarnings({ stages: [{ ...stage, tasks: playable }] } as unknown as Game)) {
+      if (w.code !== 'shortLocatedLimit') continue;
+      const task = playable.find((t) => t.id === w.taskId);
+      warnings.push({ code: w.code, stageId: stage.id, stageTitle: stage.title ?? '', taskId: w.taskId, taskTitle: task?.title ?? '' });
     }
   }
   return warnings;

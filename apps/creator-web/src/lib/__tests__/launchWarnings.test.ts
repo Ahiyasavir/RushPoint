@@ -39,3 +39,20 @@ describe('a placeholder warns but never blocks', () => {
     expect(computeGameWarnings(benched)).toEqual([]);
   });
 });
+
+// The two settings that hurt the 10.12 race (debrief מ5, מ6) and may still be intended: the
+// Builder lists them beside the placeholder warning, and they never block.
+describe('a short limit on a located mission warns', () => {
+  it('a cap of one team is NOT a Builder warning: it is every new mission\'s default', () => {
+    const g = game([task({ id: 'a', maxConcurrentTeams: 1 }), task({ id: 'b' })]);
+    expect(computeGameWarnings(g)).toEqual([]);
+  });
+  it('a located mission with under 15 minutes warns; a locationless one does not', () => {
+    const g = game([task({ id: 'a', timeLimitMinutes: 10 }), task({ id: 'b', timeLimitMinutes: 10, locationless: true, coordinates: undefined })]);
+    expect(computeGameWarnings(g)).toEqual([expect.objectContaining({ code: 'shortLocatedLimit', stageId: 's1', stageTitle: 'Stage one', taskId: 'a', taskTitle: 'Ready' })]);
+    expect(canLaunchGame(g)).toBe(true);
+  });
+  it('a benched mission is not warned about', () => {
+    expect(computeGameWarnings(game([task({ id: 'a', timeLimitMinutes: 5, hidden: true } as Partial<Task>)]))).toEqual([]);
+  });
+});

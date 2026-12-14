@@ -681,6 +681,8 @@ export default function DashboardPage() {
         return b.taskNeedsName;
       case 'taskHasPlaceholder':
         return b.taskHasPlaceholder(issue.taskTitle || b.untitledTask);
+      case 'shortLocatedLimit':
+        return b.shortLocatedLimit(issue.taskTitle || b.untitledTask);
       case 'stageUnwinnable':
         return b.stageUnwinnable(issue.stageTitle || b.stageTitlePlaceholder);
     }
