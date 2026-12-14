@@ -11,18 +11,20 @@ export const Button = forwardRef<
   variant = 'primary', className = '', children, loading = false, disabled, ...rest
 }, ref) {
   const map: Record<string, string> = {
+    // player-ui-colour (Ahiya 14.12; research: Duolingo's chunky buttons): a solid darker EDGE under
+    // the button instead of a soft glow, and a real press: it moves down onto its edge. Reads as a
+    // physical thing to tap, in sunlight, at a glance. The fill keeps its AA-safe gradient.
     primary: `
       bg-gradient-to-r from-[#C2410C] to-[#B45309]
-      text-white font-bold tracking-wide
-      shadow-[0_4px_16px_rgba(255,87,34,0.40),0_1px_4px_rgba(255,87,34,0.25)]
-      hover:shadow-[0_6px_24px_rgba(255,87,34,0.55),0_2px_8px_rgba(255,87,34,0.30)]
-      active:brightness-90 active:scale-[0.96]
+      text-white font-extrabold tracking-wide
+      shadow-[0_5px_0_#7C2D12,0_8px_18px_rgba(194,65,12,0.28)]
+      active:translate-y-[4px] active:shadow-[0_1px_0_#7C2D12]
     `,
     ghost: `
-      bg-white/80 text-zinc-400 font-semibold
-      border border-glass-border
-      active:bg-glass-hover active:scale-[0.96]
-      shadow-[0_1px_4px_rgba(26,10,0,0.06)]
+      bg-white text-zinc-400 font-semibold
+      border-2 border-glass-border
+      shadow-[0_4px_0_rgba(90,70,45,0.14)]
+      active:translate-y-[3px] active:shadow-[0_1px_0_rgba(90,70,45,0.14)]
     `,
     // The fill is the darkened ink-alert, not the brand #EF4444: white on the
     // brand red is 3.76:1, below AA, and this is the CONFIRM control of every
@@ -111,7 +113,11 @@ export function Progress({ done, total, label }: { done: number; total: number; 
   const max = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
   const at = Number.isFinite(done) ? Math.min(Math.max(0, Math.floor(done)), max) : 0;
   const pct = max > 0 ? (at / max) * 100 : 0;
-  const fill = 'bg-gradient-to-r from-rp-fire to-rp-amber shadow-[0_0_8px_rgba(255,87,34,0.5)]';
+  // player-ui-colour (Ahiya 14.12): done = green (finished, good), the one in play = brand orange,
+  // ahead = a soft track. Thicker so it reads at arm's length. The counter beside it says the same in
+  // words, so colour is never the only signal.
+  const fill = 'bg-gradient-to-r from-[#16A34A] to-[#22C55E]';
+  const current = 'bg-gradient-to-r from-rp-fire to-rp-amber';
   return (
     <div
       className="flex items-center gap-1.5"
@@ -125,7 +131,7 @@ export function Progress({ done, total, label }: { done: number; total: number; 
       aria-label={label ?? t.play.progressLabel({ done: at, total: max })}
     >
       {max > MAX_SEGMENTS ? (
-        <div className="h-1.5 flex-1 rounded-full bg-app-raised overflow-hidden">
+        <div className="h-2.5 flex-1 rounded-full bg-[#F1E7DC] overflow-hidden">
           <div
             className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${fill} ${colorblind ? 'border border-dashed border-zinc-500' : ''}`}
             style={{ width: `${pct}%` }}
@@ -135,10 +141,12 @@ export function Progress({ done, total, label }: { done: number; total: number; 
         Array.from({ length: max }).map((_, i) => (
           <div
             key={i}
-            className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${
+            className={`h-2.5 flex-1 rounded-full transition-all duration-500 ${
               i < at
                 ? fill
-                : `bg-app-raised ${colorblind ? 'border border-dashed border-zinc-500' : ''}`
+                : i === at
+                  ? current
+                  : `bg-[#F1E7DC] ${colorblind ? 'border border-dashed border-zinc-500' : ''}`
             }`}
           />
         ))

@@ -12,7 +12,7 @@ import {
   updateGame,
   skipStage, skipTaskForTeam, returnTeamTo, adjustTeamScore, setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, markTeamArrived,
   deactivateFlashMission, reviewFlashMission, acknowledgeAlert, clearTeamOutOfBounds, activateHotZone, deactivateHotZone,
-  getRunAnalytics, getRunSummary, getRunHeatmap, getRunFeedbackSummary, createTrackable, getRunTrackables,
+  getRunAnalytics, exportRunEvents, getRunSummary, getRunHeatmap, getRunFeedbackSummary, createTrackable, getRunTrackables,
   createZone, deleteZone, getRunZones, hideFeedItem, getRunSurveyResults, getGame, launchRun,
   sendTeamChatMessage, sendStaffChannelMessage, reviewStationSubmission, setRunTaskStatus,
   type RunTeamRow, type RunAnalyticsResult, type RunHeatmapResult, type SurveyResultRow,
@@ -2253,7 +2253,7 @@ export default function RunConsolePage() {
           reportHref={`/report/${gameId}/${runId}`}
         />
       );
-      case 'analytics': return <AnalyticsPanel accessCode={activeRun.accessCode} />;
+      case 'analytics': return <AnalyticsPanel accessCode={activeRun.accessCode} gameId={gameId ?? ''} runId={runId ?? ''} />;
       case 'heatmap': return <HeatmapPanel accessCode={activeRun.accessCode} />;
       case 'feedback': return <FeedbackPanel gameId={gameId} runId={runId} />;
       case 'survey': return <SurveyResultsPanel results={surveyResults} loading={surveyLoading} loadError={surveyError} onRefresh={loadSurvey} />;
@@ -4404,7 +4404,7 @@ function RunSummaryPanel({ accessCode, reportHref }: { accessCode: string; repor
 }
 
 
-function AnalyticsPanel({ accessCode }: { accessCode: string }) {
+function AnalyticsPanel({ accessCode, gameId, runId }: { accessCode: string; gameId: string; runId: string }) {
   const t = useT();
   const b = t.builder;
   // Localized task-type labels — never show raw English enum values in a Hebrew UI.
@@ -4429,6 +4429,26 @@ function AnalyticsPanel({ accessCode }: { accessCode: string }) {
   }, [accessCode, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // run-event-log (race 10.12 debrief #26): every answer typed, every arrival verdict, every GPS
+  // failure, as one CSV the organizer can sort. The server caps it and says when it did.
+  const [logNote, setLogNote] = useState('');
+  const [logBusy, setLogBusy] = useState(false);
+  async function exportEventLog() {
+    setLogBusy(true);
+    setLogNote(t.runConsole.eventLogBusy);
+    try {
+      const r = await exportRunEvents({ gameId, runId });
+      if (r.count === 0) { setLogNote(t.runConsole.eventLogEmpty); return; }
+      // The server's CSV already starts with a BOM; the helper adds its own.
+      saveCsv(r.csv.replace(/^\uFEFF/, ''), `run-events-${accessCode}.csv`);
+      setLogNote(r.truncated ? t.runConsole.eventLogTruncated(r.count) : t.runConsole.eventLogDone(r.count));
+    } catch {
+      setLogNote(t.runConsole.eventLogError);
+    } finally {
+      setLogBusy(false);
+    }
+  }
 
   // Export the loaded per-task analytics as a CSV file (pure client-side; no
   // callable). One row per task, header row included; downloaded via a blob URL.
@@ -4464,9 +4484,11 @@ function AnalyticsPanel({ accessCode }: { accessCode: string }) {
             <Button variant={runActionVariant('exportAnalyticsCsv')} onClick={exportCsv}>{t.runConsole.analyticsExport}</Button>
           )}
           {!data && <Button variant={runActionVariant('loadAnalytics')} disabled={busy} onClick={load}>{t.runConsole.analyticsLoad}</Button>}
+          <Button variant={runActionVariant('exportAnalyticsCsv')} disabled={logBusy} onClick={() => { void exportEventLog(); }}>{t.runConsole.eventLogExport}</Button>
         </>
       )}
     >
+      {logNote && <div className="text-sm text-[--ink-2]" role="status">{logNote}</div>}
       {err && !data && <div className="text-sm text-danger" role="status">{err}</div>}
       {data && (
         data.tasks.length === 0 ? (

@@ -16,7 +16,7 @@
 // Splitting readiness into blocking issues and non blocking advisories would
 // change what can launch, and is deliberately left to a follow up.
 import type { Game, Stage, Task } from '@rushpoint/shared';
-import { validateUnlockGraph, requiredTaskCountProblem, playableTasks } from '@rushpoint/shared';
+import { validateUnlockGraph, requiredTaskCountProblem, playableTasks, launchPlaceholders } from '@rushpoint/shared';
 import { isTaskInteractionValid, isTaskLocationValid } from './wizardLogic';
 
 export type ReadinessCode =
@@ -24,6 +24,7 @@ export type ReadinessCode =
   | 'taskNotCompletable'  // a quiz/numeric/station/sequence task with no answer key
   | 'taskNotPlaced'       // a located task still on the {0,0} sentinel
   | 'taskNotNamed'        // a task whose title is still empty (change: readiness-requires-a-name)
+  | 'taskHasPlaceholder'  // a WARNING only, from computeGameWarnings (launch-checks, debrief #9)
   | 'stageUnwinnable';    // requiredTaskCount above what the stage can yield
 
 export interface ReadinessIssue {
@@ -115,6 +116,28 @@ export function computeGameReadiness(game: ReadableGame): ReadinessIssue[] {
   }
 
   return issues;
+}
+
+/**
+ * WARNINGS: what a creator should see before launching, but may launch with anyway
+ * (launch-checks, race 10.12 debrief #9). Bank missions carry "[הוראות ליוצר: ...]" by
+ * design and one reached players on 10.12, so the Builder and the Dashboard ask before a
+ * real launch. Ahiya's call (14.12): a warning, never a wall, so this list is kept OUT of
+ * `computeGameReadiness` and therefore out of `canLaunchGame`. Same row shape, so the
+ * readiness panel can list and navigate to each one. Total: junk input yields [].
+ */
+export function computeGameWarnings(game: ReadableGame | null | undefined): ReadinessIssue[] {
+  const warnings: ReadinessIssue[] = [];
+  const stages: Stage[] = Array.isArray(game?.stages) ? (game!.stages as Stage[]) : [];
+  for (const stage of stages) {
+    if (!stage || typeof stage !== 'object') continue;
+    for (const task of playableTasks(stage) as Task[]) {
+      if (launchPlaceholders({ stages: [{ ...stage, tasks: [task] }] } as unknown as Game).length > 0) {
+        warnings.push({ code: 'taskHasPlaceholder', stageId: stage.id, stageTitle: stage.title ?? '', taskId: task.id, taskTitle: task.title ?? '' });
+      }
+    }
+  }
+  return warnings;
 }
 
 /** One kind of readiness problem, with every place it occurs. */

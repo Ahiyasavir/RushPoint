@@ -137,6 +137,7 @@ export {
   startInstantPlay,
   createZone, deleteZone, getRunZones, captureZone,
   joinTeamAsDevice, transferController, claimController,
+  logRunEvents, exportRunEvents,
   contributeToTask,
   submitRunFeedback, getRunFeedbackSummary,
   getRunSurveyResults,

@@ -221,6 +221,11 @@ export const getMyTeamState = callable<
 >('getMyTeamState');
 
 export type Ctx = { ownerUid: string; gameId: string; runId: string };
+// run-event-log: phone diagnostics (client.* only; the server drops anything else).
+export const logRunEvents = callable<
+  Ctx & { events: { type: string; taskId?: string; data: Record<string, string | number | boolean | null> }[] },
+  { stored: number; dropped: number }
+>('logRunEvents');
 
 // `reason` explains why routing handed back no task: 'stationsFull' (transient —
 // every eligible station is at cap; wait and retry), 'allLocked' (only gated

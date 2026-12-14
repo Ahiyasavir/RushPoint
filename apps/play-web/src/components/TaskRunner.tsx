@@ -86,6 +86,7 @@ import {
 } from '../lib/videoCapture';
 import { mediaHashOf } from '../lib/mediaHash';
 import { Icon, type IconName } from './Icon';
+import { missionKind, MISSION_KINDS, choiceTone, type MissionKind } from '../lib/missionKind';
 
 // A media mission with nothing in flight on this device (change: submission-status-truth).
 const IDLE_MEDIA_STAGE = { taskId: null, stage: 'idle', failed: null } as const;
@@ -665,7 +666,12 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     if ((e as { code?: unknown } | null)?.code === 'storage/not-your-folder') {
       return { text: t.task.uploadNotAllowedHere, tone: 'error' };
     }
-    if (raw.includes('not-controller')) return { text: t.devices.controlMoved, tone: 'error' };
+    if (raw.includes('not-controller')) {
+      // not-controller-explained (race 10.12 debrief #23, מ13): say who answers now and how to take
+      // it back, and refresh at once so this phone shows the viewer card with its take-over button.
+      void onChanged();
+      return { text: t.devices.controlMoved, tone: 'error' };
+    }
     if (raw.includes('same-media-rejected-twice')) return { text: t.task.resendSamePhotoRefused, tone: 'error' };
     // The common server rejections are stable English `failed-precondition`
     // messages — localize them (keeping the distance number) instead of leaking
@@ -1042,7 +1048,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
       feedback('task');
       advanceWithCardExit();
     } catch (e) {
-      if (e instanceof Error && e.message.includes('not-controller')) { showError(t.devices.controlMoved); return; }
+      if (e instanceof Error && e.message.includes('not-controller')) { showError(t.devices.controlMoved); void onChanged(); return; }
       // lenient-answers: "almost" says which part to check, instead of a bare "wrong code".
       const nm = nearMissFromError(e);
       showError(
@@ -1346,9 +1352,20 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   // stops remain; full multi-task stages just say "routed task".
   const requiredHere = stage.requiredTaskCount ?? stage.tasks.length;
   const completedHere = stage.tasks.filter((t) => t.status === 'completed').length;
-  const headerLabel = stage.tasks.length > 1
-    ? (requiredHere < stage.tasks.length ? t.task.stopOf({ done: completedHere + 1, total: requiredHere }) : t.task.routedTask)
-    : t.task.yourTask;
+  // player-ui-colour (Ahiya 14.12, simpler): "your mission" said nothing the card does not already
+  // say, so the eyebrow now carries only real information: the mission's KIND as a coloured chip,
+  // and, on a partial stage, how many stops are left.
+  const stopProgress = stage.tasks.length > 1 && requiredHere < stage.tasks.length
+    ? t.task.stopOf({ done: completedHere + 1, total: requiredHere })
+    : null;
+  const kindChip = (kind: MissionKind) => (
+    <div className="mb-2 flex items-center gap-2" data-testid="mission-kind" data-kind={kind.label}>
+      <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${kind.chip}`}>
+        <Icon name={kind.icon} className="w-3.5 h-3.5" />{t.task.kind[kind.label]}
+      </span>
+      {stopProgress && <span className="text-xs font-semibold text-zinc-400">{stopProgress}</span>}
+    </div>
+  );
 
   // The rehearsal bar. ONE control, same place on every mission, label chosen by
   // what the mission needs — so the creator learns it once. Rendered only on a
@@ -1400,7 +1417,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     return (
       <Card className={exiting ? 'p-5 rp-card-exit' : 'p-5'} data-testid="task-card" data-task-sealed="true" data-task-id={task.id}>
         {rehearseBar}
-        <div className="text-xs text-ink-fire uppercase tracking-widest mb-1">{headerLabel}</div>
+        {kindChip(MISSION_KINDS.field)}
         {/* located-mission-arrival: a VISIBLE located mission is sealed until arrival too. It ships
             its name and its point (they are on the map anyway), so the card says where to go; the
             mission itself opens when the team gets there. A hidden mission keeps its clue card. */}
@@ -1502,7 +1519,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   return (
     <Card className={exiting ? 'p-5 rp-card-exit' : 'p-5'} data-testid="task-card" data-task-type={task.type} data-task-id={task.id}>
       {rehearseBar}
-      <div className="text-xs text-ink-fire uppercase tracking-widest mb-1">{headerLabel}</div>
+      {kindChip(missionKind(task.type))}
       {/* Legibility (change: fix-play-screen-hierarchy): the primary task text was
           too small/low-contrast. Bigger title + higher-contrast body (play-web's
           reversed zinc scale ⇒ zinc-300 is darker on the light theme). */}
@@ -1812,6 +1829,9 @@ function ExpiryCountdown({ leftMs, onExpired }: {
   const fired = useRef(false);
   const remaining = countdownLeftMs(anchor.src, anchor.at, now);
   const running = remaining != null && remaining > 0;
+  // The ring's whole: the longest window this mission has shown (an extension raises it).
+  const totalSeen = useRef<number | null>(null);
+  if (remaining != null && remaining > 0 && (totalSeen.current == null || remaining > totalSeen.current)) totalSeen.current = remaining;
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -1829,13 +1849,44 @@ function ExpiryCountdown({ leftMs, onExpired }: {
     return <p className="mt-2 text-sm text-ink-alert font-medium flex items-center gap-1.5"><Icon name="hourglass" className="w-4 h-4 shrink-0" />{t.task.taskExpiredNotice}</p>;
   }
   // Always visible while a window exists (debrief: "נשארו 12:30", not only in the last 10 minutes).
-  const urgent = remaining < 10 * 60_000;
+  // player-ui-colour (research: a timer must be readable without scrolling, must not cover the main
+  // action, and must not rely on colour alone): a ring that drains, big digits, and a word for the
+  // phase. Green, then amber at half, then red near the end, with the same thresholds as the fuse.
+  const phase = countdownPhase(remaining, totalSeen.current);
+  const tone = RING_TONE[phase === 'up' ? 'final' : phase];
+  const frac = countdownFraction(remaining, totalSeen.current) ?? 1;
   return (
-    <div className={urgent
-      ? 'mt-2 inline-flex items-center gap-1.5 rounded-full bg-rp-alert/10 border border-rp-alert/30 px-3 py-1 text-xs font-bold text-ink-alert tabular-nums'
-      : 'mt-2 inline-flex items-center gap-1.5 rounded-full bg-app-raised border border-glass-border px-3 py-1 text-xs font-bold text-zinc-300 tabular-nums'}>
-      <Icon name="hourglass" className="w-3.5 h-3.5" /> {t.task.expiresInLabel({ time: formatCountdown(remaining) })}
+    <div data-testid="expiry-ring" data-phase={phase}
+      className={`mt-2 flex items-center gap-3 rounded-2xl border-2 px-3 py-2 ${tone.box}`}>
+      <CountdownRing fraction={frac} stroke={tone.stroke} />
+      <div className="min-w-0">
+        <div className={`text-2xl font-black tabular-nums leading-none ${tone.digits}`}>{formatCountdown(remaining)}</div>
+        <div className={`mt-1 text-xs font-bold ${tone.label}`}>{t.task.expiresRingLabel}</div>
+      </div>
     </div>
+  );
+}
+
+type RingPhase = 'calm' | 'hurry' | 'critical' | 'final';
+const RING_TONE: Record<RingPhase, { box: string; stroke: string; digits: string; label: string }> = {
+  calm:     { box: 'border-[#16A34A]/30 bg-[#16A34A]/[0.06]', stroke: '#16A34A', digits: 'text-[#166534]', label: 'text-[#166534]' },
+  hurry:    { box: 'border-rp-amber/60 bg-rp-amber/10',        stroke: '#F59E0B', digits: 'text-ink-amber', label: 'text-ink-amber' },
+  critical: { box: 'border-rp-alert/60 bg-rp-alert/10',        stroke: '#EF4444', digits: 'text-ink-alert rp-fuse-heartbeat', label: 'text-ink-alert' },
+  final:    { box: 'border-rp-alert bg-rp-alert/15',           stroke: '#DC2626', digits: 'text-ink-alert rp-fuse-pop', label: 'text-ink-alert' },
+};
+
+/** A 44px ring: the share of time LEFT, drawn clockwise from 12 o'clock. Decorative (the digits speak). */
+function CountdownRing({ fraction, stroke }: { fraction: number; stroke: string }) {
+  const r = 18;
+  const c = 2 * Math.PI * r;
+  const f = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 1));
+  return (
+    <svg viewBox="0 0 44 44" className="w-11 h-11 shrink-0 -rotate-90" aria-hidden="true">
+      <circle cx="22" cy="22" r={r} fill="none" stroke="currentColor" strokeOpacity="0.12" strokeWidth="5" />
+      <circle cx="22" cy="22" r={r} fill="none" stroke={stroke} strokeWidth="5" strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - f)}
+        className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none" />
+    </svg>
   );
 }
 
@@ -2200,13 +2251,18 @@ function QuizEntry({ task, busy, wrongSoFar, prefill, onSubmit }: {
           const skin = isPicked
             ? ' !bg-ink-fire !text-white !shadow-cta-glow ring-2 ring-rp-fire animate-answer-pop motion-reduce:animate-none'
             : isAnswer ? ' ring-2 ring-rp-amber' : '';
+          // player-ui-colour: each answer its own numbered colour (a number, never colour alone).
+          const tone = choiceTone(i);
           return (
             <Button key={c} variant="ghost" disabled={busy} loading={isPicked} onClick={() => choose(c)}
               aria-pressed={isPicked || undefined}
-              className={`w-full${skin}`}
+              className={`w-full !justify-start gap-3 !px-3 border-2 ${tone.edge}${skin}`}
               data-testid="quiz-choice" data-choice={c} data-picked={isPicked || undefined}
               data-rehearsal-answer={isAnswer || undefined}>
-              <span dir="auto">{c}</span>
+              {!isPicked && (
+                <span aria-hidden="true" className={`shrink-0 grid place-items-center w-8 h-8 rounded-xl text-sm font-black ${tone.badge}`}>{i + 1}</span>
+              )}
+              <span dir="auto" className="flex-1 text-start text-zinc-100 font-bold">{c}</span>
               {worth !== null && (
                 <span className="ms-2 text-xs font-semibold opacity-80" data-testid="quiz-choice-points">{t.task.choicePoints({ n: worth })}</span>
               )}

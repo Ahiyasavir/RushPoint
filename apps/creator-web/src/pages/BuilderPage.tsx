@@ -86,7 +86,7 @@ import { initDraft, replaceDraft, isDirty, commit, type DraftState } from '../li
 import { blankTask, shouldAutoOpenFirstTask } from '../lib/wizardLogic';
 // ONE readiness computation, shared by the persistent panel and the launch guard
 // (change: builder-first-task-flow), so the two can never drift.
-import { groupReadinessIssues, computeGameReadiness, canLaunchGame, splitTestDriveReadiness, shouldAutoOpenReadiness, type ReadinessCode, type ReadinessIssue } from '../lib/gameReadiness';
+import { groupReadinessIssues, computeGameReadiness, computeGameWarnings, canLaunchGame, splitTestDriveReadiness, shouldAutoOpenReadiness, type ReadinessCode, type ReadinessIssue } from '../lib/gameReadiness';
 import { storyFieldCount } from '../lib/wizardSections';
 import { stageSettingsState, stageChips } from '../lib/stageSettings';
 import type { StageSettingsState } from '../lib/stageSettings';
@@ -781,6 +781,16 @@ export default function BuilderPage() {
       // perfectly VALID answer key, and a mission whose media was never replaced is
       // perfectly complete.
       if (quickSetupMissing.length > 0) { setQsBlockers(quickSetupMissing); return; }
+      // launch-checks (race 10.12 debrief #9), revised 14.12: a "[placeholder]" still in a mission
+      // is ASKED about, never refused. Declining opens the panel, which lists every one.
+      const warnings = computeGameWarnings(game);
+      if (warnings.length > 0) {
+        const go = await dialog.confirm(
+          b.placeholderWarnBody(warnings.length, warnings[0].taskTitle || b.untitledTask),
+          b.placeholderWarnCta, false, { title: b.placeholderWarnTitle },
+        );
+        if (!go) { setReadinessOpen(true); return; }
+      }
       // The one time "am I sure" gate before a creator's FIRST real launch ever
       // (change: creator-first-launch-confirm). Only the real launch is gated, never
       // Test run. A cancel just aborts before any liftoff overlay shows.
@@ -894,6 +904,8 @@ export default function BuilderPage() {
   // `game` is null until the load resolves, so the null case yields no issues rather
   // than pretending an unloaded game is broken.
   const readiness = useMemo(() => (game ? computeGameReadiness(game) : []), [game]);
+  // Shown in the panel and asked about at launch, never a blocker (launch-checks, 14.12).
+  const launchWarningList = useMemo(() => (game ? computeGameWarnings(game) : []), [game]);
 
   // Quick Setup, all DERIVED from the live game on every change: what the pill
   // counts and what the launch guard refuses can therefore never disagree with what
@@ -1441,6 +1453,7 @@ export default function BuilderPage() {
             launch, listed at once, before a launch is attempted. */}
         <ReadinessPanel
           issues={readiness}
+          warnings={launchWarningList}
           open={readinessOpen}
           // On a phone the trigger is gone and the LAUNCH button carries the
           // state instead (change: builder-mobile-simplification) — the popover
@@ -1831,8 +1844,8 @@ function BuilderTabBar({ tabs, active, label, onSelect }: {
  *  hold it (change: popover-stays-on-screen). */
 const READINESS_PANEL_WIDTH_PX = 352;
 
-function ReadinessPanel({ issues, open, onToggle, onActivate, showTrigger = true }: {
-  issues: ReadinessIssue[]; open: boolean; onToggle: () => void; onActivate: (issue: ReadinessIssue) => void;
+function ReadinessPanel({ issues, warnings = [], open, onToggle, onActivate, showTrigger = true }: {
+  issues: ReadinessIssue[]; warnings?: ReadinessIssue[]; open: boolean; onToggle: () => void; onActivate: (issue: ReadinessIssue) => void;
   showTrigger?: boolean;
 }) {
   const b = useT().builder;
@@ -1841,6 +1854,7 @@ function ReadinessPanel({ issues, open, onToggle, onActivate, showTrigger = true
     taskNotCompletable: b.issueTaskNotCompletable,
     taskNotPlaced: b.issueTaskNotPlaced,
     taskNotNamed: b.issueTaskNotNamed,
+    taskHasPlaceholder: b.issueTaskHasPlaceholder,
     stageUnwinnable: b.issueStageUnwinnable,
   };
   const where = (issue: ReadinessIssue): string => {
@@ -1958,6 +1972,29 @@ function ReadinessPanel({ issues, open, onToggle, onActivate, showTrigger = true
                       </li>
                     );
                   })}
+                </ul>
+              </div>
+            )}
+            {warnings.length > 0 && (
+              <div className="mt-2 space-y-1" data-testid="readiness-warnings">
+                <p className="text-[13px] font-semibold text-ink-amber">{b.readinessWarningsTitle}</p>
+                <ul className="space-y-1">
+                  {groupReadinessIssues(warnings).map((group) => (
+                    <li key={group.code}>
+                      <button
+                        type="button"
+                        onClick={() => onActivate(group.first)}
+                        className="w-full text-start rounded-lg border border-rp-amber/50 px-2 py-1.5 hover:bg-[--surface-2]"
+                      >
+                        <span className="block text-[12px] text-[--ink-1]">
+                          {group.count > 1 ? b.issueGroup[group.code](group.count) : ISSUE_LABEL[group.code]}
+                        </span>
+                        <span dir="auto" className="block text-[13px] text-[--ink-3] truncate">
+                          {group.count > 1 ? b.issueGroupHint : where(group.first)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}

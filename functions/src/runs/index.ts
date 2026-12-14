@@ -11,6 +11,8 @@ import { randomInt, randomBytes } from 'node:crypto';
 import * as functions from 'firebase-functions';
 import { loggedCallable, logBestEffort } from '../obs/log';
 import { recordRunEvent } from '../obs/runEvents';
+import type { RunEventTarget } from '../obs/runEvents';
+import { buildRunEvent, isRunEventType, eventsToCsv, normalizeAnswerText, answerTextMatches, type RunEvent } from '@rushpoint/shared';
 import { enforceRateLimit } from '../rateLimitStore';
 import { db, docCachePolicy } from '../firebase';
 import { cachedGetDoc, cachedGetCollection } from '../docCache';
@@ -656,6 +658,9 @@ function assertGameLaunchable(game: Game): void {
       }
     }
   }
+  // launch-checks (race 10.12 debrief #9): a "[placeholder]" left in a mission is NOT refused here.
+  // Ahiya decided (14.12) it is a warning the creator sees in the Builder and the Dashboard before
+  // launching, never a wall (apps/creator-web/src/lib/gameReadiness.ts computeGameWarnings).
 }
 
 /**
@@ -5717,7 +5722,7 @@ export const transferController = loggedCallable('transferController', async (da
   };
   if (!toUid?.trim()) throw new functions.https.HttpsError('invalid-argument', 'toUid required');
 
-  const { teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const { teamRef, ctx: transferCtx } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(teamRef);
     if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
@@ -5727,6 +5732,9 @@ export const transferController = loggedCallable('transferController', async (da
       throw new functions.https.HttpsError('invalid-argument', 'Target device is not part of this team');
     }
     tx.update(teamRef, { controllerUid: toUid, updatedAt: new Date().toISOString() });
+  });
+  await recordRunEvent(transferCtx, 'controller.transferred', {
+    teamId: teamRef.id, deviceUid: uid, data: { fromUid: uid, toUid },
   });
   return { ok: true, controllerUid: toUid };
 });
@@ -5741,18 +5749,24 @@ export const claimController = loggedCallable('claimController', async (data, co
 
   // Any attached device may take control — the never-stuck fallback when the
   // controlling phone dies. Trust boundary stays at team level (attached uids).
-  const { teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
-  await db.runTransaction(async (tx) => {
+  const { teamRef, ctx: claimCtx } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const fromUid = await db.runTransaction(async (tx) => {
     const snap = await tx.get(teamRef);
     if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
     const team = snap.data() as RunTeam;
     if (!attachedDeviceUids(team).includes(uid)) {
       throw new functions.https.HttpsError('permission-denied', 'Not part of this team');
     }
-    if (controllerUidOf(team) !== uid) {
+    const prior = controllerUidOf(team);
+    if (prior !== uid) {
       tx.update(teamRef, { controllerUid: uid, updatedAt: new Date().toISOString() });
+      return prior ?? null;
     }
+    return undefined; // already the controller: nothing happened, nothing to log
   });
+  if (fromUid !== undefined) {
+    await recordRunEvent(claimCtx, 'controller.claimed', { teamId: teamRef.id, deviceUid: uid, data: { fromUid } });
+  }
   return { ok: true, controllerUid: uid };
 });
 
@@ -5835,6 +5849,27 @@ function sweepExpiredInFlight(
   return { stages, expiredTaskId: assignedRec.taskId, timeUp, title: gameTask.title ?? '' };
 }
 
+/** What the event log records about a swept mission (change: run-event-log). */
+export interface ExpiredInfo { taskId: string; timeUp: boolean; assignedAt: string | null; limitMin: number | null }
+function expiredInfo(
+  swept: { expiredTaskId: string; timeUp: boolean },
+  rec: { startedAt?: string } | undefined,
+  task: { timeLimitMinutes?: number; expiresAfterMinutes?: number } | undefined,
+): ExpiredInfo {
+  const limit = swept.timeUp ? task?.timeLimitMinutes : task?.expiresAfterMinutes;
+  return {
+    taskId: swept.expiredTaskId, timeUp: swept.timeUp,
+    assignedAt: typeof rec?.startedAt === 'string' ? rec.startedAt : null,
+    limitMin: typeof limit === 'number' && Number.isFinite(limit) ? limit : null,
+  };
+}
+async function recordExpired(target: RunEventTarget, teamId: string, e: ExpiredInfo): Promise<void> {
+  await recordRunEvent(target, 'task.expired', {
+    teamId, taskId: e.taskId,
+    data: { assignedAt: e.assignedAt, limitMin: e.limitMin, cause: e.timeUp ? 'timeLimit' : 'expired' },
+  });
+}
+
 // Advance a team's state on a POLL (getMyTeamState) — scheduled-release unlock and
 // task-expiry sweep (change: fix-getmyteamstate-hotpath-writes). getMyTeamState is
 // the hottest callable (every attached device, every few seconds); doing these
@@ -5859,6 +5894,8 @@ export async function advanceTeamStateOnPoll(args: {
   persist: (patch: Record<string, unknown>) => Promise<unknown>;
   release: (taskId: string) => Promise<unknown>;
   onPersistError: (op: string, err: unknown) => void;
+  /** run-event-log: told once, after a sweep was PERSISTED (so a racing poll cannot log twice). */
+  onExpired?: (e: ExpiredInfo) => Promise<unknown>;
 }): Promise<void> {
   const { team, game, launchedAt, nowMs, isController } = args;
   const nowIso = new Date(nowMs).toISOString();
@@ -5900,6 +5937,7 @@ export async function advanceTeamStateOnPoll(args: {
             updatedAt: nowIso,
           });
           await args.release(swept.expiredTaskId);
+          if (args.onExpired) await args.onExpired(expiredInfo(swept, assignedRec, gt));
         } catch (e) { args.onPersistError('poll.sweep', e); }
       }
     }
@@ -5933,16 +5971,16 @@ function stationWaitSettlePatch(team: RunTeam, nowIso: string): Record<string, u
 async function stampStationWait(teamRef: FirebaseFirestore.DocumentReference, nowIso: string): Promise<void> {
   const nowMs = Date.parse(nowIso);
   try {
-    await db.runTransaction(async (tx) => {
+    const opened = await db.runTransaction(async (tx): Promise<boolean> => {
       const snap = await tx.get(teamRef);
-      if (!snap.exists) return;
+      if (!snap.exists) return false;
       const team = snap.data() as RunTeam;
-      if (team.held === true || team.status === 'finished') return;
+      if (team.held === true || team.status === 'finished') return false;
       const holding = (team.stages ?? []).some((s) => s.status === 'active' && s.tasks.some((t) => t.status === 'assigned'));
-      if (holding) return;
+      if (holding) return false;
       const verdict = stationWaitStamp(team, nowMs);
-      if (verdict === 'none') return;
-      if (verdict === 'beat') { tx.update(teamRef, { stationWaitSeenAt: nowIso }); return; }
+      if (verdict === 'none') return false;
+      if (verdict === 'beat') { tx.update(teamRef, { stationWaitSeenAt: nowIso }); return false; }
       // 'restart': the phone was quiet past the allowance. Keep what the old wait earned.
       const earned = verdict === 'restart' ? settleStationWait(team, nowMs) : null;
       tx.update(teamRef, {
@@ -5950,7 +5988,13 @@ async function stampStationWait(teamRef: FirebaseFirestore.DocumentReference, no
         stationWaitSeenAt: nowIso,
         ...(earned ? { stationWaitMs: earned.totalMs } : {}),
       });
+      return true;
     });
+    // run-event-log: a wait that OPENS is logged once (a heartbeat 'beat' is not an event).
+    if (opened) {
+      const seg = teamRef.path.split('/'); // users/{o}/games/{g}/runs/{r}/teams/{t}
+      await recordRunEvent({ ownerUid: seg[1], gameId: seg[3], runId: seg[5] }, 'routing.waiting', { teamId: teamRef.id, data: {} });
+    }
   } catch (e) {
     logBestEffort('stationWait.stamp', { teamId: teamRef.id }, e);
   }
@@ -6034,6 +6078,7 @@ export async function assignNextInActiveStage(
           updatedAt: now,
         });
         await releaseTask(swept.expiredTaskId, ownerUid, gameId, runId);
+        await recordExpired({ ownerUid, gameId, runId }, teamId, expiredInfo(swept, assignedRec, gt));
         team.stages = swept.stages;
       }
     }
@@ -6656,9 +6701,10 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
   };
   if (!taskId) throw new functions.https.HttpsError('invalid-argument', 'taskId required');
   assertCoordIfPresent(lat, lng);
-  const { ctx, teamId, team, teamRef } = await resolveCallerTeam(
-    uid, { ownerUid, gameId, runId, code }, { requireController: true },
-  );
+  // any-phone-arrives (race 10.12 debrief #5, מ3): ANY attached phone may prove arrival. It is a
+  // latch that scores nothing (answers still need the controller), and on 10.12 teams stood at the
+  // spot while the one phone allowed to say so had no fix.
+  const { ctx, teamId, team, teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
   assertTeamMayAdvance(team); // staff-console-field-ops — a held team cannot unseal
 
   // The game template cannot change mid-run, and this is a hot participant path
@@ -7237,6 +7283,18 @@ export const submitTaskAnswer = loggedCallable('submitTaskAnswer', async (data, 
     : ordering
       ? matchesOrderedAnswer(task.orderItems as string[], orderedAnswer)
       : matchesTaskAnswer(task, String(answer));
+  // run-event-log: what was typed and how it compared, for the debrief (מ15). Logged outside any
+  // transaction, so a retried transaction cannot log twice.
+  {
+    const typed = ordering ? JSON.stringify(orderedAnswer ?? null) : String(answer ?? '');
+    await recordRunEvent(ctx, correct ? 'answer.right' : 'answer.wrong', {
+      teamId, deviceUid: uid, taskId,
+      data: {
+        typed, normalized: ordering ? typed : normalizeAnswerText(typed), callable: 'submitTaskAnswer',
+        attempt: (team.taskAttempts?.[taskId] ?? 0) + 1,
+      },
+    });
+  }
   if (!correct) {
     // Record the wrong attempt under a real nested map (not a dotted key).
     // Tracked when ANY consumer needs it: the attempt-limit cap (row 42), hint
@@ -7430,8 +7488,15 @@ export const submitSequenceStep = loggedCallable('submitSequenceStep', async (da
   }
 
   const step = task.steps[stepIndex];
-  const expected = step.answer?.trim().toLowerCase();
-  const ok = !expected || (answer ?? '').trim().toLowerCase() === expected; // no answer = tap-to-confirm
+  const expected = step.answer?.trim();
+  // lenient-answers (debrief #20): a sequence step is judged like every other typed answer.
+  const ok = !expected || answerTextMatches(answer ?? '', expected); // no answer = tap-to-confirm
+  if (expected) {
+    await recordRunEvent(ctx, ok ? 'answer.right' : 'answer.wrong', {
+      teamId, deviceUid: uid, taskId,
+      data: { typed: String(answer ?? ''), normalized: normalizeAnswerText(String(answer ?? '')), callable: 'submitSequenceStep', attempt: stepIndex + 1 },
+    });
+  }
   // Normal run: a wrong step stops here and says so. Sealed run: it FALLS THROUGH and
   // advances like any other answer — being told nothing while also being blocked is
   // the stuck-player-with-no-signal failure this mode must never create.
@@ -7606,6 +7671,7 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
     persist: (patch) => db.doc(teamPath(ctx.ownerUid, ctx.gameId, ctx.runId, team.id)).update(patch),
     release: (taskId) => releaseTask(taskId, ctx.ownerUid, ctx.gameId, ctx.runId),
     onPersistError: (op, e) => logBestEffort(op, { runId: ctx.runId, teamId: team.id }, e),
+    onExpired: (e) => recordExpired(ctx, team.id, e),
   });
 
   // Build a map of taskId → sanitized content for tasks in the active stage.
@@ -8340,4 +8406,68 @@ export const getRunSurveyResults = loggedCallable('getRunSurveyResults', async (
   });
 
   return { results };
+});
+
+// ─── Run event log: phone diagnostics and the organizer's export (change: run-event-log) ──────
+//
+// Race 10.12 debrief (מ15, #26): after the race nobody could tell WHY a phone could not get a GPS
+// fix, a camera refused, an upload retried. A phone now flushes those diagnostics here in small
+// batches; `buildRunEvent` accepts only `client.*` from a phone, so it can never forge an answer
+// or an arrival verdict. The organizer downloads the whole log as CSV.
+
+export const RUN_EVENT_CLIENT_BATCH_MAX = 50;
+export const RUN_EVENT_EXPORT_MAX = 20_000;
+
+export const logRunEvents = loggedCallable('logRunEvents', async (data, context) => {
+  const uid = requireAuth(context);
+  await enforceRateLimit(uid, 'logRunEvents');
+  const { events, ownerUid, gameId, runId, code } = (data ?? {}) as {
+    events?: unknown; ownerUid?: string; gameId?: string; runId?: string; code?: string;
+  };
+  if (!Array.isArray(events) || events.length === 0) return { stored: 0, dropped: 0 };
+  if (events.length > RUN_EVENT_CLIENT_BATCH_MAX) {
+    throw new functions.https.HttpsError('invalid-argument', `At most ${RUN_EVENT_CLIENT_BATCH_MAX} events per call`);
+  }
+  // Any attached phone may report (a viewer's GPS failing is exactly what we need to see).
+  const { ctx, teamId } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const nowIso = new Date().toISOString();
+  const built = events.map((raw) => {
+    const e = (raw && typeof raw === 'object' ? raw : {}) as { type?: unknown; taskId?: unknown; data?: unknown };
+    return isRunEventType(e.type)
+      ? buildRunEvent(e.type, {
+        source: 'client', teamId, deviceUid: uid,
+        taskId: typeof e.taskId === 'string' ? e.taskId : undefined,
+        data: e.data && typeof e.data === 'object' ? e.data as Record<string, unknown> : {},
+      }, nowIso)
+      : null;
+  });
+  const keep = built.filter((e): e is NonNullable<typeof e> => e !== null);
+  if (keep.length > 0) {
+    const col = db.collection(FIRESTORE_PATHS.runEventsCol(ctx.ownerUid, ctx.gameId, ctx.runId));
+    const batch = db.batch();
+    for (const e of keep) batch.set(col.doc(), e);
+    await batch.commit();
+  }
+  return { stored: keep.length, dropped: built.length - keep.length };
+});
+
+export const exportRunEvents = loggedCallable('exportRunEvents', async (data, context) => {
+  const callerUid = requireAuth(context);
+  await enforceRateLimit(callerUid, 'exportRunEvents');
+  const { gameId, runId, ownerUid: ownerIn } = (data ?? {}) as { gameId?: string; runId?: string; ownerUid?: string };
+  if (typeof gameId !== 'string' || !gameId || typeof runId !== 'string' || !runId) {
+    throw new functions.https.HttpsError('invalid-argument', 'gameId and runId required');
+  }
+  const ownerUid = typeof ownerIn === 'string' && ownerIn ? ownerIn : callerUid;
+  assertOwnerOrPlatformAdmin(context, ownerUid);
+  const snap = await db.collection(FIRESTORE_PATHS.runEventsCol(ownerUid, gameId, runId))
+    .orderBy('at').limit(RUN_EVENT_EXPORT_MAX + 1).get();
+  const all = snap.docs.map((d) => d.data() as RunEvent);
+  const truncated = all.length > RUN_EVENT_EXPORT_MAX;
+  const events = truncated ? all.slice(0, RUN_EVENT_EXPORT_MAX) : all;
+  const counts: Record<string, number> = {};
+  for (const e of events) counts[e.type] = (counts[e.type] ?? 0) + 1;
+  // The log holds what players typed: who downloaded it, and when, must stay answerable.
+  await auditBestEffort({ ownerUid, gameId, runId, operatorId: callerUid, actionType: 'run_events_exported', newValue: events.length });
+  return { csv: eventsToCsv(events), count: events.length, truncated, counts };
 });

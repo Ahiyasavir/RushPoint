@@ -586,6 +586,7 @@ const HE = {
         taskNotCompletable: (n: number) => (n === 1 ? 'למלא תשובה או קוד למשימה אחת' : `${n} משימות צריכות תשובה או קוד`),
         taskNotPlaced: (n: number) => (n === 1 ? 'לסמן נקודה אחת על המפה' : `לסמן ${n} נקודות על המפה`),
         taskNotNamed: (n: number) => (n === 1 ? 'לתת שם למשימה אחת' : `${n} משימות צריכות שם`),
+        taskHasPlaceholder: (n: number) => (n === 1 ? 'להשלים את ההוראות ליוצר במשימה אחת' : `להשלים הוראות ליוצר ב ${n} משימות`),
         stageUnwinnable: (n: number) => (n === 1 ? 'לתקן שלב אחד שאי אפשר לסיים' : `לתקן ${n} שלבים שאי אפשר לסיים`),
       },
       revealShare:      'שיתוף',
@@ -1026,6 +1027,12 @@ const HE = {
     analyticsTitle: 'ניתוח לפי משימה',
     analyticsLoad: 'טעינת ניתוח',
     analyticsExport: 'ייצוא נתונים',
+    eventLogExport: 'יומן אירועים',
+    eventLogBusy: 'מכינים את היומן…',
+    eventLogDone: (n: number) => (n === 1 ? 'ירד אירוע אחד' : `ירדו ${n} אירועים`),
+    eventLogTruncated: (n: number) => (n === 1 ? 'ירד האירוע הראשון. היומן ארוך יותר.' : `ירדו ${n} האירועים הראשונים. היומן ארוך יותר.`),
+    eventLogEmpty: 'עדיין אין אירועים ביומן',
+    eventLogError: 'הורדת היומן נכשלה. נסו שוב.',
     heatmapTitle: 'מפת חום של תנועה',
     heatmapLoad: 'טעינת מפת חום',
     heatmapEmpty: 'אין נתוני מיקום לריצה זו.',
@@ -2383,6 +2390,8 @@ const HE = {
     issueTaskNotCompletable: 'למשימה חסרה תשובה או קוד',
     issueTaskNotPlaced: 'למשימה אין נקודה על המפה',
     issueTaskNotNamed: 'למשימה אין שם',
+    issueTaskHasPlaceholder: 'נשארו בטקסט הוראות ליוצר בסוגריים [ ]. השחקנים יראו אותן.',
+    taskHasPlaceholder: (title: string) => `במשימה "${title}" נשארו הוראות ליוצר בסוגריים [ ]. כתבו במקומן את הפרטים האמיתיים.`,
     issueStageUnwinnable: 'השלב דורש להשלים יותר משימות ממה שאפשר',
     // A grouped readiness row (change: quick-setup-reachable): one row per kind,
     // counted, instead of the same sentence once per mission.
@@ -2391,9 +2400,17 @@ const HE = {
       taskNotCompletable: (n: number) => (n === 1 ? 'משימה אחת בלי תשובה או קוד' : `${n} משימות בלי תשובה או קוד`),
       taskNotPlaced: (n: number) => (n === 1 ? 'משימה אחת בלי נקודה על המפה' : `${n} משימות בלי נקודה על המפה`),
       taskNotNamed: (n: number) => (n === 1 ? 'משימה אחת בלי שם' : `${n} משימות בלי שם`),
+      taskHasPlaceholder: (n: number) => (n === 1 ? 'במשימה אחת נשארו הוראות ליוצר בסוגריים' : `ב ${n} משימות נשארו הוראות ליוצר בסוגריים`),
       stageUnwinnable: (n: number) => (n === 1 ? 'שלב אחד דורש יותר משימות ממה שאפשר' : `${n} שלבים דורשים יותר משימות ממה שאפשר`),
     },
     issueGroupHint: 'לחיצה פותחת את הראשונה',
+    // launch-checks, revised 14.12: a "[placeholder]" warns before launch, it never blocks.
+    readinessWarningsTitle: 'כדאי לבדוק לפני ההשקה',
+    placeholderWarnTitle: 'נשארו הוראות בסוגריים',
+    placeholderWarnBody: (n: number, title: string) => (n === 1
+      ? `במשימה "${title}" נשארו הוראות ליוצר בסוגריים [ ], והשחקנים יראו אותן כמו שהן. להשיק בכל זאת?`
+      : `ב ${n} משימות נשארו הוראות ליוצר בסוגריים [ ], והשחקנים יראו אותן כמו שהן. להשיק בכל זאת?`),
+    placeholderWarnCta: 'להשיק בכל זאת',
     launchBlockedSeeReadiness: 'יש דברים לתקן לפני ההשקה. פתחו את לוח המוכנות בראש המסך כדי לראות את כולם.',
     testDriveNotReadyBody: (n: number) => n === 1
       ? 'המשחק עדיין לא מוכן, נשאר פריט אחד לסדר. אפשר לבדוק אותו ככה, רק שהחלק הזה לא יעבוד כמו שצריך.'
@@ -3971,6 +3988,7 @@ const EN: typeof HE = {
         taskNotCompletable: (n: number) => (n === 1 ? 'Fill in an answer or code for one mission' : `Fill in answers or codes for ${n} missions`),
         taskNotPlaced: (n: number) => (n === 1 ? 'Place one point on the map' : `Place ${n} points on the map`),
         taskNotNamed: (n: number) => (n === 1 ? 'Name one mission' : `Name ${n} missions`),
+        taskHasPlaceholder: (n: number) => (n === 1 ? 'Fill in the creator notes in one mission' : `Fill in the creator notes in ${n} missions`),
         stageUnwinnable: (n: number) => (n === 1 ? 'Fix one stage that cannot be finished' : `Fix ${n} stages that cannot be finished`),
       },
       revealShare:      'Share',
@@ -4384,6 +4402,12 @@ const EN: typeof HE = {
     analyticsTitle: 'Per mission analytics',
     analyticsLoad: 'Load analytics',
     analyticsExport: 'Export CSV',
+    eventLogExport: 'Event log',
+    eventLogBusy: 'Preparing the log…',
+    eventLogDone: (n: number) => (n === 1 ? 'Downloaded 1 event' : `Downloaded ${n} events`),
+    eventLogTruncated: (n: number) => (n === 1 ? 'Downloaded the first event. The log is longer.' : `Downloaded the first ${n} events. The log is longer.`),
+    eventLogEmpty: 'No events in the log yet',
+    eventLogError: 'Could not download the log. Try again.',
     heatmapTitle: 'Movement heatmap',
     heatmapLoad: 'Load heatmap',
     heatmapEmpty: 'No location data for this run.',
@@ -5732,15 +5756,25 @@ const EN: typeof HE = {
     issueTaskNotCompletable: 'Mission has no answer or code',
     issueTaskNotPlaced: 'Mission has no point on the map',
     issueTaskNotNamed: 'Mission has no name',
+    issueTaskHasPlaceholder: 'Creator notes in [ ] are still in the text. Players would see them.',
+    taskHasPlaceholder: (title: string) => `"${title}" still has creator notes in [ ]. Replace them with the real details.`,
     issueStageUnwinnable: 'Stage requires completing more missions than it can yield',
     issueGroup: {
       stageHasNoTask: (n: number) => (n === 1 ? '1 stage with no missions' : `${n} stages with no missions`),
       taskNotCompletable: (n: number) => (n === 1 ? '1 mission has no answer or code' : `${n} missions have no answer or code`),
       taskNotPlaced: (n: number) => (n === 1 ? '1 mission has no point on the map' : `${n} missions have no point on the map`),
       taskNotNamed: (n: number) => (n === 1 ? '1 mission has no name' : `${n} missions have no name`),
+      taskHasPlaceholder: (n: number) => (n === 1 ? '1 mission still has creator notes in brackets' : `${n} missions still have creator notes in brackets`),
       stageUnwinnable: (n: number) => (n === 1 ? '1 stage requires more missions than it can yield' : `${n} stages require more missions than they can yield`),
     },
     issueGroupHint: 'Tap to open the first one',
+    // launch-checks, revised 14.12: a "[placeholder]" warns before launch, it never blocks.
+    readinessWarningsTitle: 'Worth checking before launch',
+    placeholderWarnTitle: 'Notes in brackets are still there',
+    placeholderWarnBody: (n: number, title: string) => (n === 1
+      ? `"${title}" still has creator notes in [ ], and players will see them as written. Launch anyway?`
+      : `${n} missions still have creator notes in [ ], and players will see them as written. Launch anyway?`),
+    placeholderWarnCta: 'Launch anyway',
     launchBlockedSeeReadiness: 'Some things need fixing before launch. Open launch readiness at the top of the screen to see them all.',
     testDriveNotReadyBody: (n: number) => n === 1
       ? 'This game is not finished yet. One item still needs attention, so that part will not work properly in the rehearsal.'

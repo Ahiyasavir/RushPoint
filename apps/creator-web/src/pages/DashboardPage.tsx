@@ -36,7 +36,7 @@ import { dialog } from '../components/dialog';
 import { toast } from '../components/toast';
 import ShareLinkDialog from '../components/ShareLinkDialog';
 import { orderTemplatesForPicker, type ResolvedTemplate } from '../lib/templatePicker';
-import { firstLaunchBlocker, splitTestDriveReadiness, computeGameReadiness, groupReadinessIssues, type ReadinessIssue } from '../lib/gameReadiness';
+import { firstLaunchBlocker, splitTestDriveReadiness, computeGameReadiness, computeGameWarnings, groupReadinessIssues, type ReadinessIssue } from '../lib/gameReadiness';
 import { describeCallFailure } from '../lib/callFeedback';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useModalDismiss } from '../hooks/useModalDismiss';
@@ -679,6 +679,8 @@ export default function DashboardPage() {
         return b.taskNeedsLocation(issue.taskTitle || b.untitledTask);
       case 'taskNotNamed':
         return b.taskNeedsName;
+      case 'taskHasPlaceholder':
+        return b.taskHasPlaceholder(issue.taskTitle || b.untitledTask);
       case 'stageUnwinnable':
         return b.stageUnwinnable(issue.stageTitle || b.stageTitlePlaceholder);
     }
@@ -711,6 +713,16 @@ export default function DashboardPage() {
       if (blocker) {
         await dialog.alert(launchBlockedMessage(blocker));
         return;
+      }
+      // launch-checks (race 10.12 debrief #9), revised 14.12: a "[placeholder]" is asked about,
+      // never refused.
+      const warnings = computeGameWarnings(g);
+      if (warnings.length > 0) {
+        const go = await dialog.confirm(
+          b.placeholderWarnBody(warnings.length, warnings[0].taskTitle || b.untitledTask),
+          b.placeholderWarnCta, false, { title: b.placeholderWarnTitle },
+        );
+        if (!go) return;
       }
     }
     // The one time "am I sure" gate before a creator's FIRST real launch ever

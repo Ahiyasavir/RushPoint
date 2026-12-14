@@ -219,6 +219,11 @@ export const activateHotZone = callable<
 >('activateHotZone');
 export const deactivateHotZone = callable<{ gameId: string; runId: string }, { ok: boolean }>('deactivateHotZone');
 export const getRunAnalytics = callable<{ code: string }, RunAnalyticsResult>('getRunAnalytics');
+// run-event-log (race 10.12 debrief #26): the whole per-run event log as CSV (owner only, audited).
+export const exportRunEvents = callable<
+  { gameId: string; runId: string },
+  { csv: string; count: number; truncated: boolean; counts: Record<string, number> }
+>('exportRunEvents');
 export const getRunHeatmap   = callable<{ code: string }, RunHeatmapResult>('getRunHeatmap');
 export type { RunHeatmapResult } from '@rushpoint/shared';
 export const getRunReplay    = callable<{ code: string }, RunReplayResult>('getRunReplay');

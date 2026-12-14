@@ -38,6 +38,8 @@ import TaskRunner from '../components/TaskRunner';
 import SosSheet from '../components/SosSheet';
 import { LoadingView } from '../components/LoadingView';
 import TeamDevicesPanel from '../components/TeamDevicesPanel';
+import AddFriendsCard from '../components/AddFriendsCard';
+import { phonesChipInvites } from '../lib/addFriends';
 import InRunAlerts from '../components/InRunAlerts';
 // Shared top overlay stack (change: play-top-overlay-stack) — see components/TopOverlays.tsx.
 import { TopOverlay } from '../components/TopOverlays';
@@ -69,6 +71,7 @@ import { Icon } from '../components/Icon';
 import { gpsCourse, pickHeading } from '../lib/heading';
 import { useDeviceHeading } from '../lib/useDeviceHeading';
 import { webSearchHref } from '../lib/webSearch';
+import { logClientEvent, gpsErrorLabel, startClientEventLog } from '../lib/runEventLog';
 
 
 
@@ -172,6 +175,8 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // Something on the mission card asked for a drawer tab (change: submission-status-truth:
   // "message the organizer" on the waiting card). A nonce so the same tab can be asked twice.
   const [drawerRequest, setDrawerRequest] = useState<{ tab: DrawerTabId; nonce: number } | null>(null);
+  // time-up-screen: what the chat box starts with when opened from the time-up sheet.
+  const [chatPrefill, setChatPrefill] = useState<{ text: string; nonce: number } | null>(null);
   // play-screen-no-scroll: how much of the map the mission sheet covers, so the camera keeps the
   // mission and the team above it.
   const [sheetHeight, setSheetHeight] = useState(0);
@@ -179,6 +184,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // Shared team devices: only the CONTROLLING phone pings the live map, so the
   // team's pin follows whoever is actually playing instead of flickering.
   const controllerRef = useRef(true);
+  const arrivalProberRef = useRef(true);
   // The last fix this device actually SENT (position + time), not merely the last time we
   // tried. `shouldSendPing` needs the position to judge whether the team has really moved;
   // a bare timestamp could only ever express a fixed throttle (change: participant-read-budget).
@@ -389,18 +395,25 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         // `arrivalPending`. A failure is silent: the manual button is the
         // fallback and the next tick retries anyway.
         const sealedId = pendingArrivalRef.current;
-        if (activeRef.current && controllerRef.current && sealedId && now - lastArrivalProbe.current >= 15_000) {
+        if (activeRef.current && arrivalProberRef.current && sealedId && now - lastArrivalProbe.current >= 15_000) {
           lastArrivalProbe.current = now;
           reportArrival({ ownerUid: session.ownerUid, gameId: session.gameId, runId: session.runId, taskId: sealedId, lat, lng, accuracyMeters })
             .then((r) => { if (r.arrived) { pendingArrivalRef.current = null; void refresh(); } })
             .catch(() => undefined);
         }
       },
-      () => undefined,
+      // run-event-log (debrief מ4): WHY a phone had no fix is what the 10.12 debrief could not answer.
+      (err) => logClientEvent('client.gps', gpsErrorLabel(err?.code), { error: gpsErrorLabel(err?.code) }),
       { enableHighAccuracy: true, maximumAge: 10_000 },
     );
     return () => navigator.geolocation.clearWatch(id);
   }, [session, refresh, watchGps]);
+
+  // run-event-log: flush this phone's diagnostics for the run it is playing.
+  useEffect(
+    () => startClientEventLog({ ownerUid: session.ownerUid, gameId: session.gameId, runId: session.runId }),
+    [session.ownerUid, session.gameId, session.runId],
+  );
 
   // Keep the screen awake while actively racing (map open, navigating).
   useWakeLock(!!state && state.team.launched && finalScreenReason(state.team, state.run) === null);
@@ -719,6 +732,10 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   const myUid = uid();
   const isController = (team.controllerUid ?? team.id) === myUid;
   controllerRef.current = isController;
+  // any-phone-arrives (race 10.12 debrief #5): a viewing phone probes arrival too, but only once the
+  // answering phone has gone quiet, so a healthy team still costs one probe stream, not three.
+  arrivalProberRef.current = isController
+    || senderQuiet({ presence: state.devicePresence, controllerUid: team.controllerUid ?? team.id });
   // play-task-gating: which assigned task (if any) is a hidden location the
   // server has not unsealed yet. `arrivalPending` is server-set, so this can
   // never disagree with what the payload actually contains.
@@ -816,14 +833,34 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           )}
           {/* change: return-to-game. Every team sees this screen before playing, so it is where they
               learn that a rescan brings them back and that searching from the menu keeps the game. */}
+          {/* rules-before-start (race 10.12 debrief #32, מ17): teams learned the rules from a
+              rejection mid race. Three lines, read while waiting, each with its own colour and icon. */}
+          <div data-testid="race-rules" className="w-full max-w-sm rounded-2xl border-2 border-[#7E22CE]/25 bg-[#7E22CE]/[0.05] px-4 py-3 text-start">
+            <p className="text-sm font-black text-[#6B21A8] mb-2">{t.play.rulesTitle}</p>
+            <ul className="space-y-2">
+              {([
+                ['checkCircle', 'bg-[#15803D]', t.play.rulesDoAsWritten],
+                ['hourglass', 'bg-[#B45309]', t.play.rulesTimeUp],
+                ['chat', 'bg-[#1D4ED8]', t.play.rulesStuck],
+              ] as const).map(([icon, tone, text]) => (
+                <li key={icon} className="flex items-start gap-2.5">
+                  <span className={`shrink-0 grid place-items-center w-7 h-7 rounded-lg text-white ${tone}`} aria-hidden="true"><Icon name={icon} className="w-4 h-4" /></span>
+                  <span className="text-sm text-zinc-300 leading-snug pt-0.5">{text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
           <div data-testid="return-tip" className="w-full max-w-sm rounded-xl bg-app-raised border border-glass-border px-4 py-3 text-start space-y-1">
             <p className="text-sm font-bold text-zinc-200">{t.play.returnTipTitle}</p>
             <p className="text-sm text-zinc-400">{t.play.returnTipBody}</p>
           </div>
     </>);
+    // add-friends-first (debrief #6): the invite is the FIRST thing under the header, before the
+    // status, the rules and the video; the device controls below stay folded so the QR is not shown twice.
+    const addFriends = game.mode === 'team' && myUid ? <AddFriendsCard team={team} ctx={session} /> : null;
     const waitExtras = (<>
         {hasTeammateDevices && myUid && (
-          <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} defaultOpen />
+          <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} defaultOpen={game.mode !== 'team'} />
         )}
         {/* quick-dial-and-actions: the numbers the organizer published for players. */}
         {(state.contacts ?? []).map((c) => {
@@ -854,6 +891,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
               <HowToPlayCard instructions={game.instructions} lang={lang} wide seenKey={introSeenKey(session.runId, team.id)} />
             )}
             <aside className="flex flex-col gap-3">
+              {addFriends}
               <div className="flex flex-col items-center text-center gap-3 rounded-2xl border border-glass-border bg-app-card px-5 py-6">
                 {waitStatus}
               </div>
@@ -868,6 +906,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     return (
       <Screen>
         {waitHeader}
+        {addFriends}
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
           {waitStatus}
           <HowToPlayCard instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />
@@ -983,7 +1022,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             if (id === 'chat') {
               return (
                 <Suspense fallback={<div className="h-24 rounded-xl bg-app-raised animate-pulse" />}>
-                  <ChatPanel ctx={session} teamId={team.id} />
+                  <ChatPanel key={chatPrefill?.nonce ?? 0} ctx={session} teamId={team.id} initialText={chatPrefill?.text} />
                 </Suspense>
               );
             }
@@ -993,7 +1032,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             if (id === 'zones') {
               return <ZonesPanel zones={zones} myTeamId={team.id} isController={isController} me={me} ctx={session} onCaptured={reloadZones} />;
             }
-            return myUid ? <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} /> : null;
+            return myUid ? (<>
+              {/* add-friends-first: the drawer opens on the invite itself, not on a folded panel. */}
+              {game.mode === 'team' && <AddFriendsCard team={team} ctx={session} always />}
+              <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} />
+            </>) : null;
           }}
         />
   );
@@ -1034,7 +1077,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         callContact={state.contacts?.[0]}
         isTestDrive={session.isTestDrive}
         phones={hasTeammateDevices && myUid
-          ? { count: team.devices?.length ?? team.deviceUids?.length ?? 1, onOpen: () => setDrawerRequest({ tab: 'devices', nonce: Date.now() }) }
+          ? { count: team.devices?.length ?? team.deviceUids?.length ?? 1, invite: game.mode === 'team' && phonesChipInvites(team), onOpen: () => setDrawerRequest({ tab: 'devices', nonce: Date.now() }) }
           : undefined}
         streak={streak} streakMilestone={milestone}
         progress={progress.total > 0 ? (
@@ -1079,7 +1122,15 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         {activeStage ? (
           <>
             <MissionClosedNotice runId={session.runId} notice={(team as { closedTaskNotice?: unknown }).closedTaskNotice} />
-            <MissionClosedNotice runId={session.runId} notice={(team as { timeUpNotice?: unknown }).timeUpNotice} kind="timeUp" />
+            {/* time-up-screen (race 10.12 debrief #29, מ2 מ17): teams whose mission timed out did not
+                understand what happened and stood still. A full screen now says it plainly and offers
+                the two things to do next: go on, or write to HQ about it. */}
+            <TimeUpSheet runId={session.runId} notice={(team as { timeUpNotice?: unknown }).timeUpNotice}
+              onNext={() => { void refresh(); }}
+              onWrite={(title) => {
+                setChatPrefill({ text: t.play.timeUpChatPrefill({ title }), nonce: Date.now() });
+                setDrawerRequest({ tab: 'chat', nonce: Date.now() });
+              }} />
             {!isController && senderQuiet({ presence: state.devicePresence, controllerUid: team.controllerUid ?? team.id }) && (
               // The answering phone stopped asking for the state minutes ago while this one is
               // active (team-phones-simple D5): it is probably dead, flat or in a bag.
@@ -1193,6 +1244,41 @@ function MissionClosedNotice({ runId, notice, kind = 'closed' }: { runId: string
     <div dir="auto" className="mb-3 rounded-2xl border border-accent/40 bg-accent/10 p-3 flex items-center gap-3" role="status" data-testid={kind === 'timeUp' ? 'mission-time-up' : 'mission-closed'}>
       <p className="flex-1 text-sm text-zinc-200">{kind === 'timeUp' ? t.devices.missionTimeUp({ title: n.title }) : t.devices.missionClosed({ title: n.title })}</p>
       <Button className="shrink-0 !w-auto px-4" onClick={dismiss}>{t.devices.missionClosedOk}</Button>
+    </div>
+  );
+}
+
+function TimeUpSheet({ runId, notice, onNext, onWrite }: {
+  runId: string; notice: unknown; onNext: () => void; onWrite: (title: string) => void;
+}) {
+  const { t } = useT();
+  const titleId = useId();
+  const [, setDismissedAt] = useState(0);
+  const read = (key: string) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+  const show = shouldShowClosedNotice(notice, Date.now(), read, runId);
+  useDialogReturnFocus(show);
+  if (!show) return null;
+  const n = notice as ClosedTaskNotice;
+  const dismiss = () => {
+    try { localStorage.setItem(closedNoticeKey(runId, n), '1'); } catch { /* memory only */ }
+    setDismissedAt(Date.now());
+  };
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/45 p-4 rp-safe-t" data-testid="mission-time-up">
+      <div role="alertdialog" aria-modal="true" aria-labelledby={titleId}
+        className="w-full max-w-sm rounded-3xl bg-app-card p-6 text-center shadow-card-hover animate-race-in motion-reduce:animate-none">
+        <div className="mx-auto mb-3 grid place-items-center w-20 h-20 rounded-full bg-rp-alert/[0.12] text-ink-alert" aria-hidden="true">
+          <Icon name="hourglass" className="w-10 h-10" />
+        </div>
+        <h2 id={titleId} className="text-2xl font-black text-zinc-100">{t.play.timeUpTitle}</h2>
+        <p dir="auto" className="mt-2 text-base text-zinc-300">{t.play.timeUpBody({ title: n.title })}</p>
+        <div className="mt-5 space-y-3">
+          <Button data-testid="time-up-next" autoFocus onClick={() => { dismiss(); onNext(); }}>{t.play.timeUpNext}</Button>
+          <Button variant="ghost" data-testid="time-up-write" onClick={() => { dismiss(); onWrite(n.title); }}>
+            <Icon name="chat" className="w-5 h-5 me-2" />{t.play.timeUpWrite}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1818,7 +1904,8 @@ function Header({
   onShare?: () => void; sharing?: boolean;
   // team-phones-simple D6: how many phones the team has, one tap from the devices
   // panel. Omitted for a solo game with a single phone.
-  phones?: { count: number; onOpen: () => void };
+  // add-friends-first: `invite` turns the grey count into a coloured "+ phone" pill while phones are missing.
+  phones?: { count: number; invite?: boolean; onOpen: () => void };
   // quick-dial-and-actions: one tap to call the organizer, when the run published a number.
   callContact?: { label: string; phone: string };
 }) {
@@ -1840,7 +1927,14 @@ function Header({
               ? <span data-testid="test-mode-chip">{t.play.testModeChip}</span>
               : timeOnly
                 ? <span aria-label={t.board.elapsed} className="inline-flex items-center gap-1"><Icon name="stopwatch" className="w-4 h-4" /><ElapsedClock startedAt={startedAt} hold={hold} frozenAtMs={clockFrozenAtMs} /></span>
-                : <span>{t.play.score}: <span aria-live="polite" className="text-ink-fire font-mono">{score}</span></span>}
+                : (
+                  // player-ui-colour: the score is a gold coin pill, the one number a team keeps checking.
+                  <span data-testid="score-pill" className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-[13px] font-bold text-[#92400E]">
+                    <Icon name="star" className="w-3.5 h-3.5 text-[#D97706]" />
+                    <span className="sr-only">{t.play.score}: </span>
+                    <span aria-live="polite" className="font-mono tabular-nums">{score}</span>
+                  </span>
+                )}
             {!sealed && streak >= 2 && (
               <span
                 key={streakMilestone ?? streak}
@@ -1864,7 +1958,14 @@ function Header({
           </div>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          {phones && (
+          {phones?.invite && (
+            <button type="button" onClick={phones.onOpen} data-testid="phones-invite-chip"
+              aria-label={t.devices.phonesInviteAria({ n: phones.count })}
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2.5 me-1 rounded-full bg-[#0F766E] text-white text-sm font-black border-b-2 border-[#115E59]">
+              <Icon name="plus" className="w-4 h-4" />{t.devices.phonesInviteChip}
+            </button>
+          )}
+          {phones && !phones.invite && (
             <button type="button" onClick={phones.onOpen} data-testid="phones-chip"
               aria-label={t.devices.phonesChipAria({ n: phones.count })} title={t.devices.panelTitle}
               className="inline-flex items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] px-1 rounded-lg text-sm font-bold text-zinc-300">

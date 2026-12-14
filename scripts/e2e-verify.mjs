@@ -855,6 +855,15 @@ async function main() {
   check('claimController restores control to the founding device',
     state?.myRole === 'controller' && state?.team?.controllerUid === playerCred.user.uid,
     state?.team?.controllerUid);
+  {
+    // run-event-log: hand-overs of the answering phone are on the record (debrief מ13).
+    const evs = await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`);
+    check('run-event-log: a transfer is logged as controller.transferred (from, to)',
+      evs.some((e) => e.type === 'controller.transferred' && e.data?.fromUid === playerCred.user.uid && e.data?.toUid === device2Cred.user.uid),
+      JSON.stringify(evs.filter((e) => e.type.startsWith('controller.')).map((e) => [e.type, e.data])));
+    check('run-event-log: a claim is logged as controller.claimed (from)',
+      evs.some((e) => e.type === 'controller.claimed' && e.deviceUid === playerCred.user.uid && e.data?.fromUid === device2Cred.user.uid));
+  }
 
   // ── 7. Wrong code is rejected, correct code advances ────────────────────────
   let wrongRejected = false;
@@ -1202,6 +1211,16 @@ async function main() {
       });
     } catch (e) { viewerCode = e?.message ?? ''; }
     check('a viewing phone still cannot ANSWER (answers stay on one phone)', /not-controller/.test(viewerCode ?? ''), viewerCode);
+    // any-phone-arrives (race 10.12 debrief #5, מ3): arrival is a non scoring latch, so a viewing
+    // phone may prove it. A team whose answering phone lost GPS was stuck at the door on 10.12.
+    let viewerArrival = null;
+    try {
+      viewerArrival = await device2.call('reportArrival', {
+        ownerUid: creatorCred.user.uid, gameId, runId, taskId: PHOTO_TASK_ID, lat: 31.7767, lng: 35.2345, accuracyMeters: 8,
+      });
+    } catch (e) { viewerArrival = { error: `${e?.code} ${e?.message}` }; }
+    check('any-phone-arrives: a viewing phone may report arrival (no not-controller refusal)',
+      !/not-controller/.test(viewerArrival?.error ?? ''), JSON.stringify(viewerArrival));
     check('run-event-log: the refused viewing phone is logged as controller.rejected',
       (await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`))
         .some((e) => e.type === 'controller.rejected' && e.deviceUid === device2Cred.user.uid && e.teamId === playerCred.user.uid));
@@ -1986,6 +2005,49 @@ async function main() {
   // A correct answer after all that still completes the task.
   const wbCorrect = await pWB.call('submitTaskAnswer', { ...wbCtx, taskId: 'wb-1', answer: 'olive' });
   check('the correct answer after six wrong ones still completes the task', wbCorrect?.correct === true, JSON.stringify(wbCorrect));
+  {
+    // run-event-log: quiz answers are on the record too, with what was typed and how it compared.
+    const evs = await creator.getColAt(`users/${ownerUid}/games/${gWB}/runs/${rWB}/events`);
+    const wrong = evs.filter((e) => e.type === 'answer.wrong' && e.taskId === 'wb-1');
+    check('run-event-log: every wrong quiz answer is logged (typed, callable)',
+      wrong.length === 6 && wrong.every((e) => e.data?.callable === 'submitTaskAnswer') && wrong.some((e) => e.data?.typed === 'g3'),
+      JSON.stringify(wrong.map((e) => e.data)));
+    check('run-event-log: the right quiz answer is logged',
+      evs.some((e) => e.type === 'answer.right' && e.taskId === 'wb-1' && e.data?.normalized === 'olive'));
+
+    // logRunEvents: a phone may add client.* diagnostics, never a server verdict.
+    const logged = await pWB.call('logRunEvents', { ...wbCtx, events: [
+      { type: 'client.gps', data: { error: 'denied', clientAt: '2026-12-14T10:00:00Z', secret: 'x' } },
+      { type: 'answer.right', taskId: 'wb-1', data: { typed: 'forged' } },
+    ] });
+    check('logRunEvents: client events are stored, forged server types are dropped',
+      logged?.stored === 1 && logged?.dropped === 1, JSON.stringify(logged));
+    const evs2 = await creator.getColAt(`users/${ownerUid}/games/${gWB}/runs/${rWB}/events`);
+    const gps = evs2.find((e) => e.type === 'client.gps');
+    check('logRunEvents: the stored event is source=client, keyed to the caller\'s team, unknown keys dropped',
+      gps?.source === 'client' && gps?.data?.error === 'denied' && gps?.data?.secret === undefined && typeof gps?.teamId === 'string',
+      JSON.stringify(gps));
+    check('logRunEvents: no forged answer.right reached the log',
+      !evs2.some((e) => e.data?.typed === 'forged'));
+    const strangerLog = makeParty('eventLogStranger');
+    await signInAnonymously(strangerLog.auth);
+    await expectError('logRunEvents: a stranger to the run cannot write to its log',
+      strangerLog.call('logRunEvents', { ...wbCtx, events: [{ type: 'client.gps', data: {} }] }),
+      { codeIn: ['functions/permission-denied', 'functions/not-found'] });
+    await expectError('logRunEvents: a batch over the cap is refused',
+      pWB.call('logRunEvents', { ...wbCtx, events: Array.from({ length: 51 }, () => ({ type: 'client.gps', data: {} })) }),
+      { codeIn: ['functions/invalid-argument'] });
+
+    // exportRunEvents: the organizer downloads the log as CSV; a player cannot.
+    const exp = await creator.call('exportRunEvents', { gameId: gWB, runId: rWB });
+    check('exportRunEvents: the owner gets a CSV with a header and every event',
+      typeof exp?.csv === 'string' && exp.csv.includes('answer.wrong') && exp.csv.includes('client.gps')
+      && exp.count === evs2.length && exp.truncated === false && exp.counts?.['answer.wrong'] === 6,
+      JSON.stringify({ count: exp?.count, truncated: exp?.truncated, counts: exp?.counts }));
+    await expectError('exportRunEvents: a participant cannot export the log',
+      pWB.call('exportRunEvents', { gameId: gWB, runId: rWB, ownerUid }),
+      { codeIn: ['functions/permission-denied'] });
+  }
 
   // The penalty must be visible identically on the live and the final board, and
   // must not break the ranking oracle (it rides bonusPenalty, never buildRankings).
@@ -9870,6 +9932,21 @@ async function main() {
   // moment its clock stands still, the console's row says it is waiting, and when the station
   // frees the wait is settled and comes off its time on the board. A team that never waited
   // carries nothing.
+  // launch-checks (race 10.12 debrief #9), revised 14.12 by Ahiya: a "[placeholder]" left in a mission
+  // is a WARNING in the Builder and the Dashboard, never a server refusal. A creator who means the
+  // brackets can launch, so launchRun must accept the game as written.
+  await scenario('launch-checks: a game with a [placeholder] still launches (warning only)', async () => {
+    const { gameId: pg } = await creator.call('createGame', { title: 'Placeholder Game', mode: 'individual' });
+    await creator.call('updateGame', { gameId: pg, stages: [{ id: 'ph-s', order: 0, title: 'S', isFinal: true, tasks: [
+      { id: 'ph-t', title: 'Find the sign', type: 'self_report', description: 'Walk to [street name] and look up', locationless: true,
+        difficulty: 1, estimatedMinutes: 5, pointValue: 10 },
+    ] }] });
+    let res = null, err = null;
+    try { res = await creator.call('launchRun', { gameId: pg }); } catch (e) { err = e; }
+    check('launch-checks: launchRun accepts a game with a placeholder', typeof res?.runId === 'string',
+      JSON.stringify({ code: err?.code, message: err?.message }));
+  });
+
   await scenario('station wait: a full station stops the waiting team\'s clock', async () => {
     const OWNER = creatorCred.user.uid;
     const { gameId: gw } = await creator.call('createGame', { title: 'Station Wait', mode: 'individual' });
@@ -9900,6 +9977,11 @@ async function main() {
 
     const full = await waiter.call('requestNextTask', { code: cw });
     check('the second team is told every station is full', full?.reason === 'stationsFull', JSON.stringify(full));
+    {
+      const evs = await creator.getColAt(`users/${OWNER}/games/${gw}/runs/${rw}/events`);
+      check('run-event-log: the start of a station wait is logged as routing.waiting',
+        evs.filter((e) => e.type === 'routing.waiting' && e.teamId === waiterUid).length === 1, JSON.stringify(evs.map((e) => e.type)));
+    }
     const waiting = await waiter.call('getMyTeamState', { code: cw });
     const since = waiting?.team?.stationWaitSince;
     check('the waiting team\'s phone is given the start of its wait', typeof since === 'string' && Number.isFinite(Date.parse(since)), JSON.stringify(since));
@@ -12122,6 +12204,13 @@ async function main() {
     check('time limit: the mission is skipped for this team as time up, with no points',
       qRec?.status === 'skipped' && qRec?.skipCause === 'timeLimit' && (qRec?.earnedScore ?? 0) === 0 && (tTeam.score ?? 0) === 0, JSON.stringify({ qRec, score: tTeam.score }));
     check('time limit: the team was routed on to the next mission', s1?.team?.activeTaskId === 'tl-other', String(s1?.team?.activeTaskId));
+    {
+      const evs = await creator.getColAt(`users/${OWNER}/games/${tg}/runs/${tr}/events`);
+      const exp = evs.filter((e) => e.type === 'task.expired' && e.taskId === 'tl-quiz');
+      check('run-event-log: the time-up is logged once as task.expired, with its limit',
+        exp.length === 1 && exp[0].teamId === tUid && exp[0].data?.limitMin === LIMIT && typeof exp[0].data?.assignedAt === 'string',
+        JSON.stringify(exp));
+    }
     check('time limit: the phone is told why', s1?.team?.timeUpNotice?.taskId === 'tl-quiz' && s1.team.timeUpNotice.title === 'Mission tl-quiz', JSON.stringify(s1?.team?.timeUpNotice));
     check('time limit: a mission without a limit sends no countdown', s1?.activeTaskTimeLeftMs === null, JSON.stringify(s1?.activeTaskTimeLeftMs));
     await tp.call('completeTask', { ...T, taskId: 'tl-other' });
