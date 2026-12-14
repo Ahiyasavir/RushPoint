@@ -43,6 +43,8 @@ const ALLOWED: Record<string, string> = {
   'creator.he.builder.moreTags': '"+1 תגית" is already singular',
   'creator.he.gallery.moreTags': '"+1 תגית" is already singular',
   'play.he.promo.moreTags': '"+1 תגית" is already singular',
+  'play.he.play.stageClearedTitle': 'an ordinal, the stage number ("שלב 1" = stage one), not a count',
+  'play.en.play.stageClearedPoints': 'already singular at 1 ("+1 point this stage"); the s is "this"',
   'creator.he.builder.rows.hintOn': 'an abbreviation, "נק׳"',
   'creator.en.builder.rows.hintOn': 'an abbreviation, "pts"',
   'creator.he.builder.rows.pointsValue': 'an abbreviation, "נק׳"',

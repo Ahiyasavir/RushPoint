@@ -294,3 +294,35 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .rp-flame { animation: none; }
 }
+/* The team's own leaderboard row rises when its rank improves (LiveOps LeaderboardPeek). */
+@keyframes rp-rank-rise { from { transform: translateY(100%); background-color: rgb(255 87 34 / 0.3); } }
+.rp-rank-rise { animation: rp-rank-rise 0.6s cubic-bezier(0.22,1,0.36,1); }
+@media (prefers-reduced-motion: reduce) { .rp-rank-rise { animation: none; } }
+
+/* ── The answer verdict (race 10.12 debrief, player feel) ─────────────────────────
+   A right answer holds the card ~450 ms in green: the check scales in and one soft
+   ring pulses out. A wrong one shakes the picked option or the field (300 ms, ±6px).
+   All three are flourishes on top of state that is already on screen, so the global
+   reduced-motion rule above (and the explicit block below) can drop them safely. */
+@keyframes rp-wrong-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+.rp-wrong-shake { animation: rp-wrong-shake 300ms ease-in-out both; }
+@keyframes rp-verdict-check {
+  0% { transform: scale(0.3); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.rp-verdict-check { animation: rp-verdict-check 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes rp-verdict-ring {
+  0% { box-shadow: 0 0 0 0 rgba(21, 128, 61, 0.55); }
+  100% { box-shadow: 0 0 0 14px rgba(21, 128, 61, 0); }
+}
+.rp-verdict-ring { animation: rp-verdict-ring 450ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-wrong-shake, .rp-verdict-check, .rp-verdict-ring { animation: none; }
+}

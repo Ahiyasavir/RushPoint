@@ -33,12 +33,12 @@ const HE = {
   join: {
     langToggleAria: 'החלף שפה',
     removeMember: (name: string) => `הסר ${name}`,
-    subtitle: 'הזינו את קוד הגישה מהמארגן כדי להצטרף למירוץ',
     // Visible LABEL above the field. The input is dir="ltr" + tracking-[0.5em]
     // for the Latin code, which shredded a Hebrew PLACEHOLDER into spaced-out
     // reversed-looking letters — so the Hebrew hint moved out of the placeholder
     // and the placeholder itself is now a neutral code sample in both languages.
-    codeLabel: 'הקוד שלכם',
+    // player-simplify: the ONE place the code is explained (the subtitle that said it again is gone).
+    codeLabel: 'קוד המשחק מהמארגנים',
     lookingUp: 'מחפש…',
     // The creator's own rehearsal, opened from "בדיקה" in the builder. Shown for
     // the moment between the link opening and the first mission appearing, so the
@@ -53,16 +53,12 @@ const HE = {
     // meaning and the explanatory second line is gone — it was long, awkward,
     // and only needed because the old label was unclear.
     staff: 'כניסת מארגנים',
-    // Groups were signing in on every phone (change: one-device-per-team-clarity).
-    oneDeviceNote: 'נציג אחד מכל קבוצה מזין את הקוד.',
-    createOwnCta: 'רוצים ליצור משחק משלכם?',
+    // Groups were signing in on every phone (change: one-device-per-team-clarity). player-simplify:
+    // the old "one representative enters the code" contradicted "everyone on their own phone". The
+    // truth: one phone opens the team, the others join it on the next screen ("my team is already in").
+    oneDeviceNote: 'בקבוצה? טלפון אחד פותח את הקבוצה, ושאר הטלפונים מצטרפים אליה במסך הבא.',
     createOwnLink: 'בנו משחק',
     tryDemo: 'נסו משחק לדוגמה',
-    tryDemoSub: 'אין לכם קוד? שחקו עכשיו במשחק הדגמה, בלי הרשמה ובלי לצאת מהבית.',
-    how1Label: 'הצטרפו', how1Sub: 'הזינו את הקוד',
-    how2Label: 'תרוצו',  how2Sub: 'תנותבו למשימות',
-    how3Label: 'תנצחו',  how3Sub: 'טפסו בטבלה',
-    noAccountNeeded: 'לא צריך חשבון. רק הטלפון שלכם.',
     teamMembers: 'חברי הקבוצה',
     teamName: 'שם הקבוצה',
     teamNamePlaceholder: 'בחרו שם לקבוצה',
@@ -72,6 +68,9 @@ const HE = {
     joining: 'מצטרף…',
     joinCta: 'הצטרפו למירוץ',
     volumeHint: 'הגבירו את הווליום וכבו את מצב השקט, כדי לשמוע כשמגיעה משימת הפתעה.',
+    // The sound chip under the join button: a tap plays the mission cue as a test.
+    soundTest: 'בדיקת צליל',
+    soundTestAria: 'השמעת צליל בדיקה, כדי לוודא שתשמעו משימות הפתעה',
     // The join button answers every tap now (change: join-button-never-dead): it
     // names what is missing instead of going quiet. One sentence per case, each
     // saying what to do rather than what went wrong.
@@ -386,6 +385,7 @@ const HE = {
     gpsUnavailable: 'GPS אינו זמין במכשיר זה או שהרשאה נדחתה.',
     gpsRetrying: 'ממשיכים לנסות לאתר אתכם. ברגע שיהיה איתות הכל יימשך מעצמו.',
     gpsContactHost: 'פנו למארגן אם אתם צריכים עזרה להשלים את המשימה.',
+    gpsUnavailableRetrying: 'אין איתות GPS כרגע. ממשיכים לנסות, וברגע שיהיה איתות הכל יימשך מעצמו.',
     failed: 'נכשל',
     uploadFailed: 'ההעלאה נכשלה, נסו שוב.',
     // attached-phone-uploads: the upload server refused this phone's folder.
@@ -403,6 +403,14 @@ const HE = {
       messageOrganizer: 'כתיבה למארגנים',
     },
     notQuite: 'לא מדויק. נסו שוב.',
+    // The answer verdict and the walking badge (race 10.12 debrief, player feel).
+    answerRight: 'נכון!',
+    attemptsLeftLine: ({ n }: { n: number }) => (n <= 0 ? 'לא נשארו לכם עוד ניסיונות' : n === 1 ? 'נשאר לכם ניסיון אחד' : `נשארו לכם ${n} ניסיונות`),
+    warmth: { far: 'רחוק', m500: 'מתחממים', m200: 'חם', m80: 'חם מאוד', m30: 'ממש כאן' },
+    trendCloser: 'מתקרבים',
+    trendFarther: 'מתרחקים',
+    unitMeters: 'מטר',
+    unitKm: 'ק"מ',
     // Test mode (change: test-mode-hidden-scoring): the neutral receipt that
     // REPLACES both the right and the wrong verdict.
     testModeAnswerRecorded: 'התשובה נשמרה. ממשיכים הלאה.',
@@ -422,6 +430,8 @@ const HE = {
     noHint: 'אין רמז זמין',
     hintFreeNow: 'רמז חינם זמין! גלו אותו',
     hintRevealedFree: 'הרמז נחשף בחינם, בלי עלות נקודות',
+    hintOnItsWay: 'הרמז בדרך…',
+    hintShowAgain: 'הציגו שוב את הרמז',
     orderingInstruction: 'סדרו את הפריטים בסדר הנכון ושלחו',
     orderingSubmit: 'שלח סדר',
     orderingWrong: 'הסדר עדיין לא נכון. נסו שוב.',
@@ -471,7 +481,7 @@ const HE = {
   },
   final: {
     title: 'סיימתם!',
-    subtitle: ({ name }: { name: string }) => `${name}, סיימתם את כל השלבים.`,
+    subtitle: ({ name }: { name: string }) => `${name}, עשיתם את זה.`,
     // The organizers ended the run while the team was still playing (overnight 2026-09-29).
     titleRunEnded: 'המשחק הסתיים',
     subtitleRunEnded: ({ name }: { name: string }) => `${name}, המארגנים סיימו את המשחק. הנה איפה עצרתם.`,
@@ -480,14 +490,13 @@ const HE = {
     rankLabel: ({ rank }: { rank: number }) => `מקום #${rank}`,
     recapTitle: 'המירוץ שלכם, בתמצית',
     statTotalTime: 'זמן כולל',
-    statStages: 'שלבים שהושלמו',
-    statFastest: 'שלב מהיר ביותר',
+    statMissions: 'משימות שהושלמו',
     statNotFinished: 'לא הושלם',
-    statNoStage: 'אין',
-    statHints: 'רמזים ששומשו',
     shareBtn: 'שתפו את התוצאה',
+    shareResult: 'כרטיס התוצאה',
     sharePhoto: 'שתפו תמונה',
     sharePodium: 'שתפו את הפודיום',
+    surveyOpen: 'ספרו לנו איך היה',
     shareCreating: 'יוצר…',
     shareSaved: '✓ נשמר!',
     shareFailed: 'לא הצלחנו לשתף, הקישור הועתק',
@@ -786,6 +795,8 @@ const HE = {
   // territory, devices. Tabs appear only for features actually in play.
   more: {
     toggle: 'עוד',
+    // player-simplify D: the closed drawer names what is inside, so the way to HQ is findable.
+    toggleWithChat: 'צ׳אט עם ההנהלה ועוד',
     board: 'דירוג',
     feed: 'תמונות',
     chat: 'צ׳אט',
@@ -848,7 +859,7 @@ const HE = {
     rulesTitle: 'שלושה חוקים לפני שיוצאים',
     rulesDoAsWritten: 'משימה שלא נעשתה בדיוק כמו שכתוב תיפסל, ותצטרכו לעשות אותה שוב.',
     rulesTimeUp: 'נגמר הזמן למשימה? ממשיכים למשימה הבאה, בלי נקודות עליה.',
-    rulesStuck: 'נתקעתם? כתבו להנהלה בצ\'אט. במצב חירום לחצו SOS.',
+    rulesStuck: 'נתקעתם? כתבו להנהלה בצ׳אט שמתחת למשימה. במצב חירום לחצו SOS.',
     timeUpBody: ({ title }: { title: string }) => `המשימה "${title}" נסגרה. לא קיבלתם עליה נקודות, אבל המרוץ ממשיך.`,
     timeUpNext: 'למשימה הבאה',
     timeUpWrite: 'כתבו הודעה להנהלה',
@@ -967,7 +978,12 @@ const HE = {
     // get back (a rescan of the same code resumes exactly where the team was).
     webSearch: 'חיפוש באינטרנט',
     returnTipTitle: 'יצאתם מהמשחק?',
-    returnTipBody: 'סרקו שוב את הברקוד ותחזרו לאותו מקום.',
+    returnTipBody: 'סרקו שוב, פתחו שוב את הקישור או הקלידו שוב את הקוד, ותחזרו לאותו מקום.',
+    // player-ui alive pass: the short overlay when a stage is done (lib/playCelebrations.ts).
+    stageClearedTitle: ({ n }: { n: number }) => `שלב ${n} מאחוריכם`,
+    stageClearedTitleAny: 'עוד שלב מאחוריכם',
+    stageClearedPoints: ({ n }: { n: number }) => (n === 1 ? 'נקודה אחת בשלב הזה' : `${n} נקודות בשלב הזה`),
+    stageClearedNext: 'המשימה הבאה כבר מחכה לכם',
     sosAria: 'שליחת קריאת מצוקה למארגנים',
     callContact: ({ label }: { label: string }) => `להתקשר אל ${label}`,
     headlineFirst: 'אנחנו #1!',
@@ -1163,6 +1179,14 @@ const HE = {
     leaderboardHeading: 'טבלת מובילים',
     frozenTag: '(קפואה)',
     dismiss: 'הסרת ההודעה',
+    // The collapsed board's header (lib/boardHook.ts): the number that matters to THIS team.
+    hookPlace: ({ rank }: { rank: number }) => `מקום ${rank}`,
+    hookGap: ({ rank, gap, aboveRank }: { rank: number; gap: number; aboveRank: number }) =>
+      `מקום ${rank} · ${gap === 1 ? 'נקודה אחת' : `${gap} נקודות`} ממקום ${aboveRank}`,
+    hookTie: ({ rank }: { rank: number }) => `מקום ${rank} · שוויון עם הקבוצה שמעליכם`,
+    hookLead: ({ by }: { by: number }) => `מקום ראשון · אתם מובילים ${by === 1 ? 'בנקודה אחת' : `ב ${by} נקודות`}`,
+    hookTiedLead: 'מקום ראשון · שוויון בצמרת',
+    hookAlone: 'מקום ראשון',
   },
   survey: {
     cardTitle: 'איך היה?',
@@ -1292,22 +1316,15 @@ const EN: typeof HE = {
   join: {
     langToggleAria: 'Switch language',
     removeMember: (name: string) => `Remove ${name}`,
-    subtitle: 'Enter the access code from your host to join the race',
-    codeLabel: 'Your code',
+    codeLabel: 'Game code from your host',
     lookingUp: 'Looking up…',
     testDriveEntering: 'Opening your game…',
     testDrivePlayerName: 'Test drive',
     continue: 'Continue',
     staff: 'Organizer sign in',
-    oneDeviceNote: 'One person per team enters the code.',
-    createOwnCta: 'Want to run your own game?',
+    oneDeviceNote: 'Playing as a team? One phone opens the team, the other phones join it on the next screen.',
     createOwnLink: 'Build a game',
     tryDemo: 'Try a sample game',
-    tryDemoSub: 'No code? Play the demo game right now. No signup, no going outside.',
-    how1Label: 'Join', how1Sub: 'Enter the code',
-    how2Label: 'Race', how2Sub: 'Get routed to missions',
-    how3Label: 'Win',  how3Sub: 'Climb the board',
-    noAccountNeeded: 'No account needed. Just your phone.',
     teamMembers: 'Team members',
     teamName: 'Team name',
     teamNamePlaceholder: 'Choose a team name',
@@ -1317,6 +1334,8 @@ const EN: typeof HE = {
     joining: 'Joining…',
     joinCta: 'Join the race',
     volumeHint: 'Turn the volume up and silent mode off, so you hear it when a surprise mission arrives.',
+    soundTest: 'Test sound',
+    soundTestAria: 'Play a test sound, so you know you will hear surprise missions',
     // See the Hebrew block: the join button names what is missing instead of
     // sitting there disabled and unexplained (change: join-button-never-dead).
     needTeamName: 'Just need a team name. What should we call you on the board?',
@@ -1606,6 +1625,7 @@ const EN: typeof HE = {
     gpsUnavailable: 'GPS is not available on this device or was denied.',
     gpsRetrying: "We're still trying to find you. The moment there's a signal it resumes on its own.",
     gpsContactHost: 'Contact your host if you need help completing this mission.',
+    gpsUnavailableRetrying: "No GPS signal right now. We keep trying, and it resumes on its own the moment there's a signal.",
     failed: 'Failed',
     uploadFailed: 'Upload failed, try again.',
     // attached-phone-uploads: the upload server refused this phone's folder.
@@ -1623,6 +1643,14 @@ const EN: typeof HE = {
       messageOrganizer: 'Message the organizers',
     },
     notQuite: 'Not quite. Try again.',
+    // The answer verdict and the walking badge (race 10.12 debrief, player feel).
+    answerRight: 'Correct!',
+    attemptsLeftLine: ({ n }: { n: number }) => (n <= 0 ? 'No tries left' : n === 1 ? '1 try left' : `${n} tries left`),
+    warmth: { far: 'Far', m500: 'Getting warmer', m200: 'Warm', m80: 'Hot', m30: 'Right here' },
+    trendCloser: 'Getting closer',
+    trendFarther: 'Moving away',
+    unitMeters: 'm',
+    unitKm: 'km',
     // Test mode (change: test-mode-hidden-scoring): the neutral receipt that
     // REPLACES both the right and the wrong verdict.
     testModeAnswerRecorded: 'Answer saved. Moving on.',
@@ -1640,6 +1668,8 @@ const EN: typeof HE = {
     noHint: 'No hint available',
     hintFreeNow: 'Free hint available! Reveal it',
     hintRevealedFree: 'Hint revealed free, no points charged',
+    hintOnItsWay: 'Your hint is on its way…',
+    hintShowAgain: 'Show the hint again',
     orderingInstruction: 'Arrange the items in the correct order, then submit',
     orderingSubmit: 'Submit order',
     orderingWrong: 'Not the right order yet. Try again.',
@@ -1689,7 +1719,7 @@ const EN: typeof HE = {
   },
   final: {
     title: 'Finished!',
-    subtitle: ({ name }: { name: string }) => `${name}, you completed every stage.`,
+    subtitle: ({ name }: { name: string }) => `${name}, you made it.`,
     // The organizers ended the run while the team was still playing (overnight 2026-09-29).
     titleRunEnded: 'The game is over',
     subtitleRunEnded: ({ name }: { name: string }) => `${name}, the organizers ended the game. Here is where you stopped.`,
@@ -1698,14 +1728,13 @@ const EN: typeof HE = {
     rankLabel: ({ rank }: { rank: number }) => `Rank #${rank}`,
     recapTitle: 'Your race, wrapped',
     statTotalTime: 'Total time',
-    statStages: 'Stages done',
-    statFastest: 'Fastest stage',
+    statMissions: 'Missions done',
     statNotFinished: 'Not finished',
-    statNoStage: 'None',
-    statHints: 'Hints used',
     shareBtn: 'Share my result',
+    shareResult: 'Result card',
     sharePhoto: 'Share a photo',
     sharePodium: 'Share the podium',
+    surveyOpen: 'Tell us how it was',
     shareCreating: 'Creating…',
     shareSaved: '✓ Saved!',
     shareFailed: 'Could not share, link copied',
@@ -1996,6 +2025,7 @@ const EN: typeof HE = {
   },
   more: {
     toggle: 'More',
+    toggleWithChat: 'Chat with HQ and more',
     board: 'Standings',
     feed: 'Photos',
     chat: 'Chat',
@@ -2057,7 +2087,7 @@ const EN: typeof HE = {
     rulesTitle: 'Three rules before you go',
     rulesDoAsWritten: 'A mission not done exactly as written is disqualified, and you will have to do it again.',
     rulesTimeUp: 'Time ran out on a mission? Move on to the next one, with no points for it.',
-    rulesStuck: 'Stuck? Write to the organizers in the chat. In an emergency press SOS.',
+    rulesStuck: 'Stuck? Write to the organizers in the chat under the mission. In an emergency press SOS.',
     timeUpBody: ({ title }: { title: string }) => `The mission "${title}" closed. It scored no points, but the race goes on.`,
     timeUpNext: 'Next mission',
     timeUpWrite: 'Write to the organizers',
@@ -2162,7 +2192,12 @@ const EN: typeof HE = {
     leaveOnThisPhone: 'Leave the game on this phone',
     webSearch: 'Search the web',
     returnTipTitle: 'Left the game?',
-    returnTipBody: 'Scan the code again and you are back where you were.',
+    returnTipBody: 'Scan again, open the link again or type the code again, and you are back where you were.',
+    // player-ui alive pass: the short overlay when a stage is done (lib/playCelebrations.ts).
+    stageClearedTitle: ({ n }: { n: number }) => `Stage ${n} is behind you`,
+    stageClearedTitleAny: 'Another stage behind you',
+    stageClearedPoints: ({ n }: { n: number }) => (n === 1 ? '+1 point this stage' : `+${n} points this stage`),
+    stageClearedNext: 'Your next mission is already waiting',
     sosAria: 'Send an SOS alert to the organizers',
     callContact: ({ label }: { label: string }) => `Call ${label}`,
     headlineFirst: "WE'RE #1!",
@@ -2348,6 +2383,13 @@ const EN: typeof HE = {
     leaderboardHeading: 'Leaderboard',
     frozenTag: '(frozen)',
     dismiss: 'Dismiss this message',
+    hookPlace: ({ rank }: { rank: number }) => `Place ${rank}`,
+    hookGap: ({ rank, gap, aboveRank }: { rank: number; gap: number; aboveRank: number }) =>
+      `Place ${rank} · ${gap === 1 ? '1 point' : `${gap} points`} behind place ${aboveRank}`,
+    hookTie: ({ rank }: { rank: number }) => `Place ${rank} · tied with the team above you`,
+    hookLead: ({ by }: { by: number }) => `Place 1 · you lead by ${by === 1 ? '1 point' : `${by} points`}`,
+    hookTiedLead: 'Place 1 · tied at the top',
+    hookAlone: 'Place 1',
   },
   survey: {
     cardTitle: 'How was it?',

@@ -11,7 +11,8 @@ import { boardTimeSeconds, formatDuration } from '../lib/boardTime';
 import { TAP_INLINE } from '../lib/interaction';
 import { loadDismissed, saveDismissed } from '../lib/dismissedAnnouncements';
 import { Collapsible } from './ui';
-import { Icon } from './Icon';
+import { Icon, medalFor } from './Icon';
+import { boardHook, rankRose } from '../lib/boardHook';
 
 interface Ctx { ownerUid: string; gameId: string; runId: string }
 
@@ -393,6 +394,27 @@ export function LeaderboardPeek({
   const [open, setOpen] = useState(false);
   const top = leaderboard.rankings.slice(0, 5);
   const mine = leaderboard.rankings.find((r) => r.teamId === myTeamId);
+  const L = translations[lang].liveOps;
+  // The header names the number that matters to this team (lib/boardHook.ts).
+  // An unpublished board keeps the plain "#rank" header it always had.
+  const hook = leaderboard.published ? boardHook(leaderboard.rankings, myTeamId, timeOnly) : ({ kind: 'unknown' } as const);
+  const hookText = hook.kind === 'gap' ? L.hookGap({ rank: hook.rank, gap: hook.gap, aboveRank: hook.aboveRank })
+    : hook.kind === 'tie' ? L.hookTie({ rank: hook.rank })
+      : hook.kind === 'lead' ? L.hookLead({ by: hook.by })
+        : hook.kind === 'tiedLead' ? L.hookTiedLead
+          : hook.kind === 'alone' ? L.hookAlone
+            : hook.kind === 'place' ? L.hookPlace({ rank: hook.rank })
+              : null;
+
+  // Slide the team's own row up when its rank improves. `riseKey` bumps on a
+  // rise, which remounts the row so the CSS animation replays (reduced motion:
+  // .rp-rank-rise is a no-op, see index.css).
+  const prevRank = useRef<number | undefined>(mine?.rank);
+  const [riseKey, setRiseKey] = useState(0);
+  useEffect(() => {
+    if (rankRose(prevRank.current, mine?.rank)) setRiseKey((k) => k + 1);
+    prevRank.current = mine?.rank;
+  }, [mine?.rank]);
 
   return (
     <Collapsible
@@ -400,23 +422,46 @@ export function LeaderboardPeek({
       onToggle={() => setOpen((o) => !o)}
       bodyClassName="px-3 pb-2 space-y-1"
       header={
-        <span className="truncate inline-flex items-center gap-1.5"><Icon name="trophy" className="w-4 h-4 shrink-0" />{translations[lang].liveOps.leaderboardHeading}
-          {leaderboard.frozen && <span className="ms-2 text-xs text-zinc-500">{translations[lang].liveOps.frozenTag}</span>}
-          {mine && <span className="ms-2 text-ink-fire font-mono">#{mine.rank}</span>}
+        <span className="min-w-0 inline-flex items-center gap-2" data-testid="board-hook">
+          <Icon name="trophy" className="w-5 h-5 shrink-0 text-ink-fire" />
+          {hookText ? (
+            <span className="min-w-0 flex flex-col">
+              <span className="text-[11px] leading-tight text-zinc-500">
+                {L.leaderboardHeading}
+                {leaderboard.frozen && <span className="ms-1">{L.frozenTag}</span>}
+              </span>
+              <span className="truncate font-semibold text-zinc-100 tabular-nums" data-testid="board-hook-text">{hookText}</span>
+            </span>
+          ) : (
+            <span className="truncate">
+              {L.leaderboardHeading}
+              {leaderboard.frozen && <span className="ms-2 text-xs text-zinc-500">{L.frozenTag}</span>}
+              {mine && <span className="ms-2 text-ink-fire font-mono">#{mine.rank}</span>}
+            </span>
+          )}
         </span>
       }
     >
-          {top.map((r) => (
-            <div
-              key={r.teamId}
-              className={`flex items-center justify-between text-sm ${r.teamId === myTeamId ? 'text-ink-fire font-semibold' : 'text-zinc-400'}`}
-            >
-              <span dir="auto" className="truncate min-w-0"><span className="font-mono me-2">{r.rank}</span>{r.teamName}</span>
-              <span className="font-mono shrink-0">
-                {timeOnly ? (() => { const s = boardTimeSeconds(r); return s != null ? formatDuration(s) : '—'; })() : r.score}
-              </span>
-            </div>
-          ))}
+          {top.map((r) => {
+            const isMe = r.teamId === myTeamId;
+            return (
+              <div
+                key={isMe ? `${r.teamId}-${riseKey}` : r.teamId}
+                data-testid={isMe ? 'board-row-mine' : 'board-row'}
+                className={`flex items-center justify-between gap-2 text-sm rounded-lg px-2 py-1.5 ${isMe ? 'bg-accent/10 text-zinc-100 font-semibold' : 'text-zinc-300'} ${isMe && riseKey > 0 ? 'rp-rank-rise' : ''}`}
+              >
+                <span dir="auto" className="truncate min-w-0 inline-flex items-center gap-2">
+                  <span className="w-5 shrink-0 inline-flex justify-center">
+                    {medalFor(r.rank - 1, 'w-5 h-5') ?? <span className="font-mono text-xs text-zinc-500 tabular-nums">{r.rank}</span>}
+                  </span>
+                  <span className="truncate">{r.teamName}</span>
+                </span>
+                <span className={`font-mono tabular-nums shrink-0 ${isMe ? 'text-ink-fire' : ''}`}>
+                  {timeOnly ? (() => { const s = boardTimeSeconds(r); return s != null ? formatDuration(s) : '—'; })() : r.score}
+                </span>
+              </div>
+            );
+          })}
     </Collapsible>
   );
 }

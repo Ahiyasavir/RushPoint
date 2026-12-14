@@ -12,9 +12,10 @@ import { loadSound } from '../store';
 // ── Pure, DOM-free core (unit-tested in scripts/test-sound.ts) ───────────────
 
 // hurry / tick / timeUp: the mission countdown's moments (change: mission-countdown-fuse).
-export type Cue = 'task' | 'stage' | 'alert' | 'rankUp' | 'hurry' | 'tick' | 'timeUp';
+// wrong: a wrong answer, and ONLY a wrong answer (race 10.12 debrief, player feel).
+export type Cue = 'task' | 'stage' | 'alert' | 'rankUp' | 'hurry' | 'tick' | 'timeUp' | 'wrong';
 
-export const CUES: Cue[] = ['task', 'stage', 'alert', 'rankUp', 'hurry', 'tick', 'timeUp'];
+export const CUES: Cue[] = ['task', 'stage', 'alert', 'rankUp', 'hurry', 'tick', 'timeUp', 'wrong'];
 
 /** A short synthesizable envelope: notes played in sequence over durationMs. */
 export interface Envelope {
@@ -42,6 +43,8 @@ export const ENVELOPES: Record<Cue, Envelope> = {
   tick:   { freqs: [1320],           durationMs: 50,  type: 'square',   gain: 0.08 },
   // Time up: a falling buzz.
   timeUp: { freqs: [440, 330, 220],  durationMs: 420, type: 'sawtooth', gain: 0.18 },
+  // Wrong answer: one short, low, soft dip. A nudge to try again, never a buzzer of shame.
+  wrong:  { freqs: [220, 175],       durationMs: 180, type: 'triangle', gain: 0.2 },
 };
 
 /** Haptic pattern paired with each cue (see lib/haptics.ts). */
@@ -53,7 +56,28 @@ export const CUE_HAPTIC: Record<Cue, 'tap' | 'success' | 'warn' | 'error'> = {
   hurry:  'warn',
   tick:   'tap',
   timeUp: 'error',
+  wrong:  'warn',
 };
+
+/**
+ * A buzz of its own for a cue that must feel unlike every other (used instead of the
+ * CUE_HAPTIC pattern). Only `wrong` has one: two short thumps, so a team learns the
+ * feel of a miss without looking at the screen.
+ */
+export const CUE_VIBRATE: Partial<Record<Cue, number[]>> = {
+  wrong: [70, 50, 70],
+};
+
+/** Vibrate a custom pattern: feature detected, silent under reduced motion, never throws. */
+function vibratePattern(pattern: number[]): void {
+  try {
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    navigator.vibrate(pattern);
+  } catch {
+    /* unsupported / blocked: silent no-op */
+  }
+}
 
 /** Whether a leaderboard change is a genuine improvement (strictly lower rank). */
 export function isRankUp(prev: number | undefined, next: number | undefined): boolean {
@@ -159,7 +183,9 @@ export function feedback(cue: Cue): void {
   if (!shouldFeedback(loadSound())) return;
   lastCueAt = Date.now();
   playCue(cue);
-  haptic(CUE_HAPTIC[cue]);
+  const custom = CUE_VIBRATE[cue];
+  if (custom) vibratePattern(custom);
+  else haptic(CUE_HAPTIC[cue]);
 }
 
 /**

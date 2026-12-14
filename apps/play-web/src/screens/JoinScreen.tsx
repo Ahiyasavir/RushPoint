@@ -7,7 +7,7 @@ import { getJoinInfo, joinRun, joinTeamAsDevice, type JoinInfo } from '../servic
 import { saveSession, clearStaffSession, loadSound, saveSound, type Session } from '../store';
 import { Button, Card, Input, Screen } from '../components/ui';
 import { useT } from '../i18nContext';
-import { unlockAudio } from '../lib/sound';
+import { playCue, unlockAudio } from '../lib/sound';
 import LegalFooter from '../components/LegalFooter';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { TAP_TARGET } from '../lib/interaction';
@@ -16,7 +16,7 @@ import { joinReadiness, MEMBER_NAME_FIELD_ID } from '../lib/joinReadiness';
 import { creatorUrl } from '../lib/creatorUrl';
 import { LoadingView } from '../components/LoadingView';
 import { planTestDriveAutoJoin } from '../lib/testDriveAutoJoin';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon } from '../components/Icon';
 
 // The legal footer moved to components/LegalFooter so the Final screen can show
 // the same links (a player who finishes without ever re-reading Join still needs
@@ -87,6 +87,18 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
     setSound(next);
     saveSound(next);
     if (next) unlockAudio(); // turning it on is a gesture — unlock so cues are audible
+  }
+  // The sound chip under the join button: one tap unlocks audio (it is a
+  // gesture) and plays the mission cue, so the player HEARS whether surprises
+  // will reach them instead of reading a sentence about it. The cue is played a
+  // beat later because resuming a suspended AudioContext is asynchronous and
+  // playCue drops (never queues) until it is running. After the test the volume
+  // advice appears, for the player who heard nothing.
+  const [soundTested, setSoundTested] = useState(false);
+  function testSound() {
+    unlockAudio();
+    window.setTimeout(() => playCue('task'), 80);
+    setSoundTested(true);
   }
 
   // Is the flagship demo actually there? (change: cold-launch-demo-entry)
@@ -400,18 +412,19 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               5x20px in English — both directions, so not an RTL bug). A flex row
               cannot overlap its sibling, and it costs no extra height because
               the hero's top padding shrank by the same amount. */}
-          <div className="relative w-full flex items-center justify-end gap-2 mb-1">
+          {/* player-simplify: the three toggles stay (contrast is accessibility, the
+              language switch is how an English speaker gets in) but they are quiet:
+              no outlines, small glyphs, still a real 44px box each. */}
+          <div className="relative w-full flex items-center justify-end gap-0.5 mb-1">
             <button
               onClick={toggleSound}
               role="switch"
               aria-checked={sound}
               aria-label={sound ? t.common.soundOn : t.common.soundOff}
               title={sound ? t.common.soundOn : t.common.soundOff}
-              className={`text-xs font-semibold border rounded-full w-11 h-11 flex items-center justify-center transition-colors ${
-                sound ? 'border-accent text-ink-fire' : 'border-glass-border text-zinc-400 hover:text-zinc-200'
-              }`}
+              className="rounded-full w-11 h-11 flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
             >
-              <Icon name={sound ? 'speaker' : 'speakerOff'} className="w-5 h-5" />
+              <Icon name={sound ? 'speaker' : 'speakerOff'} className="w-[18px] h-[18px]" />
             </button>
             <button
               onClick={() => setColorblind(!colorblind)}
@@ -419,16 +432,16 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               aria-checked={colorblind}
               aria-label={t.common.colorblindMode}
               title={t.common.colorblindMode}
-              className={`text-[12px] rounded-full w-11 h-11 flex items-center justify-center transition-colors opacity-60 hover:opacity-100 ${
+              className={`rounded-full w-11 h-11 flex items-center justify-center transition-colors ${
                 colorblind ? 'text-zinc-300' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
-              <Icon name="contrast" className="w-5 h-5" aria-hidden />
+              <Icon name="contrast" className="w-[18px] h-[18px]" aria-hidden />
             </button>
             <button
               onClick={toggleLang}
               aria-label={t.join.langToggleAria}
-              className="text-zinc-400 text-xs font-semibold border border-glass-border rounded-full inline-flex items-center justify-center min-h-[44px] px-3 hover:text-zinc-200 transition-colors"
+              className="text-zinc-500 text-xs font-semibold rounded-full inline-flex items-center justify-center min-h-[44px] px-2 hover:text-zinc-300 transition-colors"
             >
               {lang === 'he' ? 'English' : 'עברית'} {/* i18n-ignore — language switcher shows the target language in its own script */}
             </button>
@@ -450,9 +463,8 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               style={{ background: 'linear-gradient(135deg, #FF5722 0%, #FF8A00 50%, #FFB300 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
               RushPoint
             </h1>
-            <p className="text-zinc-500 text-sm leading-snug max-w-xs">
-              {t.join.subtitle}
-            </p>
+            {/* player-simplify: no subtitle. The code is explained ONCE, by the
+                field's own label right below. */}
           </div>
 
         </div>
@@ -537,70 +549,35 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               >
                 <Icon name="play" className="w-4 h-4 inline-block align-text-bottom" /> {t.join.tryDemo}
               </button>
-              <p className="text-[13px] text-zinc-500 mt-2 leading-snug px-4">{t.join.tryDemoSub}</p>
             </div>
           )}
 
-          {/* Everything below the rule is NOT the player's path. Before, the
-              staff link (14px, darker, emoji, own caption) read as a section
-              heading and outranked both the demo and the creator link — backwards
-              by audience size — and five consecutive 11px/zinc-500 paragraphs ran
-              together with no separator. Now: one hairline rule marks "this is the
-              other-audience shelf", both entries are the same quiet weight, and
-              the more common need (build a game) comes before the rarest (staff).
-              The key icon is gone: it also marks the "join" how-to card, and these
-              are precisely the two things players already confuse. */}
-          <div className="mt-5 pt-3 border-t border-glass-border text-center space-y-1.5">
-              <p className="text-[13px] text-zinc-500">
-                {t.join.createOwnCta}{' '}
-                {/* Same 44px treatment as the staff button just below: styled
-                    down to inline text this measured 17px tall. */}
-                <a
-                  href={creatorUrl()}
-                  className="inline-flex items-center justify-center min-h-[44px] px-2 font-bold text-ink-fire underline underline-offset-2 hover:opacity-80"
-                >
-                  {t.join.createOwnLink}
-                </a>
-              </p>
+          {/* The other-audience shelf, as ONE quiet line (player-simplify): build a
+              game, then the organizer entry, then the legal links. Pushed to the
+              bottom so the code box, continue and the demo are all a player sees.
+              Each entry keeps a REAL 44px tap target: styled down to inline text
+              these measured 17px, and organizers hit them outdoors, one-handed. */}
+          <div className="mt-auto pt-6 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-1 text-[13px] text-zinc-500">
+              <a
+                href={creatorUrl()}
+                className="inline-flex items-center justify-center min-h-[44px] px-2 font-semibold text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+              >
+                {t.join.createOwnLink}
+              </a>
               {onStaff && (
-                <p className="text-[13px] text-zinc-500">
-                  {/* Visually 11px to stay quiet, but a REAL 44px tap target:
-                      organizers hit this outdoors, one-handed. Styling it down
-                      to inline text shrank it to 17px. */}
+                <>
+                  <span aria-hidden>·</span>
                   <button
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 font-bold text-zinc-400 underline underline-offset-2 hover:text-zinc-300 transition-colors"
+                    type="button"
+                    className="inline-flex items-center justify-center min-h-[44px] px-2 font-semibold text-zinc-500 underline underline-offset-2 hover:text-zinc-300 transition-colors"
                     onClick={onStaff}
                   >
                     {t.join.staff}
                   </button>
-                </p>
+                </>
               )}
-          </div>
-
-          {/* How it works — a FIXED gap, not `mt-auto`. Pushing this to the bottom
-              of a min-h-screen box left 103px of dead space on a Pixel 7 and 0px on
-              an iPhone SE: the same screen with two different rhythms. */}
-          <div className="mt-6">
-            <div className="grid grid-cols-3 gap-2.5">
-              {[
-                { icon: 'key' as IconName, label: t.join.how1Label, sub: t.join.how1Sub },
-                { icon: 'compass' as IconName, label: t.join.how2Label, sub: t.join.how2Sub },
-                { icon: 'trophy' as IconName, label: t.join.how3Label, sub: t.join.how3Sub },
-              ].map((s, i) => (
-                <div
-                  key={s.label}
-                  className="rounded-2xl bg-white/70 border border-glass-border px-2 py-2 text-center shadow-[0_1px_4px_rgba(26,10,0,0.05)] animate-fade-up"
-                  style={{ animationDelay: `${i * 80}ms` }}
-                >
-                  <div className="mb-1 flex justify-center text-ink-fire"><Icon name={s.icon} className="w-6 h-6" /></div>
-                  <div className="text-[13px] font-bold text-zinc-200">{s.label}</div>
-                  <div className="text-[12px] text-zinc-500 mt-0.5 leading-tight">{s.sub}</div>
-                </div>
-              ))}
             </div>
-            <p className="text-center text-[13px] text-zinc-500 mt-2 flex items-center justify-center gap-1.5">
-              <span aria-hidden className="inline-block w-2 h-2 rounded-full bg-rp-go" /> {t.join.noAccountNeeded}
-            </p>
             <LegalFooter />
           </div>
         </div>
@@ -788,7 +765,19 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
       </Button>
       {/* flash-missions-v2 (field report 2026-09-27): surprises arrive with a sound. iOS silences web
           audio on the ringer switch, so the hint names both the volume and silent mode. */}
-      <p className="mt-3 text-center text-[13px] text-zinc-500" data-testid="volume-hint"><Icon name="speaker" className="w-4 h-4 inline-block align-text-bottom" /> {t.join.volumeHint}</p>
+      <div className="mt-3 flex flex-col items-center gap-1">
+        <button
+          type="button"
+          onClick={testSound}
+          aria-label={t.join.soundTestAria}
+          data-testid="sound-test-chip"
+          className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full border border-glass-border bg-app-card text-[13px] font-semibold text-zinc-300 active:scale-95 transition-transform motion-reduce:transition-none"
+        >
+          <Icon name="speaker" className="w-4 h-4" />
+          {t.join.soundTest}
+        </button>
+        {soundTested && <p role="status" className="text-center text-[13px] text-zinc-500" data-testid="volume-hint">{t.join.volumeHint}</p>}
+      </div>
       {!isSolo && (
         <button
           type="button"

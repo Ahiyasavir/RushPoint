@@ -87,6 +87,15 @@ export default {
         // entrance — the element is already on screen, so it starts and ends at
         // scale 1 and only dips and overshoots in between.
         'answer-pop':  'answer-pop 0.4s cubic-bezier(0.34,1.56,0.64,1) both',
+        // Player-ui alive pass: "+N" rising off the score pill (lib/playCelebrations.ts
+        // SCORE_FLOAT_MS), the waiting hourglass turning over, a countdown digit
+        // ticking, and the stage-cleared card with its spark burst. Every user pairs
+        // it with motion-reduce:animate-none.
+        'float-up':        'float-up 0.7s ease-out both',
+        'hourglass-flip':  'hourglass-flip 4s ease-in-out infinite',
+        'tick-pop':        'tick-pop 0.3s ease-out both',
+        'stage-cleared-in':'stage-cleared-in 0.45s cubic-bezier(0.34,1.56,0.64,1) both',
+        'spark':           'spark 0.8s ease-out both',
       },
       keyframes: {
         'race-in': {
@@ -118,6 +127,30 @@ export default {
           '30%':  { transform: 'scale(0.94)' },
           '60%':  { transform: 'scale(1.04)' },
           '100%': { transform: 'scale(1)' },
+        },
+        'float-up': {
+          '0%':   { opacity: '0', transform: 'translateY(4px)' },
+          '20%':  { opacity: '1', transform: 'translateY(0)' },
+          '100%': { opacity: '0', transform: 'translateY(-14px)' },
+        },
+        // Still for most of the cycle, then a calm half turn: sand running, then turned over.
+        'hourglass-flip': {
+          '0%, 70%':   { transform: 'rotate(0deg)' },
+          '85%, 100%': { transform: 'rotate(180deg)' },
+        },
+        'tick-pop': {
+          '0%':   { transform: 'scale(1.12)' },
+          '100%': { transform: 'scale(1)' },
+        },
+        'stage-cleared-in': {
+          '0%':   { opacity: '0', transform: 'scale(0.6)' },
+          '70%':  { opacity: '1', transform: 'scale(1.05)' },
+          '100%': { opacity: '1', transform: 'scale(1)' },
+        },
+        // Each spark carries its own direction in --sx/--sy (inline style).
+        'spark': {
+          '0%':   { opacity: '1', transform: 'translate(0, 0) scale(1)' },
+          '100%': { opacity: '0', transform: 'translate(var(--sx), var(--sy)) scale(0.3)' },
         },
       },
     },

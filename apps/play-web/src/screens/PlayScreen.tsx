@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { FIRESTORE_PATHS, computeStreak, beatHasContent, localizedBeatBody, gameInstructionsHasContent, localizedInstructionsBody, isUnlocked, chatSeenMarker, countUnreadChatMessages, type ChatMessage, type Trackable, type CaptureZone, type RunStageRecord, type GameInstructions } from '@rushpoint/shared';
+import { FIRESTORE_PATHS, computeStreak, localizedBeatBody, gameInstructionsHasContent, localizedInstructionsBody, isUnlocked, chatSeenMarker, countUnreadChatMessages, type ChatMessage, type Trackable, type CaptureZone, type RunStageRecord, type GameInstructions } from '@rushpoint/shared';
 import { gateSatisfiedTaskIds, senderQuiet, toTelHref, raceElapsedMs } from '@rushpoint/shared';
 import { claimController, joinTeamAsDevice } from '../services/calls';
 import { haptic } from '../lib/haptics';
@@ -69,9 +69,14 @@ import { crossedMilestone, type Milestone } from '../lib/milestones';
 import { creatorUrl } from '../lib/creatorUrl';
 import { closedNoticeKey, shouldShowClosedNotice, type ClosedTaskNotice } from '../lib/closedTaskNotice';
 import { Icon } from '../components/Icon';
+// player-ui alive pass: the "+N" off the score pill and the stage-cleared card (pure decisions).
+import { scoreGain, completedStageIds, newlyClearedStage, stagePoints, stageNumber, stageClearedKey, shouldShowStageCleared, markStageClearedShown, SCORE_FLOAT_MS, storyCoversStage } from '../lib/playCelebrations';
+import StageClearedOverlay from '../components/StageClearedOverlay';
 import { gpsCourse, pickHeading } from '../lib/heading';
 import { useDeviceHeading } from '../lib/useDeviceHeading';
 import { webSearchHref } from '../lib/webSearch';
+// player-simplify E: back to back story beats become one card (pure plan).
+import { planStoryCard } from '../lib/storyBeats';
 import { logClientEvent, gpsErrorLabel, startClientEventLog } from '../lib/runEventLog';
 
 
@@ -154,6 +159,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // mid-run reload records the baseline instead of replaying past events.
   const taskDoneCount = useRef<number | null>(null);
   const stageDoneCount = useRef<number | null>(null);
+  // Stage-cleared card (player-ui alive pass): the completed stage ids last seen (null = baseline
+  // not taken yet, so a reload never replays), and the card currently up.
+  const clearedStageIds = useRef<string[] | null>(null);
+  const [stageCleared, setStageCleared] = useState<{ key: string; n: number | null; points: number | null } | null>(null);
+  const dismissStageCleared = useCallback(() => setStageCleared(null), []);
   const lastRank = useRef<number | undefined>(undefined);
   // Milestone beats (change: test-mode-game-feel). A sealed run has no score, no
   // streak and no board, so these are the only mid-run acknowledgement a player
@@ -476,6 +486,27 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     if (done > stageDoneCount.current) feedback('stage');
     stageDoneCount.current = done;
   }, [state?.team.stages]);
+
+  // Stage-cleared card: once per stage per team, remembered in sessionStorage so a reload inside
+  // the same tab never shows it again. Fails open: no storage just means it may show twice.
+  const teamIdForCelebration = state?.team.id;
+  const sealedForCelebration = state?.game.testMode === true;
+  const storyForCelebration = state?.stageNarratives;
+  useEffect(() => {
+    const stages = state?.team.stages;
+    if (!stages || !teamIdForCelebration) return;
+    const cleared = newlyClearedStage(clearedStageIds.current, stages);
+    clearedStageIds.current = completedStageIds(stages);
+    if (!cleared) return;
+    // The creator's story card is this moment already: no second card on top of it.
+    if (storyCoversStage(storyForCelebration, cleared.stageId)) return;
+    const key = stageClearedKey(session.runId, teamIdForCelebration, cleared.stageId);
+    let store: Storage | null = null;
+    try { store = window.sessionStorage; } catch { store = null; }
+    if (!shouldShowStageCleared(key, store)) return;
+    markStageClearedShown(key, store);
+    setStageCleared({ key, n: stageNumber(stages, cleared.stageId), points: stagePoints(cleared, sealedForCelebration) });
+  }, [state?.team.stages, teamIdForCelebration, sealedForCelebration, storyForCelebration, session.runId]);
 
   // Rank-up cue: fire only when our leaderboard rank strictly improves. Rank is
   // present only once the board carries our team; undefined ranks never cue.
@@ -813,7 +844,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     // teams, via the organizer's start path, or nothing does.
     const hold = heldNotice({ launched: team.launched, holdReason: state.holdReason });
     const waitStatus = (<>
-          <div className="flex justify-center text-ink-amber"><Icon name={hold.held ? 'pause' : 'hourglass'} className="w-12 h-12" /></div>
+          <div className="flex justify-center text-ink-amber"><Icon name={hold.held ? 'pause' : 'hourglass'} data-testid="waiting-hourglass" className={hold.held ? 'w-12 h-12' : 'w-12 h-12 animate-hourglass-flip motion-reduce:animate-none'} /></div>
           <h2 dir="auto" className="text-xl font-bold">{t.play.youreIn({ name: team.displayName })}</h2>
           {hold.held ? (
             <div className="w-full max-w-sm rounded-xl bg-app-raised border border-rp-amber/40 px-4 py-3 text-start space-y-1.5">
@@ -850,10 +881,14 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
                 </li>
               ))}
             </ul>
-          </div>
-          <div data-testid="return-tip" className="w-full max-w-sm rounded-xl bg-app-raised border border-glass-border px-4 py-3 text-start space-y-1">
-            <p className="text-sm font-bold text-zinc-200">{t.play.returnTipTitle}</p>
-            <p className="text-sm text-zinc-400">{t.play.returnTipBody}</p>
+            {/* player-ui alive pass: the return tip lives inside the rules box (one fewer block). */}
+            <div data-testid="return-tip" className="mt-3 pt-3 border-t border-[#7E22CE]/15 flex items-start gap-2.5">
+              <span className="shrink-0 grid place-items-center w-7 h-7 rounded-lg text-white bg-[#0F766E]" aria-hidden="true"><Icon name="refresh" className="w-4 h-4" /></span>
+              <span className="text-sm leading-snug pt-0.5">
+                <span className="block font-bold text-zinc-200">{t.play.returnTipTitle}</span>
+                <span className="block text-zinc-400">{t.play.returnTipBody}</span>
+              </span>
+            </div>
           </div>
     </>);
     // add-friends-first (debrief #6): the invite is the FIRST thing under the header, before the
@@ -876,15 +911,18 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           ) : null;
         })}
     </>);
+    // player-simplify B: no score before the start, and SOS sits in the header exactly where it
+    // sits during the race (it used to be a full-width red slab at the bottom of a calm screen).
     const waitHeader = (<>
         <ReconnectingPill show={reconnecting} text={t.play.reconnecting} />
-        <Header game={game} score={team.score} accent={accent} onLeave={leave}
-          timeOnly={game.scoringPreset === 'time_only'} startedAt={team.startedAt} hold={team} />
+        <Header game={game} score={team.score} accent={accent} onLeave={leave} hideScore
+          timeOnly={game.scoringPreset === 'time_only'} startedAt={team.startedAt} hold={team}
+          onSos={() => void sosAction.run()} sosBusy={sosAction.busy} />
         <LiveOps ctx={session} leaderboard={state.run.leaderboard} myTeamId={team.id} lang={lang} timeOnly={game.scoringPreset === 'time_only'} showBoard={game.testMode !== true} activeTaskId={team.activeTaskId ?? null} />
     </>);
     // Issue 47, computer: the waiting screen was one 448px column (the video, then the phones panel)
-    // that scrolled. Side by side instead: the instructions and video large, the status, phones,
-    // numbers and SOS beside them.
+    // that scrolled. Side by side instead: the instructions and video large, the status, phones
+    // and numbers beside them (SOS is in the header).
     if (wide) {
       return (
         <div className="min-h-[100dvh] mx-auto w-full max-w-6xl px-6 rp-safe-t rp-safe-b flex flex-col" data-testid="waiting-wide">
@@ -900,7 +938,6 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
                 {waitStatus}
               </div>
               {waitExtras}
-              <Button variant="danger" loading={sosAction.busy} onClick={() => void sosAction.run()}>SOS</Button>
             </aside>
           </div>
           {sosSheet}
@@ -917,7 +954,6 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           <HowToPlayCard instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />
         </div>
         {waitExtras}
-        <Button variant="danger" loading={sosAction.busy} onClick={() => void sosAction.run()}>SOS</Button>
         {sosSheet}
       </Screen>
     );
@@ -1074,6 +1110,9 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           storyCard bakes score and rank into the image pixels, and a sealed run
           has neither, so the button would draw blanks. */}
       {sosSheet}
+      {stageCleared && (
+        <StageClearedOverlay key={stageCleared.key} stageNo={stageCleared.n} points={stageCleared.points} onDone={dismissStageCleared} />
+      )}
       {/* Issue 47: on a computer the header is a framed top bar, not two loose ends of a wide window. */}
       <div className={wide ? 'shrink-0 rounded-2xl border border-glass-border bg-app-card/80 px-4 pt-3 mt-3' : 'contents'}>
       <Header game={game} score={team.score} accent={accent} onLeave={leave} powerUpArmed={powerUpArmed}
@@ -1088,7 +1127,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         progress={progress.total > 0 ? (
           <MissionProgressRow progress={progress} beat={beat} accent={accent} />
         ) : undefined}
-        howToPlay={<HowToPlayButton instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />}
+        howToPlay={{ instructions: game.instructions, lang, seenKey: introSeenKey(session.runId, team.id) }}
         onShare={game.testMode === true ? undefined : () => void shareAction.run()} sharing={sharing}
       />
       </div>
@@ -1320,36 +1359,43 @@ function StoryInterstitial({ narratives, runId, lang }: { narratives: StageNarra
     try { return localStorage.getItem(key(sid, kind)) === '1'; } catch { return false; }
   };
 
-  const completed = narratives.filter((n) => n.status === 'completed').sort((a, b) => b.order - a.order)[0];
-  const active = narratives.find((n) => n.status === 'active');
-  let pick: { sid: string; kind: 'intro' | 'outro'; order: number; stageTitle: string; beat: NonNullable<StageNarrative['narrative']['intro']> } | null = null;
-  if (completed?.narrative.outro && beatHasContent(completed.narrative.outro) && !seen(completed.stageId, 'outro')) {
-    pick = { sid: completed.stageId, kind: 'outro', order: completed.order, stageTitle: completed.title, beat: completed.narrative.outro };
-  } else if (active?.narrative.intro && beatHasContent(active.narrative.intro) && !seen(active.stageId, 'intro')) {
-    pick = { sid: active.stageId, kind: 'intro', order: active.order, stageTitle: active.title, beat: active.narrative.intro };
-  }
-  useDialogReturnFocus(!!pick);
-  if (!pick) return null;
+  // player-simplify E: an outro followed at once by the next intro is ONE card, outro first,
+  // one tap (lib/storyBeats.ts). A lone beat is a card of one, exactly as before.
+  const plan = planStoryCard(narratives, seen);
+  useDialogReturnFocus(!!plan);
+  if (!plan) return null;
+  const beats = plan.beats;
 
-  const body = localizedBeatBody(pick.beat, lang);
   function dismiss() {
-    try { localStorage.setItem(key(pick!.sid, pick!.kind), '1'); } catch { /* private mode */ }
+    for (const b of beats) {
+      try { localStorage.setItem(key(b.sid, b.kind), '1'); } catch { /* private mode */ }
+    }
     bump((x) => x + 1);
   }
   return (
     <>
     <EscapeKey onEscape={dismiss} />
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-5 animate-fade-up">
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-2xl bg-app-card border border-glass-border shadow-task-card overflow-hidden">
-        {pick.beat.imageUrl && (
-          <img src={pick.beat.imageUrl} alt="" className="w-full max-h-48 object-cover" />
-        )}
-        <div className="p-5 space-y-3">
-          <div className="text-xs font-bold text-ink-fire uppercase tracking-wide">
-            {t.play.chapterLabel({ n: pick.order + 1 })}
-          </div>
-          <h2 id={titleId} className="text-lg font-bold text-zinc-100" dir="auto">{pick.beat.title ?? pick.stageTitle}</h2>
-          {body && <p className="text-sm text-zinc-300 whitespace-pre-line" dir="auto">{body}</p>}
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="story-card"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-app-card border border-glass-border shadow-task-card">
+        {beats.map((b, i) => {
+          const body = localizedBeatBody(b.beat, lang);
+          return (
+            <div key={`${b.sid}-${b.kind}`} data-testid={`story-beat-${b.kind}`} className={i > 0 ? 'border-t border-glass-border' : ''}>
+              {b.beat.imageUrl && (
+                <img src={b.beat.imageUrl} alt="" className="w-full max-h-48 object-cover" />
+              )}
+              <div className="p-5 space-y-3">
+                <div className="text-xs font-bold text-ink-fire uppercase tracking-wide">
+                  {t.play.chapterLabel({ n: b.order + 1 })}
+                </div>
+                <h2 id={i === 0 ? titleId : undefined} className="text-lg font-bold text-zinc-100" dir="auto">{b.beat.title ?? b.stageTitle}</h2>
+                {body && <p className="text-sm text-zinc-300 whitespace-pre-line" dir="auto">{body}</p>}
+              </div>
+            </div>
+          );
+        })}
+        <div className="px-5 pb-5">
           <Button autoFocus onClick={dismiss} className="w-full">{t.play.storyContinue}</Button>
         </div>
       </div>
@@ -1396,7 +1442,7 @@ function useDialogReturnFocus(active: boolean) {
 function HowToPlayCard({ instructions, lang, wide = false, seenKey }: { instructions?: GameInstructions | null; lang: 'he' | 'en'; wide?: boolean; seenKey?: string | null }) {
   const { t } = useT();
   // A team that waited here has been shown the film: the sheet must not also open over the game
-  // at the starting gun (see HowToPlayButton). Before the early return: a hook is never conditional.
+  // at the starting gun (see HowToPlayDialog). Before the early return: a hook is never conditional.
   const cardHasVideo = instructionsHasVideo(instructions);
   useEffect(() => {
     if (cardHasVideo) markIntroSeen(seenKey, introSeenStorage());
@@ -1427,11 +1473,13 @@ function HowToPlayCard({ instructions, lang, wide = false, seenKey }: { instruct
 // In-run button + modal: a confused player can re-read the primer mid-game. The
 // modal reuses the StoryInterstitial overlay layout (image header + title +
 // pre-line body + close). Available for the whole run.
-function HowToPlayButton({ instructions, lang, seenKey }: { instructions?: GameInstructions | null; lang: 'he' | 'en'; seenKey?: string | null }) {
+// player-simplify A: the trigger is an item in the ⋯ menu now. The dialog stays mounted in the
+// header (the menu unmounts when it closes), and each tap on the item bumps `openNonce`.
+function HowToPlayDialog({ instructions, lang, seenKey, openNonce = 0 }: { instructions?: GameInstructions | null; lang: 'he' | 'en'; seenKey?: string | null; openNonce?: number }) {
   const { t } = useT();
   // The intro film opens by itself ONCE, the first time this team's phone lands in the game
   // (2026-10-13: "שהמשתתפים יראו את זה בכניסה"). A team that is started the moment it joins never
-  // sees the waiting screen, so without this the film would sit unseen behind the book button.
+  // sees the waiting screen, so without this the film would sit unseen behind the menu item.
   // It never plays by itself and one tap closes it; a phone that cannot remember does not open it.
   const [open, setOpen] = useState(() => shouldAutoOpenIntro({ hasVideo: instructionsHasVideo(instructions), key: seenKey, storage: introSeenStorage() }));
   const titleId = useId();
@@ -1439,25 +1487,14 @@ function HowToPlayButton({ instructions, lang, seenKey }: { instructions?: GameI
   useEffect(() => {
     if (open) markIntroSeen(seenKey, introSeenStorage());
   }, [open, seenKey]);
+  useEffect(() => {
+    if (openNonce > 0) setOpen(true);
+  }, [openNonce]);
   if (!gameInstructionsHasContent(instructions ?? undefined)) return null;
   const ins = instructions!;
   const body = localizedInstructionsBody(ins, lang);
   return (
     <>
-      {/* An icon in the header action row now (change: play-card-simplification)
-          — it used to be a full-width pill on its own line above the map. Icon-only,
-          so the accessible name comes from aria-label; `title` gives sighted users
-          the same words on hover. */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={t.play.howToPlay}
-        title={t.play.howToPlay}
-        data-testid="how-to-play"
-        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-base text-zinc-400 hover:text-zinc-200"
-      >
-        <Icon name="book" className="w-5 h-5" />
-      </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-5 animate-fade-up">
           <EscapeKey onEscape={() => setOpen(false)} />
@@ -1585,7 +1622,9 @@ function MoreDrawer({ plan, renderTab, onActiveTabChange, openRequest, docked = 
         className="w-full inline-flex items-center justify-between gap-2 min-h-[48px] px-4 rounded-xl bg-app-card border border-glass-border text-sm font-semibold text-zinc-200"
       >
         <span className="inline-flex items-center gap-2">
-          {t.more.toggle}
+          {/* player-simplify D: the closed drawer names what is inside when HQ chat is in it, so a
+              stuck team finds the way to HQ without opening "more" on a hunch. */}
+          {plan.tabs.some((x) => x.id === 'chat') ? t.more.toggleWithChat : t.more.toggle}
           {plan.totalBadge > 0 && (
             // The number alone is meaningless to a screen reader sitting next to
             // "עוד" — aria-label supplies the sentence the visible digit implies.
@@ -1595,7 +1634,8 @@ function MoreDrawer({ plan, renderTab, onActiveTabChange, openRequest, docked = 
             </span>
           )}
         </span>
-        <span aria-hidden="true" className="text-zinc-400">{open ? '▲' : '▼'}</span>
+        <Icon name="chevronDown" data-testid="more-drawer-chevron"
+          className={open ? 'w-5 h-5 text-zinc-400 rotate-180 transition-transform duration-200 motion-reduce:transition-none' : 'w-5 h-5 text-zinc-400 transition-transform duration-200 motion-reduce:transition-none'} />
       </button>}
 
       {open && (
@@ -1838,14 +1878,29 @@ function StageDropCountdown({ releaseAt, onOpen }: { releaseAt: number; onOpen: 
     <div dir="auto" className="mt-8 mx-auto max-w-xs text-center rounded-2xl bg-app-card border border-glass-border px-6 py-8 shadow-task-card">
       <div className="mb-3 flex justify-center text-ink-amber"><Icon name="hourglass" className="w-10 h-10" /></div>
       <p className="text-sm text-zinc-400 mb-2">{t.play.nextDropTitle}</p>
-      <p className="text-3xl font-bold tabular-nums text-ink-fire">{clock}</p>
+      {/* Keyed on the clock so each second remounts the digits and they tick with a small pop. */}
+      <p key={clock} data-testid="stage-drop-clock" className="text-3xl font-bold tabular-nums text-ink-fire animate-tick-pop motion-reduce:animate-none">{clock}</p>
       <p className="mt-3 text-xs text-zinc-500">{t.play.nextDropHint}</p>
     </div>
   );
 }
 
-function LeaveMenu({ onLeave }: { onLeave: () => void }) {
+// player-simplify A: the in-run header keeps only the name, the score, SOS and this menu. The rare
+// actions (call the organizer, the team's phones, how to play, share progress) live here, the call
+// first because it is the one a stuck team reaches for.
+type MenuPhones = { count: number; invite?: boolean; onOpen: () => void };
+type MenuCall = { label: string; phone: string };
+function LeaveMenu({ onLeave, callContact, phones, onHowToPlay, onShare, sharing }: {
+  onLeave: () => void;
+  callContact?: MenuCall;
+  phones?: MenuPhones;
+  onHowToPlay?: () => void;
+  onShare?: () => void; sharing?: boolean;
+}) {
   const { t, lang } = useT();
+  const callHref = callContact ? toTelHref(callContact.phone) : null;
+  const itemBase = 'flex w-full items-center gap-2 min-h-[44px] rounded-lg px-3 text-start text-sm font-semibold hover:bg-app-raised disabled:opacity-50';
+  const item = `${itemBase} text-zinc-200`;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -1857,11 +1912,46 @@ function LeaveMenu({ onLeave }: { onLeave: () => void }) {
     <div className="relative -me-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-label={t.play.menu} aria-expanded={open} aria-haspopup="menu"
         data-testid="play-menu"
-        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-xl leading-none text-zinc-400">⋯</button>
+        className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-xl leading-none text-zinc-400">⋯
+        {/* add-friends-first: phones are still missing. The invite moved into this menu, so the
+            menu carries the same nudge as a dot (the item inside names it). */}
+        {phones?.invite && <span aria-hidden="true" data-testid="play-menu-dot" className="absolute top-2 end-1.5 w-2.5 h-2.5 rounded-full bg-[#0F766E]" />}
+      </button>
       {open && (
         <>
           <button type="button" aria-label={t.play.menuClose} className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
           <div role="menu" className="absolute end-0 top-full z-50 mt-1 min-w-[14rem] rounded-xl border border-glass-border bg-app-card shadow-task-card p-1">
+            {/* quick-dial-and-actions: one tap to call the organizer, when the run published a number. */}
+            {callContact && callHref && (
+              <a role="menuitem" href={callHref} data-testid="call-contact" onClick={() => setOpen(false)} className={item}>
+                <Icon name="phone" className="w-4 h-4 shrink-0" />
+                <span dir="auto">{t.play.callContact({ label: callContact.label })}</span>
+              </a>
+            )}
+            {/* team-phones-simple D6: the team's phones, one tap from the devices panel. */}
+            {phones && (
+              <button type="button" role="menuitem" data-testid={phones.invite ? 'phones-invite-chip' : 'phones-chip'}
+                aria-label={phones.invite ? t.devices.phonesInviteAria({ n: phones.count }) : t.devices.phonesChipAria({ n: phones.count })}
+                onClick={() => { setOpen(false); phones.onOpen(); }}
+                className={phones.invite ? `${itemBase} text-[#0F766E]` : item}>
+                <Icon name={phones.invite ? 'plus' : 'device'} className="w-4 h-4 shrink-0" />
+                <span className="flex-1">{phones.invite ? t.devices.phonesInviteChip : t.devices.panelTitle}</span>
+                <span className="font-mono text-zinc-400">{phones.count}</span>
+              </button>
+            )}
+            {onHowToPlay && (
+              <button type="button" role="menuitem" data-testid="how-to-play" onClick={() => { setOpen(false); onHowToPlay(); }} className={item}>
+                <Icon name="book" className="w-4 h-4 shrink-0" />
+                <span>{t.play.howToPlay}</span>
+              </button>
+            )}
+            {onShare && (
+              <button type="button" role="menuitem" data-testid="share-progress" disabled={sharing}
+                onClick={() => { setOpen(false); onShare(); }} className={item}>
+                <Icon name="share" className="w-4 h-4 shrink-0" />
+                <span>{t.play.shareProgress}</span>
+              </button>
+            )}
             {/* change: return-to-game. A link to a NEW tab, so searching never navigates the game's
                 own tab away (at the 14.10 race people did, and could not find their way back). A
                 link rather than window.open: no popup blocker refuses a user's own tap on it. */}
@@ -1885,7 +1975,7 @@ function LeaveMenu({ onLeave }: { onLeave: () => void }) {
 
 function Header({
   game, score, accent, onLeave, powerUpArmed, timeOnly, startedAt, hold, clockFrozenAtMs, onSos, sosBusy,
-  isTestDrive, streak = 0, streakMilestone, progress, howToPlay, onShare, sharing, phones, callContact,
+  isTestDrive, streak = 0, streakMilestone, progress, howToPlay, onShare, sharing, phones, callContact, hideScore = false,
 }: {
   game: MyTeamState['game']; score: number; accent: string; onLeave: () => void; powerUpArmed?: boolean;
   // time_only runs are ranked purely by time and never award points, so the
@@ -1905,7 +1995,11 @@ function Header({
   isTestDrive?: boolean;
   streak?: number; streakMilestone?: number | null;
   progress?: ReactNode;
-  howToPlay?: ReactNode;
+  // The game's how-to-play primer. Its dialog is mounted here (outside the menu, which closes on
+  // tap); the menu only opens it.
+  howToPlay?: { instructions?: GameInstructions | null; lang: 'he' | 'en'; seenKey?: string | null };
+  /** player-simplify B: the lobby shows no score (nobody has scored before the start). */
+  hideScore?: boolean;
   onShare?: () => void; sharing?: boolean;
   // team-phones-simple D6: how many phones the team has, one tap from the devices
   // panel. Omitted for a solo game with a single phone.
@@ -1920,6 +2014,22 @@ function Header({
   // threaded as a prop, so a caller cannot forget to pass it. The server has
   // already stripped these values, so this only decides how the absence looks.
   const sealed = game.testMode === true;
+  // player-ui alive pass: "+N" rises off the pill when the score goes up. The first value is a
+  // baseline (scoreGain(null, …) = 0), so a reload never floats; sealed runs never float.
+  const prevScore = useRef<number | null>(null);
+  const [gain, setGain] = useState<{ n: number; id: number } | null>(null);
+  useEffect(() => {
+    const n = scoreGain(prevScore.current, score, sealed);
+    if (typeof score === 'number' && Number.isFinite(score)) prevScore.current = score;
+    if (n > 0) setGain((g) => ({ n, id: (g?.id ?? 0) + 1 }));
+  }, [score, sealed]);
+  useEffect(() => {
+    if (!gain) return undefined;
+    const id = window.setTimeout(() => setGain(null), SCORE_FLOAT_MS);
+    return () => window.clearTimeout(id);
+  }, [gain]);
+  const [howToNonce, setHowToNonce] = useState(0);
+  const hasHowTo = !!howToPlay && gameInstructionsHasContent(howToPlay.instructions ?? undefined);
   return (
     <div className="mb-3">
       <div className="flex items-center justify-between gap-2">
@@ -1930,14 +2040,24 @@ function Header({
           <div className="text-xs text-zinc-500 flex items-center gap-2 flex-wrap">
             {sealed
               ? <span data-testid="test-mode-chip">{t.play.testModeChip}</span>
+              : hideScore
+                ? null
               : timeOnly
                 ? <span aria-label={t.board.elapsed} className="inline-flex items-center gap-1"><Icon name="stopwatch" className="w-4 h-4" /><ElapsedClock startedAt={startedAt} hold={hold} frozenAtMs={clockFrozenAtMs} /></span>
                 : (
                   // player-ui-colour: the score is a gold coin pill, the one number a team keeps checking.
-                  <span data-testid="score-pill" className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-[13px] font-bold text-[#92400E]">
-                    <Icon name="star" className="w-3.5 h-3.5 text-[#D97706]" />
+                  <span data-testid="score-pill" className={gain
+                    ? 'relative inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-base font-bold text-[#92400E] animate-answer-pop motion-reduce:animate-none'
+                    : 'relative inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-base font-bold text-[#92400E]'}>
+                    <Icon name="star" className="w-4 h-4 text-[#D97706]" />
                     <span className="sr-only">{t.play.score}: </span>
                     <span aria-live="polite" className="font-mono tabular-nums">{score}</span>
+                    {gain && (
+                      <span key={gain.id} aria-hidden="true" data-testid="score-gain"
+                        dir="ltr" className="pointer-events-none inline-block whitespace-nowrap text-sm font-black text-[#15803D] tabular-nums animate-float-up motion-reduce:animate-none">
+                        +{gain.n}
+                      </span>
+                    )}
                   </span>
                 )}
             {!sealed && streak >= 2 && (
@@ -1963,36 +2083,6 @@ function Header({
           </div>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          {phones?.invite && (
-            <button type="button" onClick={phones.onOpen} data-testid="phones-invite-chip"
-              aria-label={t.devices.phonesInviteAria({ n: phones.count })}
-              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2.5 me-1 rounded-full bg-[#0F766E] text-white text-sm font-black border-b-2 border-[#115E59]">
-              <Icon name="plus" className="w-4 h-4" />{t.devices.phonesInviteChip}
-            </button>
-          )}
-          {phones && !phones.invite && (
-            <button type="button" onClick={phones.onOpen} data-testid="phones-chip"
-              aria-label={t.devices.phonesChipAria({ n: phones.count })} title={t.devices.panelTitle}
-              className="inline-flex items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] px-1 rounded-lg text-sm font-bold text-zinc-300">
-              <Icon name="device" className="w-4 h-4" /><span className="font-mono">{phones.count}</span>
-            </button>
-          )}
-          {howToPlay}
-          {onShare && (
-            <button type="button" onClick={onShare} disabled={sharing}
-              aria-label={t.play.shareProgress} title={t.play.shareProgress}
-              data-testid="share-progress"
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-base text-ink-fire disabled:opacity-50">
-              {sharing ? '…' : <Icon name="camera" className="w-5 h-5" />}
-            </button>
-          )}
-          {callContact && toTelHref(callContact.phone) && (
-            <a href={toTelHref(callContact.phone)!} data-testid="call-contact"
-              aria-label={t.play.callContact({ label: callContact.label })} title={t.play.callContact({ label: callContact.label })}
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-base">
-              <Icon name="phone" className="w-5 h-5" />
-            </a>
-          )}
           {onSos && (
             <button type="button" onClick={onSos} aria-label={t.play.sosAria} disabled={sosBusy}
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2 rounded-lg text-xs font-bold text-ink-alert border border-rp-alert/40 disabled:opacity-50">
@@ -2002,10 +2092,13 @@ function Header({
           {/* play-screen-no-scroll (field report 2026-09-27): a bare ✕ read as "close this", and
               players could not tell whether it left the mission, the game or the app. Leaving is
               now a labelled item in a menu, with the same confirm as before. */}
-          <LeaveMenu onLeave={onLeave} />
+          <LeaveMenu onLeave={onLeave} callContact={callContact} phones={phones}
+            onHowToPlay={hasHowTo ? () => setHowToNonce((n) => n + 1) : undefined}
+            onShare={onShare} sharing={sharing} />
         </div>
       </div>
       {progress && <div className="mt-2">{progress}</div>}
+      {howToPlay && <HowToPlayDialog {...howToPlay} openNonce={howToNonce} />}
     </div>
   );
 }

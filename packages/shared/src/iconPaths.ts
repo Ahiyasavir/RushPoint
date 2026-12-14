@@ -85,6 +85,8 @@ export const ICON_PATHS = {
   link: s('M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'),
   paperclip: s('M20 11.5l-7.8 7.8a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7l-7.6 7.6a1.7 1.7 0 0 1-2.4-2.4L14.5 7.5'),
   upload: s('M12 15.5V4M7.5 8.5 12 4l4.5 4.5', 'M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3'),
+  // Share progress in the play menu (player-simplify): not a camera, so it never reads as a photo mission.
+  share: s(c(17.5, 5.5, 2.5), c(6.5, 12, 2.5), c(17.5, 18.5, 2.5), 'M8.7 10.7l6.6-3.9M8.7 13.3l6.6 3.9'),
   speaker: s('M4 9.5h3.5L12 5.5v13l-4.5-4H4z', 'M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11'),
   speakerOff: s('M4 9.5h3.5L12 5.5v13l-4.5-4H4z', 'M16 9.5l5 5M21 9.5l-5 5'),
   tv: s(rr(3, 5.5, 18, 12.5, 2), 'M8 21h8', 'M9 2.5l3 3 3-3'),
@@ -137,6 +139,11 @@ export const ICON_PATHS = {
   contrast: [...s(c(12, 12, 8.5)), { d: 'M12 3.5a8.5 8.5 0 0 1 0 17z', fill: true }],
   pointer: s('M9 11.5V5a1.5 1.5 0 0 1 3 0v5.5M12 10V8.5a1.5 1.5 0 0 1 3 0V11M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L4 15.3a1.5 1.5 0 0 1 2.3-1.9L9 16'),
   expand: s('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'),
+  // Closer / farther on the walking badge, and the ordering task's move buttons (they were stock arrow glyphs).
+  arrowUp: s('M12 19.5V5', 'M6 11l6-6 6 6'),
+  arrowDown: s('M12 4.5V19', 'M6 13l6 6 6-6'),
+  // A disclosure caret (open/close a drawer); rotate it 180deg for "open" rather than drawing an up twin.
+  chevronDown: s('M6 9.5l6 6 6-6'),
   shuffle: s('M3.5 7h3.5c3.5 0 6.5 10 10 10h3.5', 'M3.5 17h3.5c1.5 0 2.8-1.6 4-3.6M13 10.4c1.2-1.9 2.5-3.4 4-3.4h3.5', 'M18 4.5 20.5 7 18 9.5M18 14.5l2.5 2.5-2.5 2.5'),
   hundred: s('M4 8.5l1.5-1v9', c(11, 12, 3), c(18, 12, 3), 'M3.5 19.5c5.5 1 11.5 1 17 0'),
 } satisfies Record<string, IconPart[]>;

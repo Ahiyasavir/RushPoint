@@ -147,6 +147,10 @@ check('every feature in play yields all six tabs, in order',
   JSON.stringify(full.tabs.map((t) => t.id)));
 
 check('with nothing waiting, the first tab opens', full.defaultTab === 'board');
+// player-simplify: the closed drawer is labelled "chat with HQ", so with no board the chat opens,
+// not a photo feed that is usually still empty.
+check('with no board, chat opens before the photo feed',
+  planMoreDrawer({ hasFeed: true, hasChat: true }).defaultTab === 'chat');
 
 const unread = planMoreDrawer({ hasBoard: true, hasChat: true, unreadChat: 3 });
 check('unread chat opens the CHAT tab, not the first one', unread.defaultTab === 'chat', JSON.stringify(unread));

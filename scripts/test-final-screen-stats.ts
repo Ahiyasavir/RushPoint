@@ -15,17 +15,18 @@ const screen = readFileSync(join(process.cwd(), 'apps/play-web/src/screens/Final
 ok('no "?" stands in for a missing stat', !/:\s*'\?'\s*\}/.test(screen));
 ok('a team that did not finish shows "not finished" for its total time',
   /statTotalTime\}\s*value=\{totalSec != null \? fmtDuration\(totalSec\) : t\.final\.statNotFinished\}/.test(screen));
-ok('a team with no completed stage shows "none" for its fastest stage',
-  /statFastest\}\s*value=\{fastest \?.*: t\.final\.statNoStage\}/.test(screen));
+// player-simplify (14.12): the stage stats (stages done, fastest stage, hints used) are gone; the
+// screen shows missions and time (lib/finishSummary.ts, scripts/test-finish-summary.ts).
+ok('no stage, fastest-stage or hints stat is rendered', !/statFastest|statStages|statHints|statNoStage/.test(screen));
 
 for (const lang of ['he', 'en'] as const) {
   const f = (translations[lang] as unknown as { final: Record<string, unknown> }).final;
-  for (const key of ['statNotFinished', 'statNoStage']) {
+  for (const key of ['statNotFinished']) {
     const v = f[key];
     ok(`${lang}: final.${key} exists`, typeof v === 'string' && v.length > 0);
     ok(`${lang}: final.${key} promises nothing ("yet" / "עדיין")`, typeof v === 'string' && !/\byet\b|עדיין/i.test(v));
   }
-  ok(`${lang}: the retired final.statNone is gone`, !('statNone' in f));
+  for (const gone of ['statNone', 'statNoStage', 'statStages', 'statFastest', 'statHints']) ok(`${lang}: the retired final.${gone} is gone`, !(gone in f));
 }
 
 console.log(failures === 0 ? '\n✅ final screen stats: ALL PASS' : `\n❌ final screen stats: ${failures} FAILED`);

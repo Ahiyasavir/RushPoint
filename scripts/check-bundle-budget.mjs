@@ -67,7 +67,11 @@ const PLAY_POLICY = {
   // chat with any team, the video in the instructions) added their Hebrew and English copy, 1,332 B
   // over. Looked again: every lazy boundary still holds (maplibre, jsqr, qrcode absent from the
   // entry); the growth is dictionary text. The English-dictionary split above is still the lever.
-  maxInitialGzipBytes: 265_000,
+  // 265_000 → 266_000 (2026-12-14): race 10.12 debrief (GPS check and ask again, photo instead of
+  // GPS, video sound, the player-feel pass: answer verdicts, stage cleared, leaderboard hook, finish
+  // count up) landed 447 B over, almost all of it Hebrew and English copy plus ~1 KB raw of CSS
+  // keyframes. Every lazy boundary still holds. The English-dictionary split remains the lever.
+  maxInitialGzipBytes: 266_000,
   // Size alone is not enough: the smallest deferred heavy dependency (qrcode,
   // 10,118 gzip bytes) is smaller than any useful headroom, so it could drift
   // into the entry chunk unnoticed. These markers are matched case-insensitively
