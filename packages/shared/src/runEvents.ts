@@ -10,12 +10,13 @@
 
 export type RunEventType =
   | 'answer.wrong' | 'answer.right'
-  | 'arrival.attempt'
+  | 'arrival.attempt' | 'arrival.photo'
   | 'task.expired'
   | 'upload.done' | 'upload.failed'
   | 'controller.rejected' | 'controller.claimed' | 'controller.transferred'
   | 'routing.waiting'
-  | 'client.gps' | 'client.camera' | 'client.upload_retry' | 'client.crash' | 'client.clock';
+  | 'client.gps' | 'client.camera' | 'client.upload_retry' | 'client.crash' | 'client.clock'
+  | 'client.video_sound';
 
 export type RunEventValue = string | number | boolean | null;
 
@@ -38,6 +39,8 @@ export const RUN_EVENT_KEYS: Readonly<Record<RunEventType, readonly string[]>> =
   'answer.wrong': ['typed', 'normalized', 'attempt', 'nearMiss', 'callable'],
   'answer.right': ['typed', 'normalized', 'attempt', 'callable'],
   'arrival.attempt': ['distanceM', 'accuracyM', 'radiusM', 'outcome'],
+  // photo-instead-of-gps (debrief #8): a team sent a photo from the spot for the organizer to let it in.
+  'arrival.photo': ['url'],
   'task.expired': ['assignedAt', 'limitMin', 'cause'],
   'upload.done': ['kind', 'bytes', 'ms', 'contentType', 'hasAudio'],
   'upload.failed': ['kind', 'bytes', 'ms', 'contentType', 'error'],
@@ -45,11 +48,14 @@ export const RUN_EVENT_KEYS: Readonly<Record<RunEventType, readonly string[]>> =
   'controller.claimed': ['fromUid'],
   'controller.transferred': ['fromUid', 'toUid'],
   'routing.waiting': ['candidates', 'stageId'],
-  'client.gps': ['error', 'accuracyM', 'clientAt'],
+  // `phase`: 'preflight' for the waiting-screen check (gps-preflight, debrief #7), absent while playing.
+  'client.gps': ['error', 'accuracyM', 'phase', 'clientAt'],
   'client.camera': ['error', 'path', 'clientAt'],
   'client.upload_retry': ['kind', 'attempt', 'error', 'clientAt'],
   'client.crash': ['message', 'where', 'clientAt'],
   'client.clock': ['skewMs', 'clientAt'],
+  // video-must-have-sound (debrief #18): what the phone measured, and whether the team sent it anyway.
+  'client.video_sound': ['verdict', 'source', 'peakRms', 'sentAnyway', 'clientAt'],
 };
 
 export function isRunEventType(x: unknown): x is RunEventType {

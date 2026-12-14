@@ -9947,6 +9947,61 @@ async function main() {
       JSON.stringify({ code: err?.code, message: err?.message }));
   });
 
+  // photo-instead-of-gps (race 10.12 debrief #8) + gps-preflight (#7). A team at the right door with
+  // no usable GPS sends a photo of the spot; the organizer sees it and lets them in. The request opens
+  // nothing by itself. And the waiting screen learns whether the game uses location at all.
+  await scenario('photo arrival: a photo from the spot asks the organizer to let the team in', async () => {
+    const OWNER = creatorCred.user.uid;
+    const SPOT = { lat: 31.7800, lng: 35.2100 };
+    const PHOTO = (path) =>
+      `http://127.0.0.1:${EMU.storage}/v0/b/rushpoint-pwa-7daaa.appspot.com/o/${encodeURIComponent(path)}?alt=media&token=e2e-token`;
+    const { gameId: pg } = await creator.call('createGame', { title: 'Photo Arrival Game', mode: 'individual' });
+    await creator.call('updateGame', { gameId: pg, scoringPreset: 'fixed_points_speed', stages: [
+      { id: 'pa-s', order: 0, title: 'S', isFinal: true, tasks: [
+        { id: 'pa-q', title: 'At the gate', type: 'quiz', choices: ['Yes', 'No'], answers: ['Yes'], coordinates: { ...SPOT },
+          geofenceRadiusMeters: 40, difficulty: 1, estimatedMinutes: 2, pointValue: 20, maxConcurrentTeams: 50 },
+      ] },
+    ] });
+    const { runId: pr, accessCode: pc } = await creator.call('launchRun', { gameId: pg });
+    const P = { ownerUid: OWNER, gameId: pg, runId: pr };
+    const pp = makeParty('photoArrival');
+    const ppUid = (await signInAnonymously(pp.auth)).user.uid;
+    await pp.call('joinRun', { code: pc, displayName: 'Indoors Team' });
+    const waiting = await pp.call('getMyTeamState', P);
+    check('gps-preflight: a game with a pinned mission says it uses location', waiting?.game?.usesLocation === true, JSON.stringify(waiting?.game?.usesLocation));
+    const own = PHOTO(`runs/${pr}/teams/${ppUid}/arrival-pa-q.jpg`);
+    await expectError('photo arrival: refused before the team holds that mission',
+      pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: own }), { codeIn: ['functions/failed-precondition'] });
+    await creator.call('startTeams', { gameId: pg, runId: pr });
+    const rec = async () => ((await creator.getDocAt(`users/${OWNER}/games/${pg}/runs/${pr}/teams/${ppUid}`)).data?.stages ?? [])
+      .flatMap((s) => s.tasks ?? []).find((r) => r.taskId === 'pa-q');
+    await expectError('photo arrival: a photo from someone else\'s folder is refused',
+      pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: PHOTO(`runs/${pr}/teams/SOMEONE_ELSE/x.jpg`) }),
+      { codeIn: ['functions/invalid-argument'] });
+    const sent = await pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: own });
+    const r1 = await rec();
+    check('photo arrival: the request is recorded on the mission for the organizer', sent?.ok === true && r1?.arrivalPhoto?.url === own && typeof r1?.arrivalPhoto?.at === 'string', JSON.stringify({ sent, r1 }));
+    check('photo arrival: the request alone opens nothing', r1?.arrivedAt == null);
+    await creator.call('markTeamArrived', { ...P, teamId: ppUid, taskId: 'pa-q', reason: 'photo' });
+    const r2 = await rec();
+    check('photo arrival: the organizer lets them in', typeof r2?.arrivedAt === 'string' && r2?.arrivalByOperator != null);
+    const again = await pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: own });
+    check('photo arrival: once in, another photo changes nothing', again?.ok === true && again?.alreadyArrived === true, JSON.stringify(again));
+    const ev = await creator.call('exportRunEvents', P);
+    check('photo arrival: the event log records the photo request', String(ev?.csv ?? '').includes('arrival.photo'));
+
+    const { gameId: lg } = await creator.call('createGame', { title: 'Indoor Only', mode: 'individual' });
+    await creator.call('updateGame', { gameId: lg, stages: [{ id: 'l-s', order: 0, title: 'S', isFinal: true, tasks: [
+      { id: 'l-t', title: 'Anywhere', type: 'self_report', locationless: true, difficulty: 1, estimatedMinutes: 2, pointValue: 5 },
+    ] }] });
+    const { runId: lr, accessCode: lc } = await creator.call('launchRun', { gameId: lg });
+    const lp = makeParty('noGpsGame');
+    await signInAnonymously(lp.auth);
+    await lp.call('joinRun', { code: lc, displayName: 'Living Room' });
+    const ls = await lp.call('getMyTeamState', { ownerUid: OWNER, gameId: lg, runId: lr });
+    check('gps-preflight: a game with no places says it does not use location', ls?.game?.usesLocation === false, JSON.stringify(ls?.game?.usesLocation));
+  });
+
   await scenario('station wait: a full station stops the waiting team\'s clock', async () => {
     const OWNER = creatorCred.user.uid;
     const { gameId: gw } = await creator.call('createGame', { title: 'Station Wait', mode: 'individual' });

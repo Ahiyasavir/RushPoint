@@ -90,6 +90,7 @@ import { buildShareArtifacts, SHARE_ARTIFACT_IDS, type ShareArtifactId } from '.
 import { resolveTeamLabel, resolveTaskLabel, resolveEnumLabel, shortId } from '../lib/runConsoleLabels';
 // Clarity + navigation (change: run-console-clarity): what needs the organizer
 // right now, and the copy contract every panel renders through. Both pure.
+import { pendingArrivalPhotos } from '../lib/arrivalPhotoRequests';
 import { buildRunSignals, type RunSignal } from '../lib/runConsoleSignals';
 // Live-stream freshness (change: run-console-live-stream-resilience): the pure,
 // total "is the teams board stale" verdict, so a failed poll surfaces instead of
@@ -1244,6 +1245,12 @@ export default function RunConsolePage() {
     unverifiedArrivalCount: teams.reduce((n, tm) => n + (tm.unverifiedArrivals ?? 0), 0),
   });
   const signalLabel = (s: RunSignal): string => rc.signal[s.id]({ n: s.count });
+  // photo-instead-of-gps (race 10.12 debrief #8): teams at a mission's door that sent a photo
+  // because GPS could not prove it. Oldest first; each row lets the organizer look and let them in.
+  // Only teams the console already knows: the stages stream can land before the team list, and a
+  // row with a raw id and no "let them in" button is worse than a row a second later.
+  const arrivalPhotos = pendingArrivalPhotos(teamStages, new Map(teams.map((tm) => [tm.id, tm.displayName])))
+    .filter((r) => teams.some((tm) => tm.id === r.teamId));
   // The single most urgent signal, for the polite live region (item 6). `signals`
   // is already severity sorted, so the first critical entry is the top one.
   const criticalSignal = signals.find((s) => s.severity === 'critical') ?? null;
@@ -2315,6 +2322,34 @@ export default function RunConsolePage() {
           teams panel, so the console could say "6 teams" while three of them
           were stuck and a queue that was BLOCKING players sat off screen. A
           quiet run produces no signals and this renders nothing at all. */}
+      {arrivalPhotos.length > 0 && (
+        <section aria-labelledby="arrival-photos-title" data-testid="arrival-photos"
+          className="rounded-2xl border-2 border-[#7C3AED]/30 bg-[#7C3AED]/[0.05] p-3 space-y-2">
+          <h2 id="arrival-photos-title" className="text-sm font-black text-[#5B21B6]">{rc.arrivalPhotos.title({ n: arrivalPhotos.length })}</h2>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {arrivalPhotos.map((r) => {
+              const row = teams.find((tm) => tm.id === r.teamId);
+              return (
+                <li key={`${r.teamId}:${r.taskId}`} className="flex items-center gap-3 rounded-xl bg-[--surface-0] border border-[--rp-border] p-2">
+                  <a href={r.url} target="_blank" rel="noreferrer" className="shrink-0" aria-label={rc.arrivalPhotos.open({ team: r.teamName })}>
+                    <img src={r.url} alt={rc.arrivalPhotos.alt({ team: r.teamName })} className="w-20 h-20 rounded-lg object-cover bg-[--surface-2]" />
+                  </a>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[--ink-1] truncate" dir="auto">{r.teamName}</p>
+                    <p className="text-[13px] text-[--ink-2] truncate" dir="auto">{taskTitles.get(r.taskId) ?? ''}</p>
+                    {row && (
+                      <button type="button" onClick={() => void letTeamIn(row, r.taskId)} data-testid="arrival-photo-let-in"
+                        className="mt-1 min-h-[40px] rounded-lg bg-[#7C3AED] px-3 text-[13px] font-black text-white">
+                        {rc.arrivalPhotos.letIn}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {signals.length > 0 && (
         <nav aria-label={rc.signalsTitle} className="flex flex-wrap items-center gap-2">
           {/* A raised SOS already gets an audio cue + a tab title flash, but the

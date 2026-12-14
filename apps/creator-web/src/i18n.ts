@@ -1370,6 +1370,13 @@ const HE = {
     teamPausedBadge: 'בהשהיה',
     letIn: 'הכנסה למשימה (בלי GPS)',
     letInDone: ({ team }: { team: string }) => `המשימה נפתחה ל${team}.`,
+    // photo-instead-of-gps (race 10.12 debrief #8)
+    arrivalPhotos: {
+      title: ({ n }: { n: number }) => (n === 1 ? 'קבוצה שלחה תמונה מהמקום ומחכה שתכניסו אותה' : `${n} קבוצות שלחו תמונה מהמקום ומחכות שתכניסו אותן`),
+      open: ({ team }: { team: string }) => `פתיחת התמונה של ${team}`,
+      alt: ({ team }: { team: string }) => `התמונה ש${team} שלחו מהמקום`,
+      letIn: 'להכניס',
+    },
     teamRemovedBadge: 'הוצאה מהמשחק',
     removedTeamsShow: ({ n }: { n: number }) => `הוצאו מהמשחק (${n})`,
     removedTeamsHide: 'הסתרת הקבוצות שהוצאו',
@@ -4745,6 +4752,12 @@ const EN: typeof HE = {
     teamPausedBadge: 'Paused',
     letIn: 'Let them in (no GPS)',
     letInDone: ({ team }: { team: string }) => `The mission opened for ${team}.`,
+    arrivalPhotos: {
+      title: ({ n }: { n: number }) => (n === 1 ? 'A team sent a photo from the spot and is waiting to be let in' : `${n} teams sent a photo from the spot and are waiting to be let in`),
+      open: ({ team }: { team: string }) => `Open the photo from ${team}`,
+      alt: ({ team }: { team: string }) => `The photo ${team} sent from the spot`,
+      letIn: 'Let them in',
+    },
     teamRemovedBadge: 'Out of the game',
     removedTeamsShow: ({ n }: { n: number }) => `Taken out of the game (${n})`,
     removedTeamsHide: 'Hide the teams taken out',

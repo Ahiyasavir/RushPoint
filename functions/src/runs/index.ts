@@ -12,7 +12,8 @@ import * as functions from 'firebase-functions';
 import { loggedCallable, logBestEffort } from '../obs/log';
 import { recordRunEvent } from '../obs/runEvents';
 import type { RunEventTarget } from '../obs/runEvents';
-import { buildRunEvent, isRunEventType, eventsToCsv, normalizeAnswerText, answerTextMatches, type RunEvent } from '@rushpoint/shared';
+import { buildRunEvent, isRunEventType, eventsToCsv, normalizeAnswerText, answerTextMatches, type RunEvent, gameUsesLocation, requireStorageUrl } from '@rushpoint/shared';
+import { storageOriginOpts } from '../storageOriginOpts';
 import { enforceRateLimit } from '../rateLimitStore';
 import { db, docCachePolicy } from '../firebase';
 import { cachedGetDoc, cachedGetCollection } from '../docCache';
@@ -6658,6 +6659,47 @@ export const markTeamArrived = loggedCallable('markTeamArrived', async (data, co
   return { ok: true, changed };
 });
 
+// ─── requestArrivalByPhoto (change: photo-instead-of-gps, race 10.12 debrief #8) ─
+//
+// GPS fails indoors and between tall buildings, and on 10.12 teams stood at the right door unable to
+// open the mission. Any phone of the team may send a photo of the spot; it is stored on the mission
+// record as `arrivalPhoto` for the organizer, who looks and lets them in with markTeamArrived. The
+// request itself opens nothing. The photo must be the caller's own upload for this run (the same
+// IDOR guard as submitStationPhoto).
+export const requestArrivalByPhoto = loggedCallable('requestArrivalByPhoto', async (data, context) => {
+  const uid = requireAuth(context);
+  await enforceRateLimit(uid, 'requestArrivalByPhoto');
+  const { taskId, photoUrl, ownerUid, gameId, runId, code } = data as {
+    taskId?: string; photoUrl?: string; ownerUid?: string; gameId?: string; runId?: string; code?: string;
+  };
+  const cleanTaskId = validate(() => requireString(taskId, 'taskId', MAX_ID_LEN));
+  const { ctx, teamId, teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const url = validate(() => requireStorageUrl(photoUrl, ctx.runId, uid, storageOriginOpts()));
+  const now = new Date().toISOString();
+  let alreadyArrived = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(teamRef);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
+    const team = snap.data() as RunTeam;
+    let held = false;
+    const stages = team.stages.map((s) => ({
+      ...s,
+      tasks: s.tasks.map((r) => {
+        if (r.taskId !== cleanTaskId || r.status !== 'assigned') return r;
+        held = true;
+        if (r.arrivedAt != null) { alreadyArrived = true; return r; }
+        return { ...r, arrivalPhoto: { url, at: now, by: uid } };
+      }),
+    }));
+    if (!held) throw new functions.https.HttpsError('failed-precondition', 'The team is not on that mission');
+    if (!alreadyArrived) tx.update(teamRef, { stages, updatedAt: now });
+  });
+  if (!alreadyArrived) {
+    await recordRunEvent(ctx, 'arrival.photo', { teamId, deviceUid: uid, taskId: cleanTaskId, data: { url } });
+  }
+  return { ok: true, alreadyArrived };
+});
+
 // ─── reportArrival (unseal a hidden-location task once the team is there) ─────
 // change: play-task-gating (wave D).
 //
@@ -7971,6 +8013,9 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
       // card/modal content. Cleaned at the echo boundary so even a legacy/hand-edited
       // doc with a non-https image is https-guarded on the way out. null when unset.
       instructions: cleanGameInstructions(game.instructions) ?? null,
+      // gps-preflight (race 10.12 debrief #7): the waiting screen offers a GPS check only when the
+      // game will need one. Before the start no mission is handed out, so the phone cannot tell.
+      usesLocation: gameUsesLocation(game),
     },
     activeStageTasks,
     // mission-time-limit: how long this team has left on the mission it holds, on the SERVER's

@@ -180,7 +180,7 @@ export interface MyTeamState {
   // game. Presentation only: on a sealed run the server has ALREADY stripped every
   // score from this payload, so this flag decides how the absence looks, never
   // whether the data is withheld.
-  game: { id: string; title: string; mode: string; scoringPreset: string; branding: GameBranding | null; stageCount: number; photoFeedEnabled?: boolean; instructions?: GameInstructions | null; testMode?: boolean };
+  game: { id: string; title: string; mode: string; scoringPreset: string; branding: GameBranding | null; stageCount: number; photoFeedEnabled?: boolean; instructions?: GameInstructions | null; testMode?: boolean; usesLocation?: boolean };
   activeStageTasks: SafeTask[];
   // Completed-mission pins (change: hidden-mission-map): the coordinates + title of
   // every mission this team has ALREADY COMPLETED, across all stages — a trail of
@@ -283,6 +283,9 @@ export const reportArrival = callable<
   Ctx & { taskId: string; lat?: number; lng?: number; accuracyMeters?: number },
   { arrived: boolean; reason?: string; retriable?: boolean }
 >('reportArrival');
+
+// photo-instead-of-gps (race 10.12 debrief #8): a photo from the spot for the organizer to let the team in.
+export const requestArrivalByPhoto = callable<Ctx & { taskId: string; photoUrl: string }, { ok: boolean; alreadyArrived?: boolean }>('requestArrivalByPhoto');
 
 export const submitTaskAnswer = callable<
   // quiz/numeric take `answer`; an ordering quiz takes `orderedAnswer` (the

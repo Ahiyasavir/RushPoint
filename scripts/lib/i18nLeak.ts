@@ -54,6 +54,9 @@ export const LATIN_WHITELIST = [
   // Instagram one is, so a reader of this list sees the whole set.
   'ahiyasavir09', 'ahiyasavir',
   'RushPoint', 'Creator Pro', 'Pro', 'QR', 'SOS', 'GPS', 'Google', 'YouTube', 'PWA',
+  // Browser names (gps-preflight): a Hebrew iPhone shows "Safari" in Settings in Latin letters, and
+  // the steps must match the screen the player is looking at.
+  'Safari', 'Chrome',
   // File format acronyms, same class as QR/GPS above: Hebrew speakers read and write
   // "CSV" and "JPG", and translating them would make the control LESS clear, not
   // more. WebP first, so the bare 'P' cases cannot eat half of it.

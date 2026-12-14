@@ -1262,6 +1262,9 @@ export interface RunTaskRecord {
   // An operator latched this arrival where GPS could not prove it (change: located-mission-arrival).
   // Organizer-facing only; never allow-listed to the participant.
   arrivalByOperator?: { at: string; by: string };
+  /** photo-instead-of-gps (debrief #8): a photo from the spot, sent because GPS could not prove arrival.
+   *  Opens nothing by itself; the organizer looks and lets the team in (markTeamArrived). */
+  arrivalPhoto?: { url: string; at: string; by: string };
 }
 
 export interface RunStageRecord {

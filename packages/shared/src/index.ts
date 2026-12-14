@@ -208,3 +208,4 @@ export * from './preparedRun';
 // Waiting for a station stops the team's clock (change: station-wait-clock).
 export * from './stationWait';
 export * from './launchChecks';
+export * from './locationUse';

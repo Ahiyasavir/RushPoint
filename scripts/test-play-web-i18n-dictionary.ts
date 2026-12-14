@@ -79,7 +79,7 @@ const HEBREW = /[֐-׿]/;
 // copy, the language-toggle label, and the structural direction values.
 // Kept in sync with scripts/check-i18n.ts (the authoritative gate).
 const LATIN_WHITELIST = [
-  'RushPoint', 'Creator Pro', 'Pro', 'QR', 'SOS', 'GPS', 'Google', 'YouTube', 'PWA',
+  'RushPoint', 'Creator Pro', 'Pro', 'QR', 'SOS', 'GPS', 'Google', 'YouTube', 'PWA', 'Safari', 'Chrome',
   'English', 'rtl', 'ltr', '₪',
 ];
 // Hebrew allowed inside English copy: a language's own name in the toggle.

@@ -127,7 +127,7 @@ export {
 // access code that only the live console holds.
 export {
   launchRun, joinRun, getJoinInfo, startTeams, skipStage, skipTaskForTeam, finalizeRun,
-  setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, returnTeamTo, getRunOutline, markTeamArrived,
+  setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, returnTeamTo, getRunOutline, markTeamArrived, requestArrivalByPhoto,
   refreshLeaderboard, getPublicLeaderboard, getRunRecap, getRunReplay, getRunAnalytics, getRunSummary, getRunHeatmap,
   listRunTeams, completeTask, requestNextTask, requestTaskHint, reportArrival,
   submitTaskAnswer, submitSequenceStep, getRecommendedTasks, revealTaskAnswer,

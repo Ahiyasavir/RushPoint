@@ -275,5 +275,6 @@ export const RATE_LIMITS: Record<string, RateBudget> = {
   // run-event-log: a phone flushes its diagnostics in batches of <= 50, so 20 flushes a
   // minute is far above anything honest and still bounds a flood.
   logRunEvents: { max: 20, windowMs: MIN },
+  requestArrivalByPhoto: { max: 6, windowMs: MIN },
   exportRunEvents: { max: 10, windowMs: MIN },
 };

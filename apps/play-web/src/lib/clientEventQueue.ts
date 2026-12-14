@@ -2,7 +2,7 @@
 // a camera or an upload retry went through is queued here and flushed to `logRunEvents` in small
 // batches. Pure and total: the flushing side effect lives in runEventLog.ts.
 
-export type ClientEventType = 'client.gps' | 'client.camera' | 'client.upload_retry' | 'client.crash' | 'client.clock';
+export type ClientEventType = 'client.gps' | 'client.camera' | 'client.upload_retry' | 'client.crash' | 'client.clock' | 'client.video_sound';
 export type ClientEventValue = string | number | boolean | null;
 export interface ClientEvent { type: ClientEventType; taskId?: string; data: Record<string, ClientEventValue> }
 

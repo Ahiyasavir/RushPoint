@@ -1,3 +1,8 @@
+import ArrivalPhotoOffer from './ArrivalPhotoOffer';
+import GpsCheckCard, { gpsReaskPending } from './GpsCheckCard';
+import { startSoundMeter, measurePickedClip, type SoundMeter } from '../lib/videoSoundMeter';
+import type { SoundVerdict } from '../lib/videoSound';
+import { logClientEvent } from '../lib/runEventLog';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   haversineKm, defaultRadiusFor, cooldownRemainingSeconds, resolveVideoDuration,
@@ -197,6 +202,11 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   // task and surfaces the SAME requestHelp affordance the geofence/blocked cards
   // use. Reset whenever the task changes (below, with hint/msg).
   const [fieldGpsFailed, setFieldGpsFailed] = useState(false);
+  // photo-instead-of-gps (debrief #8): which sealed mission this phone's GPS could not prove.
+  const [arrivalGpsFailedFor, setArrivalGpsFailedFor] = useState<string | null>(null);
+  // Asking again (Ahiya, 14.12): the location card reloaded the page so the browser would ask again;
+  // show it right away so its prompt and its answer are on screen.
+  const [gpsReaskAfterReload, setGpsReaskAfterReload] = useState(() => gpsReaskPending(ctx.runId));
   // Issue 46 (Ahiya, 2026-10-06): "ברגע שאני לוחץ סמן כהושלם הטיימר חייב להפסיק". The mission whose
   // completion is on its way: its countdown stands still from the TAP until the next mission replaces
   // the card, and runs again only if the send is refused. Keyed by task id, so it can never freeze
@@ -405,6 +415,14 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     applyServerLockout(serverCooldownMs, serverCooldownUntil);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverCooldownMs, serverCooldownUntil, assignedRec?.taskId]);
+  // photo-instead-of-gps: when a sealed mission opens (GPS, or the organizer let the team in),
+  // a GPS error from the door must not stay under the opened mission.
+  const sealedNow = task?.arrivalPending === true;
+  const wasSealed = useRef(sealedNow);
+  useEffect(() => {
+    if (wasSealed.current && !sealedNow) setMsg(null);
+    wasSealed.current = sealedNow;
+  }, [sealedNow]);
   const [cooldownNow, setCooldownNow] = useState(() => Date.now());
   useEffect(() => {
     if (cooldownUntil <= Date.now()) return;
@@ -983,7 +1001,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
         if (res.arrived) { showProgress(t.task.arrivalUnlocked); onChanged(); }
         // Probably in the right place with a phone that cannot see it well yet: "stand still",
         // never "walk on" (the same advice the check-in path gives for the same verdict).
-        else if (res.retriable) setMsg({ text: t.task.fixTooCoarse, tone: 'progress' });
+        else if (res.retriable) { setMsg({ text: t.task.fixTooCoarse, tone: 'progress' }); setArrivalGpsFailedFor(task!.id); }
         else showError(t.task.notThereYet);
       } catch (e) { setMsg(submitError(e, t.task.notThereYet)); }
       finally { end(); }
@@ -994,7 +1012,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
         // Test run: unseal from anywhere (desk rehearsal). No synthetic coords — the
         // server bypass keys on run.isTestDrive, never on faked/leaked hidden coords.
         if (session.isTestDrive) { void submitArrival(); return; }
-        showError(t.task.gpsWarning); end();
+        showError(t.task.gpsWarning); setArrivalGpsFailedFor(task!.id); end();
       },
     );
   }
@@ -1494,6 +1512,15 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
           <Button disabled={frozen} onClick={checkArrival} data-testid="task-check-arrival">
             {task.locationHidden ? t.task.checkArrival : t.task.imHere}
           </Button>
+        </div>
+      )}
+      {!session.isTestDrive && (
+        <ArrivalPhotoOffer key={`arrival-photo-${task.id}`} ctx={ctx} taskId={task.id} gpsFailed={arrivalGpsFailedFor === task.id} onSent={clearMsg} />
+      )}
+      {!session.isTestDrive && !readOnly && (arrivalGpsFailedFor === task.id || gpsReaskAfterReload) && (
+        <div className="mt-3">
+          <GpsCheckCard key={`gps-ask-${task.id}`} runId={ctx.runId} mode="mission"
+            onGood={() => { setArrivalGpsFailedFor(null); setGpsReaskAfterReload(false); void checkArrival(); }} />
         </div>
       )}
 
@@ -3368,6 +3395,9 @@ function VideoEntry({ smart, runId, busy, working, onSubmit, onCaptured, onStrea
   // The length sent with the clip for the organizer's badge. Separate from clipSeconds, which a
   // picked clip deliberately leaves unset so it is never re-judged in review.
   const [lengthSeconds, setLengthSeconds] = useState<number | undefined>(undefined);
+  // video-must-have-sound (debrief #18): what the phone measured for the clip in review.
+  const [sound, setSound] = useState<{ verdict: SoundVerdict; source: 'recorded' | 'picked'; peakRms: number | null } | null>(null);
+  const meterRef = useRef<SoundMeter | null>(null);
   const [blob, setBlob] = useState<Blob | File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [err, setErr] = useState('');
@@ -3429,8 +3459,11 @@ function VideoEntry({ smart, runId, busy, working, onSubmit, onCaptured, onStrea
     if (finalizedRef.current) return;
     finalizedRef.current = true;
     clearTimers();
+    const measured = meterRef.current?.stop() ?? null;
+    meterRef.current = null;
     stopTracks();
     setRecording(false);
+    setSound(measured ? { verdict: measured.verdict, source: 'recorded', peakRms: measured.peakRms } : null);
     const seconds = elapsedRef.current;
     const parts = chunksRef.current;
     chunksRef.current = [];
@@ -3708,6 +3741,7 @@ function VideoEntry({ smart, runId, busy, working, onSubmit, onCaptured, onStrea
       // lib/videoCapture.ts recorderTimesliceFor.
       recorder.start(recorderTimesliceFor(recorderEngineFromUserAgent(typeof navigator !== 'undefined' ? navigator.userAgent : '')));
       try { streamCbRef.current.onStreamStart?.(mimeRef.current); } catch { /* upload is best effort until send */ }
+      try { meterRef.current = startSoundMeter(stream); } catch { meterRef.current = null; }
     } catch {
       finalizedRef.current = true;
       stopTracks();
@@ -3767,6 +3801,8 @@ function VideoEntry({ smart, runId, busy, working, onSubmit, onCaptured, onStrea
     // the (fail-open) call on the only duration this path can see.
     setClipSeconds(undefined);
     setLengthSeconds(typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? duration : undefined);
+    setSound(null);
+    void measurePickedClip(file).then((m) => setSound((cur) => (cur === null ? { verdict: m.verdict, source: 'picked', peakRms: m.peakRms } : cur)));
     setBlob(file);
     setPreview(url);
     setMode('review');
@@ -3946,6 +3982,19 @@ function VideoEntry({ smart, runId, busy, working, onSubmit, onCaptured, onStrea
         ) : !err && clipGrade === 'short' && (
           <p className="text-sm text-zinc-400">{t.task.videoShortButOk({ sec: minSeconds })}</p>
         )}
+        {/* video-must-have-sound (debrief #18): warned only on proof of silence, never blocked. */}
+        {sound?.verdict === 'silent' && (
+          <div role="status" data-testid="video-no-sound"
+            className="flex items-start gap-2.5 rounded-xl border-2 border-[#B45309]/40 bg-[#B45309]/[0.08] px-3 py-2.5">
+            <span className="shrink-0 grid place-items-center w-8 h-8 rounded-lg bg-[#B45309] text-white" aria-hidden="true">
+              <Icon name="speakerOff" className="w-4 h-4" />
+            </span>
+            <span className="text-sm leading-snug">
+              <span className="block font-black text-[#92400E]">{t.task.videoNoSoundTitle}</span>
+              <span className="block text-zinc-300">{t.task.videoNoSoundBody}</span>
+            </span>
+          </div>
+        )}
         <video controls src={previewUrl} className="w-full rounded-xl bg-black" />
         {/* Keep a copy. Players asked to be able to save what they filmed - it is
             their own footage, and an approved clip otherwise only ever lives in the
@@ -3973,6 +4022,11 @@ function VideoEntry({ smart, runId, busy, working, onSubmit, onCaptured, onStrea
           <Button disabled={!blob || busy} data-testid="video-submit" onClick={() => {
             if (!blob) return;
             if (clipTooShort) { setSendRefusal(tooShortWhy(clipSeconds)); return; }
+            if (canSubmit && sound?.verdict === 'silent') {
+              logClientEvent('client.video_sound', `${sound.source}:${blob.size}`, {
+                verdict: sound.verdict, source: sound.source, peakRms: sound.peakRms, sentAnyway: true,
+              });
+            }
             if (canSubmit) onSubmit(blob, mimeRef.current, lengthSeconds);
           }}>
             {working ? t.task.working : t.task.submitVideo}

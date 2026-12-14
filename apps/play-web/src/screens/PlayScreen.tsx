@@ -40,6 +40,7 @@ import { LoadingView } from '../components/LoadingView';
 import TeamDevicesPanel from '../components/TeamDevicesPanel';
 import AddFriendsCard from '../components/AddFriendsCard';
 import { phonesChipInvites } from '../lib/addFriends';
+import GpsCheckCard from '../components/GpsCheckCard';
 import InRunAlerts from '../components/InRunAlerts';
 // Shared top overlay stack (change: play-top-overlay-stack) — see components/TopOverlays.tsx.
 import { TopOverlay } from '../components/TopOverlays';
@@ -858,6 +859,8 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     // add-friends-first (debrief #6): the invite is the FIRST thing under the header, before the
     // status, the rules and the video; the device controls below stay folded so the QR is not shown twice.
     const addFriends = game.mode === 'team' && myUid ? <AddFriendsCard team={team} ctx={session} /> : null;
+    // gps-preflight (debrief #7): only when the game will need location; the server says so (no mission is handed out yet).
+    const gpsCheck = game.usesLocation === true ? <GpsCheckCard runId={session.runId} /> : null;
     const waitExtras = (<>
         {hasTeammateDevices && myUid && (
           <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} defaultOpen={game.mode !== 'team'} />
@@ -892,6 +895,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             )}
             <aside className="flex flex-col gap-3">
               {addFriends}
+              {gpsCheck}
               <div className="flex flex-col items-center text-center gap-3 rounded-2xl border border-glass-border bg-app-card px-5 py-6">
                 {waitStatus}
               </div>
@@ -907,6 +911,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <Screen>
         {waitHeader}
         {addFriends}
+        {gpsCheck}
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
           {waitStatus}
           <HowToPlayCard instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />
