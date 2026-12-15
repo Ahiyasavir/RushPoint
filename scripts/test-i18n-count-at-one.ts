@@ -28,6 +28,10 @@ const EN_PLURAL_AFTER_ONE = /\b1 (?:[a-z]+ )?(?!(?:is|has|was|does|needs|require
 
 /** Declared exceptions: `<app>.<lang>.<path>` → why it is fine at 1. */
 const ALLOWED: Record<string, string> = {
+  'creator.he.liveRuns.pillMany': 'shown only for two runs or more; one run has its own pill',
+  'creator.en.liveRuns.pillMany': 'shown only for two runs or more; one run has its own pill',
+  'creator.he.builder.minutesShort': 'an abbreviation ("1 דק׳") reads the same at one',
+  'creator.he.builder.markCorrectAria': 'the argument is the answer\'s position, not a count',
   'creator.he.adminLive.cameraLabel': 'a rating, "1 מתוך 5"',
   'creator.he.builder.difficultyAriaLabel': 'a rating, "קושי 1 מתוך 10"',
   'creator.he.gallery.valDiff': 'a rating, "1 מתוך 10"',

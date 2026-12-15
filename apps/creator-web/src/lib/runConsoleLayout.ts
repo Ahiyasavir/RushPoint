@@ -274,7 +274,7 @@ function summaryFor(group: GroupId, panels: PanelId[], s: RunConsoleState): Grou
 
 export type SummaryChipKey =
   | 'attention' | 'pendingPhotos' | 'unreadChats' | 'hotZone'
-  | 'pausedTasks' | 'teams' | 'shareLinks' | 'reports' | 'panels';
+  | 'pausedTasks' | 'teams' | 'shareLinks' | 'reports';
 
 export type SummaryChip = {
   key: SummaryChipKey;
@@ -283,9 +283,9 @@ export type SummaryChip = {
 };
 
 /**
- * Never empty. A section with nothing else to say reports how many panels it
- * holds, which is the fallback that makes "a permanently blank rail button"
- * unreachable rather than merely unlikely.
+ * May be empty. A quiet section says nothing (overnight-ux-2026-12-15): the old
+ * fallback counted "cards", an internal word no host uses, and the tab's own
+ * name already says what is behind it.
  */
 export function summaryChips(summary: GroupSummary): SummaryChip[] {
   const s = summary ?? { panelCount: 0 };
@@ -301,9 +301,6 @@ export function summaryChips(summary: GroupSummary): SummaryChip[] {
   if (positive(s.shareLinks)) chips.push({ key: 'shareLinks', value: s.shareLinks!, tone: 'neutral' });
   if (positive(s.reportCount)) chips.push({ key: 'reports', value: s.reportCount!, tone: 'neutral' });
 
-  if (chips.length === 0) {
-    return [{ key: 'panels', value: Number.isFinite(s.panelCount) ? s.panelCount : 0, tone: 'neutral' }];
-  }
   return chips;
 }
 
@@ -600,7 +597,15 @@ export function buildPinnedLayout(
   columns: ColumnCount,
   opts: { teamCount: number },
 ): ColumnLayout {
-  const panels = pinnedPanelIds(plan, opts);
+  return layoutPinnedList(pinnedPanelIds(plan, opts), columns);
+}
+
+/**
+ * Lays out an already ordered pinned list, keeping its order. Used when the page
+ * lifts a panel out of the pinned zone (the join hero, overnight-ux-2026-12-15).
+ */
+export function layoutPinnedList(panels: PanelId[], columns: ColumnCount): ColumnLayout {
+  if (panels.length === 0) return { columns: [], spans: [], gridColumns: 1 };
   if (columns === 1) return { columns: [panels], spans: [1], gridColumns: 1 };
   return assignWithPriority(panels, columns, (id) => panels.indexOf(id as PanelId));
 }

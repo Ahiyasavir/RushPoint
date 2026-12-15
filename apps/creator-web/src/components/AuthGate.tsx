@@ -477,10 +477,11 @@ function Landing({ authCard }: { authCard: ReactNode }) {
             </h1>
             <p className="text-[--ink-2] text-lg sm:text-xl mt-6 max-w-md leading-relaxed">{l.heroSub}</p>
             <div className="flex flex-wrap items-center gap-3 mt-8">
+              {/* ONE primary action (overnight UX 15.12). The demo used to be a second
+                  button of nearly equal weight; it is a quiet link now, beside the
+                  "how it works" link, so the eye lands on "start building". */}
               <a href="#signin"><Button className="!px-7 !py-3 !text-base">{l.ctaPrimary}</Button></a>
-              <a href={DEMO_URL} target="_blank" rel="noreferrer">
-                <Button variant="ghost" className="!px-6 !py-3 !text-base">{l.tryDemo}</Button>
-              </a>
+              <a href={DEMO_URL} target="_blank" rel="noreferrer" className="text-sm font-semibold text-ink-fire hover:bg-rp-fire/10 px-3 py-2.5 rounded-xl transition-colors">{l.tryDemo}</a>
               <a href="#how" className="text-sm font-medium text-[--ink-2] hover:text-[--ink-1] px-3 py-2.5 rounded-xl hover:bg-[--surface-2] transition-colors">{l.ctaSecondary}</a>
             </div>
             {/* The return half of the cross-app link (change: cross-app-discovery).

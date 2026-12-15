@@ -3530,6 +3530,62 @@ export const getRunOutline = loggedCallable('getRunOutline', async (data, contex
 // Compute ranked standings for a run from the current team state. Used by both
 // finalizeRun (terminal) and refreshLeaderboard (live, mid-run) so the two can
 // never drift. `now` is the reference time for not-yet-finished teams.
+// The points a board ranks a team on, before the published speed bonus (fair-final-score):
+// the preset's mission points, then bonusPenalty (hints charged, bonuses granted) applied.
+// ONE function, read by buildRankings and by participantPoints, so the phone and the board
+// cannot disagree (race 10.12 follow up, 14.12: 252 in play, 245 at the finish).
+function rankedRawScore(game: Game, team: RunTeam, excludedMs: number): number {
+  let rawScore = 0;
+  switch (game.scoringPreset) {
+    case 'time_only':
+      rawScore = 0;
+      break;
+    case 'fixed_points_speed':
+      // Gate the speed bonus on REAL completion. Passing `team.finishedAt ?? now`
+      // scored an unfinished (started, no finishedAt) team as if it had finished at
+      // `now`, so its speed bonus decayed as wall-clock advanced — a phantom score
+      // that shrank between refreshes and broke live/final parity. Only a genuinely
+      // finished team feeds a finishedAt into the bonus math; otherwise
+      // scoreFixedPointsSpeed short-circuits to taskPoints (time-invariant).
+      // fix-fixed-points-speed-template-drift: the ROUTE EXPECTED-TOTAL is likewise
+      // summed from the per-task expectedDurationMinutesAtCompletion stamps the
+      // server wrote at each record's terminal transition (with a template fallback
+      // for legacy records), NOT re-reduced over game.stages — so a mid-run edit to
+      // a task's expected duration cannot retroactively re-score a finished team.
+      //
+      // fair-final-score (2026-10-05): the route speed bonus is no longer added at ranking. It
+      // never reached team.score, so the organizer's board disagreed with the phones. Passing
+      // no finishedAt makes scoreFixedPointsSpeed return the task points alone; the only time
+      // reward is finalSpeedBonus below, the same for every preset.
+      rawScore = scoreFixedPointsSpeed(team.stages, team.startedAt, undefined, game, excludedMs);
+      break;
+    case 'smart_weighted':
+      rawScore = scoreSmartWeighted(team.stages);
+      break;
+  }
+
+  // No completion bonus (fair-final-score): +500 for finishing turned 100 and 50 on the phones
+  // into 600 and 550 before the Z-score even started.
+  // Default a missing bonusPenalty to 0 (every other read of it in this file
+  // does) — the auto-refresh path reads teams with a raw cast (no parseRunTeam),
+  // so an absent field here would otherwise yield NaN in run.leaderboard.
+  const penalty = Number.isFinite(team.bonusPenalty) ? (team.bonusPenalty as number) : 0;
+  return applyPenalties(rawScore, penalty);
+}
+
+/**
+ * The score the team's own phone shows: exactly the board's points (before the speed bonus that
+ * only a published or final board adds). team.score counts mission points and operator adjustments
+ * only, so a paid hint or a flash, power up or zone bonus moved the board but not the phone.
+ * time_only boards rank on time; there the stored score is kept (the phone shows a clock).
+ */
+export function participantPoints(game: Game, team: RunTeam): number {
+  if (game.scoringPreset === 'time_only') return team.score ?? 0;
+  const excludedMs = teamExcludedMs(team.stages) + teamHeldExclusionMs(team) + teamStationWaitMs(team);
+  const v = rankedRawScore(game, team, excludedMs);
+  return Number.isFinite(v) ? v : (team.score ?? 0);
+}
+
 /**
  * @param opts.speedBonus  add finalSpeedBonus (fair-final-score): true for a PUBLISHED board and
  *   for finalizeRun, false (the default) for the organizer's unpublished live view. Ahiya,
@@ -3566,40 +3622,7 @@ export function buildRankings(game: Game, teams: RunTeam[], now: string, opts: {
     // team got one. The same argument again: a stored total, never `now`.
     const excludedMs = teamExcludedMs(team.stages) + teamHeldExclusionMs(team) + teamStationWaitMs(team);
 
-    switch (game.scoringPreset) {
-      case 'time_only':
-        rawScore = 0;
-        break;
-      case 'fixed_points_speed':
-        // Gate the speed bonus on REAL completion. Passing `team.finishedAt ?? now`
-        // scored an unfinished (started, no finishedAt) team as if it had finished at
-        // `now`, so its speed bonus decayed as wall-clock advanced — a phantom score
-        // that shrank between refreshes and broke live/final parity. Only a genuinely
-        // finished team feeds a finishedAt into the bonus math; otherwise
-        // scoreFixedPointsSpeed short-circuits to taskPoints (time-invariant).
-        // fix-fixed-points-speed-template-drift: the ROUTE EXPECTED-TOTAL is likewise
-        // summed from the per-task expectedDurationMinutesAtCompletion stamps the
-        // server wrote at each record's terminal transition (with a template fallback
-        // for legacy records), NOT re-reduced over game.stages — so a mid-run edit to
-        // a task's expected duration cannot retroactively re-score a finished team.
-        //
-        // fair-final-score (2026-10-05): the route speed bonus is no longer added at ranking. It
-        // never reached team.score, so the organizer's board disagreed with the phones. Passing
-        // no finishedAt makes scoreFixedPointsSpeed return the task points alone; the only time
-        // reward is finalSpeedBonus below, the same for every preset.
-        rawScore = scoreFixedPointsSpeed(team.stages, team.startedAt, undefined, game, excludedMs);
-        break;
-      case 'smart_weighted':
-        rawScore = scoreSmartWeighted(team.stages);
-        break;
-    }
-
-    // No completion bonus (fair-final-score): +500 for finishing turned 100 and 50 on the phones
-    // into 600 and 550 before the Z-score even started.
-    // Default a missing bonusPenalty to 0 (every other read of it in this file
-    // does) — the auto-refresh path reads teams with a raw cast (no parseRunTeam),
-    // so an absent field here would otherwise yield NaN in run.leaderboard.
-    rawScore = applyPenalties(rawScore, team.bonusPenalty ?? 0);
+    rawScore = rankedRawScore(game, team, excludedMs);
 
     // Gate the emitted duration on REAL completion, exactly as the fixed_points_speed
     // score above does. Passing `team.finishedAt ?? now` made an unfinished (started,
@@ -7949,7 +7972,15 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
   // stripped in both modes (they are simply never allow-listed), because a stored
   // `wasCorrect` has no participant use in any game and would void this feature.
   return {
-    team: sanitizeTeamForParticipant(team, sealed),
+    // The phone's score is the board's points (participantPoints), so a paid hint or a bonus
+    // shows the moment it lands and the finish screen says the same number. A sealed run keeps
+    // whatever the projection allows (no live score at all).
+    team: (() => {
+      const projected = sanitizeTeamForParticipant(team, sealed);
+      return !sealed && typeof (projected as { score?: unknown }).score === 'number'
+        ? { ...projected, score: participantPoints(game, team) }
+        : projected;
+    })(),
     // Seconds since each of this team's phones last asked (team-phones-simple D5). Only uids the
     // team already knows; an unknown phone is simply absent, which the verdict reads as NOT quiet.
     devicePresence: devicePresence.list(presenceKey, Date.now())

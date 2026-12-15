@@ -3,6 +3,8 @@ import type { LiveRunSummary } from '@rushpoint/shared';
 import {
   LIVE_RUNS_POLL_MS,
   barMode,
+  dockPlacement,
+  livePillTarget,
   pollDelayFor,
   recentLiveRuns,
   selectFeaturedRun,
@@ -148,5 +150,21 @@ describe('liveRunsPolling — recentLiveRuns', () => {
   it('is total on junk', () => {
     expect(recentLiveRuns(null, NOW)).toEqual([]);
     expect(recentLiveRuns(undefined, NOW)).toEqual([]);
+  });
+});
+
+describe('live run pill (overnight UX 15.12)', () => {
+  it('lives in the header on every normal page, floats only in the desktop Builder', () => {
+    expect(dockPlacement('/', false)).toBe('header');
+    expect(dockPlacement('/', true)).toBe('header');
+    expect(dockPlacement('/gallery', true)).toBe('header');
+    expect(dockPlacement('/build/g1', false)).toBe('floating');
+    expect(dockPlacement('/build/g1', true)).toBe('none');
+  });
+  it('one run opens its console, several open the overview', () => {
+    expect(livePillTarget([run({ runId: 'r1', gameId: 'g9' })])).toEqual({ to: '/run/g9/r1', count: 1 });
+    expect(livePillTarget([run({ runId: 'r1' }), run({ runId: 'r2' })])).toEqual({ to: '/live', count: 2 });
+    expect(livePillTarget([])).toBeNull();
+    expect(livePillTarget(null)).toBeNull();
   });
 });

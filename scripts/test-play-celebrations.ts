@@ -25,7 +25,9 @@ check('first load (prev null) is a baseline, not a gain', scoreGain(null, 120, f
 check('first load (prev undefined) is a baseline, not a gain', scoreGain(undefined, 120, false) === 0);
 check('an increase is the delta', scoreGain(100, 150, false) === 50);
 check('no change is 0', scoreGain(100, 100, false) === 0);
-check('a decrease (a fine) never floats', scoreGain(100, 80, false) === 0);
+// 14.12: a paid hint must SHOW its cost; a silent drop read as "the hint was free".
+check('a decrease (a paid hint) is the signed delta', scoreGain(100, 80, false) === -20);
+check('sealed test mode never floats a decrease', scoreGain(100, 80, true) === 0);
 check('sealed test mode never floats', scoreGain(100, 150, true) === 0);
 check('a fractional gain is rounded', scoreGain(10, 12.6, false) === 3);
 check('a gain that rounds to 0 is 0', scoreGain(10, 10.2, false) === 0);

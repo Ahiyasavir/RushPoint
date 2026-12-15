@@ -17,6 +17,8 @@ import { creatorUrl } from '../lib/creatorUrl';
 import { LoadingView } from '../components/LoadingView';
 import { planTestDriveAutoJoin } from '../lib/testDriveAutoJoin';
 import { Icon } from '../components/Icon';
+import { codeBoxes, codeEntryVerdict } from '../lib/codeBoxes';
+import './joinCode.css';
 
 // The legal footer moved to components/LegalFooter so the Final screen can show
 // the same links (a player who finishes without ever re-reading Join still needs
@@ -77,6 +79,13 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
   // early return, which is exactly the hooks-order mistake that crashed
   // TaskRunner in production (see CLAUDE.md, react-hooks/rules-of-hooks).
   const codeInputId = useId();
+  // overnight-ux P4: the boxes mark the one waiting for the next character only while the field has focus.
+  const [codeFocused, setCodeFocused] = useState(false);
+  // The "code is missing / not complete" answer is about what WAS typed; once the player types
+  // again it is stale, so it goes. Any other error (a wrong code, the network) stays as before.
+  useEffect(() => {
+    setErr((e) => (e === t.join.codeEmpty || e === t.join.codeIncomplete ? '' : e));
+  }, [code, t.join.codeEmpty, t.join.codeIncomplete]);
   const memberRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [justAdded, setJustAdded] = useState<number | null>(null);
   // Sound/haptic feedback preference (change: audio-haptic-feedback). Persisted in
@@ -191,6 +200,18 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
     } catch (e) {
       setErr(joinError(e));
     }
+  }
+
+  // The continue button ANSWERS rather than sitting disabled (CLAUDE.md: an answering button):
+  // with no code or half a code it says what is missing and puts the player back in the boxes.
+  function continueWithCode() {
+    const verdict = codeEntryVerdict(code);
+    if (verdict !== 'ready') {
+      setErr(verdict === 'empty' ? t.join.codeEmpty : t.join.codeIncomplete);
+      codeRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    void lookupAction.run();
   }
 
   async function submit() {
@@ -479,39 +500,52 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           <label htmlFor={codeInputId} className="block text-sm font-bold text-zinc-300 mb-2 text-center">
             {t.join.codeLabel}
           </label>
-          <div className="relative mb-3">
+          {/* overnight-ux P4: the code drawn as separate boxes, like a game PIN. ONE real input lies
+              over the boxes, transparent, so paste (a whole code or a join link fills every box),
+              autofill, the keyboard's own backspace and every script that types into the field work
+              exactly as before; the boxes only draw its value (lib/codeBoxes.ts). dir="ltr" so the
+              Latin code still reads left to right on a Hebrew screen. The caret is pinned to the end:
+              a tap on a middle box must not start typing in the middle of the code. */}
+          <div dir="ltr" className="relative mb-3">
+            <div aria-hidden className="flex justify-center gap-1.5">
+              {codeBoxes(code, codeFocused).map((b, i) => (
+                <div
+                  key={i}
+                  className={`flex-1 min-w-0 max-w-[52px] h-16 rounded-2xl bg-white border-2 flex items-center justify-center text-3xl font-mono font-bold text-zinc-100 shadow-[0_2px_12px_rgba(26,10,0,0.07)] transition-colors duration-150 ${
+                    b.active ? 'border-rp-fire ring-4 ring-rp-fire/15' : b.filled ? 'border-rp-fire/40' : 'border-glass-border'
+                  }`}
+                >
+                  {b.filled
+                    ? <span key={b.char} className="rp-code-pop">{b.char}</span>
+                    : b.active ? <span className="rp-code-caret block w-0.5 h-8 rounded-full bg-rp-fire" /> : null}
+                </div>
+              ))}
+            </div>
             <input
               ref={codeRef}
               id={codeInputId}
               value={code}
               dir="ltr"
               onChange={(e) => setCode(normalizeJoinCodeInput(e.target.value))}
-              // Decorative SLOT DOTS, never a sample code. A sample like "ABC123"
-              // inherits `font-mono font-bold` from the base class and lands at
-              // 4.80:1 — the exact typographic signature of a real access code, so
-              // the field looked already filled on a cold landing. Dots carry no
-              // language (nothing to translate, no leak), and the styling below
-              // explicitly overrides weight/colour so they read as empty slots
-              // waiting for input rather than as content.
-              placeholder="••••••" // i18n-ignore — decorative slot marks, not copy
+              onFocus={() => setCodeFocused(true)}
+              onBlur={() => setCodeFocused(false)}
+              onSelect={(e) => {
+                const el = e.currentTarget;
+                const end = el.value.length;
+                if (el.selectionStart !== end || el.selectionEnd !== end) el.setSelectionRange(end, end);
+              }}
               autoCapitalize="characters"
+              autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
+              inputMode="text"
               enterKeyHint="go"
-              className="
-                w-full px-6 py-4 rounded-2xl
-                text-center text-3xl font-mono font-bold tracking-[0.5em]
-                bg-white border-2 border-glass-border
-                text-zinc-100
-                placeholder:text-zinc-600 placeholder:font-normal
-                shadow-[0_2px_16px_rgba(26,10,0,0.08)]
-                focus:outline-none focus:border-rp-fire/60 focus:ring-4 focus:ring-rp-fire/15
-                transition-all duration-200
-              "
+              aria-invalid={err === t.join.codeEmpty || err === t.join.codeIncomplete ? true : undefined}
+              className="absolute inset-0 w-full h-full opacity-0 text-3xl cursor-text"
               // No maxLength: the browser truncates a PASTE before onChange runs,
               // so an 8-char cap turned a pasted join link into "HTTPS://". The
               // cap lives in normalizeJoinCodeInput instead.
-              onKeyDown={(e) => { if (e.key === 'Enter') void lookupAction.run(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') continueWithCode(); }}
             />
           </div>
 
@@ -528,9 +562,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           </p>
 
           <Button
-            disabled={busy || code.length < 4}
+            disabled={busy}
             loading={lookupAction.busy}
-            onClick={() => void lookupAction.run()}
+            onClick={continueWithCode}
             className="!py-4 !text-lg !rounded-2xl"
           >
             {busy ? t.join.lookingUp : t.join.continue}
@@ -541,13 +575,23 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               arrives with a code and must not be pulled sideways, while a Play
               Store installer with nothing to enter still has somewhere to go. */}
           {onDemo && demoReady && (
-            <div className="mt-4 text-center animate-fade-up">
+            // overnight-ux P13: still ONE tap and still under continue, but it reads as an
+            // invitation now (a card with what it is and that it needs no code), not a footnote.
+            <div className="mt-5 animate-fade-up motion-reduce:animate-none">
+              <p className="text-center text-[13px] font-semibold text-zinc-500 mb-2">{t.join.demoNoCode}</p>
               <button
                 type="button"
                 onClick={onDemo}
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-2xl border border-glass-border bg-white/70 text-sm font-bold text-ink-fire hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/50"
+                data-testid="join-demo"
+                className="w-full flex items-center gap-3 min-h-[60px] px-4 py-2.5 rounded-2xl border border-rp-fire/25 bg-white/80 text-start shadow-[0_2px_12px_rgba(26,10,0,0.06)] hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/50"
               >
-                <Icon name="play" className="w-4 h-4 inline-block align-text-bottom" /> {t.join.tryDemo}
+                <span className="w-10 h-10 rounded-full flex items-center justify-center bg-rp-fire/10 text-ink-fire shrink-0">
+                  <Icon name="play" className="w-5 h-5" aria-hidden />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[15px] font-bold text-ink-fire leading-tight">{t.join.tryDemo}</span>
+                  <span className="block text-[13px] text-zinc-500 leading-snug">{t.join.demoHint}</span>
+                </span>
               </button>
             </div>
           )}

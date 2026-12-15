@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, Skeleton } from '../components/ui';
 import { LoadingState } from '../components/LoadingState';
-import { useT } from '../components/LanguageContext';
+import { useLanguage, useT } from '../components/LanguageContext';
 import { listMyRuns, type MyRunRow } from '../services/calls';
 import { Icon } from '../components/Icon';
 import { runHistoryBadge } from '../lib/runHistoryBadge';
+import { formatRunDate, historyRowEmphasis } from '../lib/runHistoryRow';
 
 // Run history (change: post-run-player-report).
 //
@@ -27,6 +28,7 @@ export default function RunHistoryPage() {
   const nav = useNavigate();
   const t = useT();
   const r = t.runHistory;
+  const { lang } = useLanguage();
   const [params] = useSearchParams();
   const gameId = params.get('game') ?? undefined;
 
@@ -109,7 +111,13 @@ export default function RunHistoryPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {(runs ?? []).map((run) => (
+          {(runs ?? []).map((run) => {
+            const badge = runHistoryBadge(run, Date.now());
+            // One loud button per SCREEN, not per row (overnight UX 15.12): only a run
+            // being played right now earns the primary; the rest are quiet.
+            const emphasis = historyRowEmphasis(badge);
+            const canRunAgain = badge === 'finished' && !run.isTestDrive;
+            return (
             <Card key={`${run.gameId}/${run.runId}`} className="p-4 flex items-center gap-4 flex-wrap">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -119,7 +127,6 @@ export default function RunHistoryPage() {
                   {/* "Playing now" only within a day of launch; an older live run was simply
                       never ended (lib/runHistoryBadge.ts). */}
                   {(() => {
-                    const badge = runHistoryBadge(run, Date.now());
                     if (badge === 'live') return <Badge color="green">{r.statusLive}</Badge>;
                     if (badge === 'open') return <Badge color="gold">{r.statusOpen}</Badge>;
                     if (badge === 'finished') return <Badge color="zinc">{r.statusFinished}</Badge>;
@@ -129,7 +136,7 @@ export default function RunHistoryPage() {
                   {run.isTestDrive && <Badge color="purple">{r.testDrive}</Badge>}
                 </div>
                 <div className="text-xs text-[--ink-3] mt-1 flex items-center gap-3 flex-wrap">
-                  <span>{formatWhen(run)}</span>
+                  <span>{formatRunDate(run.launchedAt ?? run.createdAt ?? run.finishedAt, lang === 'en' ? 'en' : 'he', Date.now(), { today: r.today, yesterday: r.yesterday })}</span>
                   <span className="inline-flex items-center gap-1"><Icon name="users" className="w-3.5 h-3.5" />{r.participants({ n: run.participantCount })}</span>
                   {run.accessCode && <span className="font-mono text-[--ink-2]">{run.accessCode}</span>}
                   {run.topTeamName && (
@@ -137,16 +144,32 @@ export default function RunHistoryPage() {
                   )}
                 </div>
               </div>
-              <Button
-                onClick={() => nav(isLive(run)
-                  ? `/run/${run.gameId}/${run.runId}`
-                  : `/report/${run.gameId}/${run.runId}`)}
-                className="shrink-0"
-              >
-                {isLive(run) ? r.openConsole : r.openReport}
-              </Button>
+              <div className="flex items-center gap-1 shrink-0">
+                {/* The post-run loop: one tap from a finished event to the next one.
+                    The dashboard consumes this state with a replace navigation, so a
+                    reload never launches anything. */}
+                {canRunAgain && (
+                  <button
+                    type="button"
+                    title={r.runAgainHint}
+                    onClick={() => nav('/', { state: { relaunchGameId: run.gameId } })}
+                    className="min-h-[44px] px-3 rounded-xl text-sm font-semibold text-ink-fire hover:bg-rp-fire/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60"
+                  >
+                    {r.runAgain}
+                  </button>
+                )}
+                <Button
+                  variant={emphasis === 'primary' ? undefined : 'ghost'}
+                  onClick={() => nav(isLive(run)
+                    ? `/run/${run.gameId}/${run.runId}`
+                    : `/report/${run.gameId}/${run.runId}`)}
+                >
+                  {isLive(run) ? r.openConsole : r.openReport}
+                </Button>
+              </div>
             </Card>
-          ))}
+            );
+          })}
           {truncated && (
             <p className="text-xs text-[--ink-3] text-center pt-1">
               {r.truncated({ n: (runs ?? []).length })}
@@ -156,22 +179,4 @@ export default function RunHistoryPage() {
       )}
     </div>
   );
-}
-
-/**
- * The date a creator would recognise this run by.
- *
- * Falls through launched → created → finished rather than insisting on one field:
- * a draft never launched and an abandoned run never finished, and a row showing no
- * date at all is exactly the row someone is scrolling to find. Locale-formatted
- * through the browser, so no date copy lives in the dictionaries.
- */
-function formatWhen(run: MyRunRow): string {
-  const iso = run.launchedAt ?? run.createdAt ?? run.finishedAt;
-  if (!iso) return '';
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return '';
-  return new Date(ms).toLocaleDateString(undefined, {
-    year: 'numeric', month: 'short', day: 'numeric',
-  });
 }

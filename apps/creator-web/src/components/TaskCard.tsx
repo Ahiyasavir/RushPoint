@@ -24,15 +24,20 @@ export { GROUP_STYLES } from '../lib/groupStyles';
  *  BuilderPage. Undefined = ungrouped or in an inert group ⇒ no badge, no ring. */
 export interface TaskGroupBadge { index: number; letter: string; size: number }
 
-/** Filled/empty difficulty dots (1..10 compressed to 5 dots). */
+/** Filled/empty difficulty dots (1..10 compressed to 5 dots) WITH a word beside them:
+ *  bare dots read as decoration, "קל / בינוני / קשה" reads as difficulty. */
 function DifficultyDots({ difficulty }: { difficulty: number }) {
   const b = useT().builder;
-  const filled = Math.round(Math.min(10, Math.max(1, difficulty)) / 2);
+  const level = Math.min(10, Math.max(1, Number.isFinite(difficulty) ? difficulty : 1));
+  const filled = Math.round(level / 2);
   return (
-    <span className="inline-flex gap-0.5" title={b.difficultyOutOfTen(difficulty)} aria-label={b.difficultyAriaLabel(difficulty)}>
-      {Array.from({ length: 5 }, (_, i) => (
-        <span key={i} className={`w-2 h-2 rounded-full ${i < filled ? 'bg-rp-fire' : 'bg-[--rp-border]'}`} />
-      ))}
+    <span className="shrink-0 inline-flex items-center gap-1" title={b.difficultyOutOfTen(level)} aria-label={b.difficultyAriaLabel(level)}>
+      <span className="inline-flex gap-0.5" aria-hidden="true">
+        {Array.from({ length: 5 }, (_, i) => (
+          <span key={i} className={`w-1.5 h-1.5 rounded-full ${i < filled ? 'bg-rp-fire' : 'bg-[--rp-border]'}`} />
+        ))}
+      </span>
+      <span aria-hidden="true">{b.difficultyWord(level)}</span>
     </span>
   );
 }
@@ -268,7 +273,7 @@ export default function TaskCard({
       <div className="flex items-center gap-3 min-w-0 text-xs text-[--ink-3]">
         <span className="truncate flex-1" dir="auto">{taskPreviewLine(task, previewLabels)}</span>
         <DifficultyDots difficulty={task.difficulty} />
-        <span className="shrink-0 tabular-nums inline-flex items-center gap-0.5" title={b.estimatedMinutesTitle}><Icon name="stopwatch" className="w-3.5 h-3.5" />{task.estimatedMinutes}m</span>
+        <span className="shrink-0 tabular-nums inline-flex items-center gap-0.5" title={b.estimatedMinutesTitle}><Icon name="stopwatch" className="w-3.5 h-3.5" />{b.minutesShort(task.estimatedMinutes)}</span>
         <span className="shrink-0 tabular-nums inline-flex items-center gap-0.5" title={b.pointsTitle}><Icon name="star" className="w-3.5 h-3.5" />{task.pointValue}</span>
       </div>
     </div>

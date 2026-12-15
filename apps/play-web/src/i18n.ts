@@ -59,6 +59,12 @@ const HE = {
     oneDeviceNote: 'בקבוצה? טלפון אחד פותח את הקבוצה, ושאר הטלפונים מצטרפים אליה במסך הבא.',
     createOwnLink: 'בנו משחק',
     tryDemo: 'נסו משחק לדוגמה',
+    // overnight-ux P13: the no-code way in, one tap, said as an invitation.
+    demoNoCode: 'אין לכם קוד?',
+    demoHint: 'בלי קוד, מתחילים מיד',
+    // overnight-ux P4: the continue button answers instead of sitting disabled.
+    codeEmpty: 'הקלידו את קוד המשחק שקיבלתם מהמארגנים.',
+    codeIncomplete: 'הקוד עוד לא שלם. הקלידו את כל התווים.',
     teamMembers: 'חברי הקבוצה',
     teamName: 'שם הקבוצה',
     teamNamePlaceholder: 'בחרו שם לקבוצה',
@@ -394,7 +400,7 @@ const HE = {
     phase: {
       saving: 'שומרים את ההגשה…',
       approved: 'ההגשה אושרה!',
-      waitingTitle: 'נשלח למארגנים',
+      waitingTitle: 'נשלח! מחכים לאישור המארגנים',
       waitingBody: 'המארגנים בודקים את ההגשה. ברגע שיאשרו, תמשיכו הלאה.',
       sentAt: ({ time }: { time: string }) => `נשלח בשעה ${time}`,
       waitedFor: ({ min }: { min: number }) => `ממתינים ${min} דקות`,
@@ -405,6 +411,18 @@ const HE = {
     notQuite: 'לא מדויק. נסו שוב.',
     // The answer verdict and the walking badge (race 10.12 debrief, player feel).
     answerRight: 'נכון!',
+    // The right-answer banner's line (overnight UX, lib/missionPeak.ts CHEER_KEYS): short, varied.
+    cheer0: 'יש!',
+    cheer1: 'בול!',
+    cheer2: 'מדויק!',
+    cheer3: 'אלופים!',
+    cheer4: 'כל הכבוד!',
+    cheer5: 'נכון!',
+    cheerStreak: ({ n }: { n: number }) => (n === 1 ? 'ראשונה!' : `${n} ברצף!`),
+    pointsShort: 'נקודות',
+    arrivedBig: 'הגעתם!',
+    rewardAfterApproval: 'אחרי אישור',
+    rewardLabel: 'שווה',
     attemptsLeftLine: ({ n }: { n: number }) => (n <= 0 ? 'לא נשארו לכם עוד ניסיונות' : n === 1 ? 'נשאר לכם ניסיון אחד' : `נשארו לכם ${n} ניסיונות`),
     warmth: { far: 'רחוק', m500: 'מתחממים', m200: 'חם', m80: 'חם מאוד', m30: 'ממש כאן' },
     trendCloser: 'מתקרבים',
@@ -485,6 +503,10 @@ const HE = {
     // The organizers ended the run while the team was still playing (overnight 2026-09-29).
     titleRunEnded: 'המשחק הסתיים',
     subtitleRunEnded: ({ name }: { name: string }) => `${name}, המארגנים סיימו את המשחק. הנה איפה עצרתם.`,
+    // overnight-ux P12: the team's own name leads the finish card, so the lines under the title drop it.
+    madeIt: 'עשיתם את זה.',
+    endedBody: 'המארגנים סיימו את המשחק. הנה איפה עצרתם.',
+    yourTeam: 'הקבוצה שלכם',
     scoreLabel: 'ניקוד סופי',
     finishTimeLabel: 'זמן סיום',
     rankLabel: ({ rank }: { rank: number }) => `מקום #${rank}`,
@@ -877,6 +899,9 @@ const HE = {
     // one stage, so the player's own bar counts missions instead.
     missionProgressLabel: ({ done, total }: { done: number; total: number }) => `${done} מתוך ${total} משימות`,
     missionCounter: ({ current, total }: { current: number; total: number }) => `משימה ${current} מתוך ${total}`,
+    /** overnight-ux P2: the goal gradient line counts what is LEFT; one left is the last mission. */
+    missionLast: 'משימה אחרונה!',
+    missionsLeft: ({ n }: { n: number }) => (n === 1 ? 'משימה אחרונה!' : `עוד ${n} משימות לסיום`),
     // Milestone beats. Each measures PERSISTENCE, never knowledge — identical for
     // a player answering everything right and everything wrong. Kept SHORT on
     // purpose: a beat takes the counter's place on the progress row for a few
@@ -920,6 +945,9 @@ const HE = {
     sosFailed: 'ההתראה לא נשלחה. נסו שוב, או צרו קשר ישיר עם המארגן.\nבמצב חירום התקשרו 101.',
     youreIn: ({ name }: { name: string }) => `נכנסתם, ${name}!`,
     waitingStart: 'ממתינים שהמארגן יתחיל את המירוץ…',
+    /** overnight-ux P7: the lobby checklist, already started. */
+    lobbyStepJoined: 'נרשמתם',
+    lobbyStepWaiting: 'מחכים להתחלה',
     // change: self-healing-entry. The phone lost its sign-in and it could not be restored (the 14.10
     // iPhones). Not "reconnecting" forever: say it, and offer the rejoin of the SAME team.
     signedOut: 'הטלפון הזה התנתק מהקבוצה.',
@@ -1187,6 +1215,13 @@ const HE = {
     hookLead: ({ by }: { by: number }) => `מקום ראשון · אתם מובילים ${by === 1 ? 'בנקודה אחת' : `ב ${by} נקודות`}`,
     hookTiedLead: 'מקום ראשון · שוויון בצמרת',
     hookAlone: 'מקום ראשון',
+    /** overnight-ux P10 + P12: the live board's social pull and the own row tag. */
+    rankPassed: ({ name }: { name: string }) => `עקפתם את ${name}!`,
+    rankPassedBy: ({ name, n }: { name: string; n: number | null }) => (n == null ? `${name} עקפו אתכם` : n === 1 ? `${name} עקפו אתכם, נקודה אחת מכם` : `${name} עקפו אתכם, ${n} נקודות מכם`),
+    // Real urgency (player-notifications-and-real-urgency A): the quiet close race line (lib/closeRace.ts).
+    closeRaceAhead: ({ name, n }: { name: string; n: number }) => (n === 1 ? `עוד נקודה אחת ואתם עוקפים את ${name}` : `עוד ${n} נקודות ואתם עוקפים את ${name}`),
+    closeRaceBehind: ({ name, n }: { name: string; n: number }) => (n === 1 ? `${name} רק נקודה אחת מאחוריכם` : `${name} רק ${n} נקודות מאחוריכם`),
+    youTag: 'אתם',
   },
   survey: {
     cardTitle: 'איך היה?',
@@ -1325,6 +1360,10 @@ const EN: typeof HE = {
     oneDeviceNote: 'Playing as a team? One phone opens the team, the other phones join it on the next screen.',
     createOwnLink: 'Build a game',
     tryDemo: 'Try a sample game',
+    demoNoCode: 'No code?',
+    demoHint: 'No code needed, it starts right away',
+    codeEmpty: 'Type the game code your host gave you.',
+    codeIncomplete: 'The code is not complete yet. Type every character.',
     teamMembers: 'Team members',
     teamName: 'Team name',
     teamNamePlaceholder: 'Choose a team name',
@@ -1634,7 +1673,7 @@ const EN: typeof HE = {
     phase: {
       saving: 'Saving your submission…',
       approved: 'Approved!',
-      waitingTitle: 'Sent to the organizers',
+      waitingTitle: 'Sent! Waiting for the organizers to approve',
       waitingBody: "The organizers are checking it. As soon as they approve, you'll move on.",
       sentAt: ({ time }: { time: string }) => `Sent at ${time}`,
       waitedFor: ({ min }: { min: number }) => `waiting ${min} min`,
@@ -1645,6 +1684,17 @@ const EN: typeof HE = {
     notQuite: 'Not quite. Try again.',
     // The answer verdict and the walking badge (race 10.12 debrief, player feel).
     answerRight: 'Correct!',
+    cheer0: 'Yes!',
+    cheer1: 'Spot on!',
+    cheer2: 'Exactly!',
+    cheer3: 'Champions!',
+    cheer4: 'Nice one!',
+    cheer5: 'Correct!',
+    cheerStreak: ({ n }: { n: number }) => (n === 1 ? 'First one!' : `${n} in a row!`),
+    pointsShort: 'points',
+    arrivedBig: 'You made it!',
+    rewardAfterApproval: 'after approval',
+    rewardLabel: 'Worth',
     attemptsLeftLine: ({ n }: { n: number }) => (n <= 0 ? 'No tries left' : n === 1 ? '1 try left' : `${n} tries left`),
     warmth: { far: 'Far', m500: 'Getting warmer', m200: 'Warm', m80: 'Hot', m30: 'Right here' },
     trendCloser: 'Getting closer',
@@ -1723,6 +1773,9 @@ const EN: typeof HE = {
     // The organizers ended the run while the team was still playing (overnight 2026-09-29).
     titleRunEnded: 'The game is over',
     subtitleRunEnded: ({ name }: { name: string }) => `${name}, the organizers ended the game. Here is where you stopped.`,
+    madeIt: 'You made it.',
+    endedBody: 'The organizers ended the game. Here is where you stopped.',
+    yourTeam: 'Your team',
     scoreLabel: 'Final Score',
     finishTimeLabel: 'Finish time',
     rankLabel: ({ rank }: { rank: number }) => `Rank #${rank}`,
@@ -2104,6 +2157,8 @@ const EN: typeof HE = {
     // Hebrew dictionary above.
     missionProgressLabel: ({ done, total }: { done: number; total: number }) => `${done} of ${total} missions`,
     missionCounter: ({ current, total }: { current: number; total: number }) => `Mission ${current} of ${total}`,
+    missionLast: 'Last mission!',
+    missionsLeft: ({ n }: { n: number }) => (n === 1 ? 'Last mission!' : `${n} missions to go`),
     milestoneQuarter: 'A quarter done ✓',
     milestoneHalf: 'Halfway there!',
     milestoneThreeQuarters: 'Three quarters ✓',
@@ -2143,6 +2198,8 @@ const EN: typeof HE = {
     sosFailed: "The alert wasn't sent. Try again, or contact the host directly.\nIn an emergency, call 101.",
     youreIn: ({ name }: { name: string }) => `You're in, ${name}!`,
     waitingStart: 'Waiting for the host to start the race…',
+    lobbyStepJoined: 'You are in',
+    lobbyStepWaiting: 'Waiting for the start',
     signedOut: 'This phone was signed out of its team.',
     signedOutRejoinHint: 'You can get back into the same team with one tap. Your score and progress are saved.',
     signedOutNoCode: 'To get back in, scan the code shown on another phone in your team.',
@@ -2390,6 +2447,11 @@ const EN: typeof HE = {
     hookLead: ({ by }: { by: number }) => `Place 1 · you lead by ${by === 1 ? '1 point' : `${by} points`}`,
     hookTiedLead: 'Place 1 · tied at the top',
     hookAlone: 'Place 1',
+    rankPassed: ({ name }: { name: string }) => `You passed ${name}!`,
+    rankPassedBy: ({ name, n }: { name: string; n: number | null }) => (n == null ? `${name} passed you` : n === 1 ? `${name} passed you, 1 point ahead` : `${name} passed you, ${n} points ahead`),
+    closeRaceAhead: ({ name, n }: { name: string; n: number }) => (n === 1 ? `1 more point and you pass ${name}` : `${n} more points and you pass ${name}`),
+    closeRaceBehind: ({ name, n }: { name: string; n: number }) => (n === 1 ? `${name} is only 1 point behind you` : `${name} is only ${n} points behind you`),
+    youTag: 'You',
   },
   survey: {
     cardTitle: 'How was it?',

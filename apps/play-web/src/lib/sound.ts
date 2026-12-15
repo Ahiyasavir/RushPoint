@@ -199,3 +199,14 @@ export function feedbackIfQuiet(cue: Cue): void {
   if (withinQuietWindow(lastCueAt, Date.now())) return;
   feedback(cue);
 }
+
+/**
+ * The cue's SOUND only, gated by the same mute toggle. For a cue that repeats (the countdown's
+ * per second tick): the last seconds carry ONE buzz of their own (lib/realUrgency.ts), not one per
+ * second.
+ */
+export function feedbackSoundOnly(cue: Cue): void {
+  if (!shouldFeedback(loadSound())) return;
+  lastCueAt = Date.now();
+  playCue(cue);
+}

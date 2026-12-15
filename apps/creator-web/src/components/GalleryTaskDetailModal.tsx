@@ -10,10 +10,11 @@
 //
 // Nothing is fetched on open: `searchTaskLibrary` already returned the whole
 // sanitized document, so the detail is built from data the caller is holding.
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { Button, TagChips } from './ui';
+import { visibleGalleryTags, tagDisplayLabel } from '../lib/galleryTags';
 import { useT } from './LanguageContext';
 import {
   buildGalleryTaskDetail, type GalleryDetailRowKey, type GalleryTaskTypeKey,
@@ -24,7 +25,7 @@ import { TAP_TARGET } from '../lib/interaction';
 // so the Builder's mission picker does not drag the map into its own path.
 const GalleryMap = lazyWithRetry('galleryMapDetail', () => import('./GalleryMap'));
 
-export default function GalleryTaskDetailModal({ task, onClose, onUse, useBusy }: {
+export default function GalleryTaskDetailModal({ task, onClose, onUse, useBusy, loadGames, onAddToGame }: {
   /** The sanitized public mission the caller already holds. */
   task: unknown;
   onClose: () => void;
@@ -36,6 +37,13 @@ export default function GalleryTaskDetailModal({ task, onClose, onUse, useBusy }
    */
   onUse?: () => void;
   useBusy?: boolean;
+  /**
+   * "Add to a game" (overnight UX 15.12): the Gallery has no target game, so it
+   * offers the creator's own games and adds the mission to the one they pick.
+   * Both halves come from the caller; this modal only renders the choice.
+   */
+  loadGames?: () => Promise<{ id: string; title: string }[]>;
+  onAddToGame?: (game: { id: string; title: string }) => Promise<void>;
 }) {
   const t = useT();
   const gl = t.gallery;
@@ -97,6 +105,23 @@ export default function GalleryTaskDetailModal({ task, onClose, onUse, useBusy }
   }
 
   const titleId = 'mission-detail-title';
+
+  // null = not asked yet; 'loading'; a list (possibly empty) once loaded.
+  const [games, setGames] = useState<{ id: string; title: string }[] | 'loading' | null>(null);
+  const [addingTo, setAddingTo] = useState<string | null>(null);
+  const [addFailed, setAddFailed] = useState(false);
+  async function openPicker() {
+    if (!loadGames) return;
+    setAddFailed(false);
+    setGames('loading');
+    try { setGames(await loadGames()); } catch { setGames(null); setAddFailed(true); }
+  }
+  async function addTo(game: { id: string; title: string }) {
+    if (!onAddToGame || addingTo) return;
+    setAddingTo(game.id);
+    setAddFailed(false);
+    try { await onAddToGame(game); } catch { setAddFailed(true); } finally { setAddingTo(null); }
+  }
 
   // Rendered through a portal to document.body: `fixed inset-0` must resolve
   // against the viewport, but the Gallery mounts this modal under an
@@ -165,7 +190,7 @@ export default function GalleryTaskDetailModal({ task, onClose, onUse, useBusy }
               ))}
             </dl>
 
-            {detail.tags.length > 0 && <TagChips tags={detail.tags} max={12} more={gl.moreTags} />}
+            {detail.tags.length > 0 && <TagChips tags={visibleGalleryTags(detail.tags).map(tagDisplayLabel)} max={12} more={gl.moreTags} />}
 
             <section>
               {/* An ordinary task now publishes its EXACT authored point, so the
@@ -198,9 +223,45 @@ export default function GalleryTaskDetailModal({ task, onClose, onUse, useBusy }
             <p className="text-[13px] text-[--ink-3] leading-relaxed">{gl.detailSecretNote}</p>
           </div>
 
+          {/* The game picker for "Add to a game": the creator's own games, newest
+              first, each one tap. Shown in place of the footer hint, above it. */}
+          {!onUse && onAddToGame && games !== null && (
+            <div className="mt-3 pt-3 border-t border-[--rp-border] shrink-0" aria-live="polite">
+              {games === 'loading' ? (
+                <p className="text-[13px] text-[--ink-3]">{gl.detailGamesLoading}</p>
+              ) : games.length === 0 ? (
+                <p className="text-[13px] text-[--ink-2] leading-relaxed">{gl.detailNoGames}</p>
+              ) : (
+                <>
+                  <p className="text-[13px] font-semibold text-[--ink-2] mb-2">{gl.detailPickGame}</p>
+                  <div className="flex flex-col gap-1.5 max-h-44 overflow-y-auto">
+                    {games.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        disabled={addingTo !== null}
+                        onClick={() => void addTo(g)}
+                        className="min-h-[44px] w-full text-start px-3 rounded-xl border border-[--rp-border] bg-[--surface-1] hover:border-rp-fire/50 hover:bg-rp-fire/[0.05] text-sm font-medium text-[--ink-1] transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60"
+                      >
+                        <span className="block truncate" dir="auto">{g.title || t.dashboard.untitledGame}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <div className="mt-3 pt-3 border-t border-[--rp-border] flex items-center gap-3 shrink-0">
             {onUse ? (
               <Button loading={useBusy} onClick={onUse} className="!py-2 !text-xs !font-semibold">{gl.detailUse}</Button>
+            ) : onAddToGame ? (
+              <>
+                {games === null && (
+                  <Button onClick={() => void openPicker()} className="!py-2 !text-xs !font-semibold">{gl.detailAddToGame}</Button>
+                )}
+                {addFailed && <p role="alert" className="text-[13px] text-ink-alert">{gl.detailAddFailed}</p>}
+              </>
             ) : (
               <p className="text-[13px] text-[--ink-3] leading-relaxed">{gl.detailUseHint}</p>
             )}

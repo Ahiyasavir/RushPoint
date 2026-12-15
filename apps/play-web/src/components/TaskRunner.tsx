@@ -14,7 +14,7 @@ import {
 // Reduced to the devices this team actually has, the same way the server reduces it at
 // submit time, so the two never disagree about what the team is waiting for
 // (change: every-member-plays).
-import { contributionView, effectiveContributorRequirement, normalizeContentType, autoApproveLengthVerdict, resendVerdict } from '@rushpoint/shared';
+import { computeStreak, contributionView, effectiveContributorRequirement, normalizeContentType, autoApproveLengthVerdict, resendVerdict } from '@rushpoint/shared';
 import type { RunStageRecord, TaskMedia } from '@rushpoint/shared';
 import {
   completeTask, requestNextTask, verifyStationCode, submitStationPhoto, requestTaskHint, reportArrival,
@@ -34,7 +34,7 @@ import { createPendingUploads, type PendingUploads } from '../lib/pendingUpload'
 import { applyOrientationIntent } from '../lib/orientation';
 import type { BgKind } from '../lib/backgroundMedia';
 import {
-  countdownLeftMs, formatCountdown, countdownPhase, countdownFraction, countdownMilestone,
+  countdownLeftMs, formatCountdown, countdownFraction,
   countdownExtendedByMinutes, type CountdownPhase,
 } from '../lib/timeLimitCountdown';
 import { backgroundMedia } from '../services/backgroundMedia';
@@ -75,7 +75,11 @@ import PhotoViewfinder from './PhotoViewfinder';
 import { estimateUploadEta, etaLabel, readUplinkSample, uplinkPrior, type EtaLabel } from '../lib/uploadEta';
 import { currentPrior, localStorageOrNull, useUploadEta } from '../hooks/useUploadEta';
 import { LoadingView } from './LoadingView';
-import { feedback } from '../lib/sound';
+import { feedback, feedbackSoundOnly } from '../lib/sound';
+// The card's peak moments (overnight UX 2026-12-15): the right-answer banner, the arrival moment,
+// the photo reward line. Pure decisions, pinned by scripts/test-mission-peak.ts.
+import { cheerLine, streakIncludingThis, rightAnswerPoints, photoReward, peakVibration, isArrivalMoment, rememberSealed, ARRIVAL_MOMENT_MS } from '../lib/missionPeak';
+import { loadSound } from '../store';
 // The answer verdict and the walking badge (race 10.12 debrief, player feel): pure decisions,
 // pinned by scripts/test-answer-feedback.ts and scripts/test-warmth-badge.ts.
 import { verdictHoldMs, isBlankAnswer, isWrongAnswerRejection, attemptsLeft, WRONG_SHAKE_MS, HELD_CARD_MAX_MS } from '../lib/answerFeedback';
@@ -97,6 +101,8 @@ import { mediaHashOf } from '../lib/mediaHash';
 import { Icon, type IconName } from './Icon';
 import { missionKind, choiceTone, type MissionKind } from '../lib/missionKind';
 import { pickMissionCountdown } from '../lib/missionCountdown';
+import { urgentCountdownPhase, urgentMilestone, tenSecondBuzz } from '../lib/realUrgency';
+import { noteAnswerSent, notePeakStarted, noteAnswerSettled } from '../lib/peakOrder';
 import { hintSlot } from '../lib/hintSlot';
 
 // A media mission with nothing in flight on this device (change: submission-status-truth).
@@ -251,7 +257,9 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   // bounded JS timer (or a synchronous call under reduced motion), never by an
   // animationend/transitionend event. So a dropped/janky/skipped animation still
   // advances the run. `exiting` toggles the .rp-card-exit class on the card.
-  const [exiting, setExiting] = useState(false);
+  // Keyed by the mission that is leaving (overnight UX P6): when the next mission lands during the
+  // exit, it must enter, not inherit the fade-out of the card before it.
+  const [exitingId, setExitingId] = useState<string | null>(null);
   const exitTimer = useRef<number | null>(null);
   // Clear a pending card-out timer on unmount so navigating away mid-exit is a
   // harmless no-op (no double-advance, no setState on an unmounted component).
@@ -266,11 +274,11 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     // the next mission arrives (issue 46).
     stopClocks(task?.id);
     let fired = false;
-    const runOnChanged = () => { if (fired) return; fired = true; exitTimer.current = null; setExiting(false); setHeldTask(null); onChanged(); };
+    const runOnChanged = () => { if (fired) return; fired = true; exitTimer.current = null; setExitingId(null); setHeldTask(null); onChanged(); };
     const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const plan = resolveCardExit(reduced);
     if (!plan.animate) { runOnChanged(); return; }
-    setExiting(true);
+    setExitingId(task?.id ?? null);
     exitTimer.current = window.setTimeout(runOnChanged, plan.delayMs);
   }
 
@@ -283,9 +291,14 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // A survey has no right answer, so it has nothing to hold green for.
     const hold = task?.type === 'survey' ? 0 : verdictHoldMs(reduced);
-    if (!id || hold === 0) { advanceWithCardExit(); return; }
+    if (!id || hold === 0) { noteAnswerSettled(); advanceWithCardExit(); return; }
     stopClocks(id);
+    // The stage cleared overlay waits for this peak to finish (lib/peakOrder.ts).
+    notePeakStarted(Date.now());
+    // The one peak (overnight UX P1): the green banner below reads this verdict, and the buzz
+    // replaces the generic success tap the cue just fired. The sound stays the existing cue.
     setAnswerVerdict({ taskId: id, kind: 'right', n: Date.now() });
+    peakBuzz('right');
     if (exitTimer.current !== null) window.clearTimeout(exitTimer.current);
     exitTimer.current = window.setTimeout(() => {
       exitTimer.current = null;
@@ -294,8 +307,8 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   }
 
   // Keep THIS card on screen while its answer is in flight (see `heldTask`).
-  function holdCard() { if (task) setHeldTask(task); }
-  function releaseCard() { setHeldTask(null); }
+  function holdCard() { if (task) { setHeldTask(task); noteAnswerSent(Date.now()); } }
+  function releaseCard() { setHeldTask(null); noteAnswerSettled(); }
 
   // A WRONG answer: shake what was picked or typed and play the one cue reserved for it.
   function markWrong() {
@@ -492,6 +505,28 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     if (wasSealed.current && !sealedNow) setMsg(null);
     wasSealed.current = sealedNow;
   }, [sealedNow]);
+  // The arrival moment (overnight UX P5): a mission this phone saw SEALED that is open now gets
+  // "you made it" for ARRIVAL_MOMENT_MS, a pulse and a buzz. Visual only: the mission body renders
+  // under it at once (the veil is aria-hidden), and a reload never replays it.
+  const seenSealed = useRef<string[]>([]);
+  const [arrivedFor, setArrivedFor] = useState<string | null>(null);
+  const openTaskId = task?.id;
+  useEffect(() => {
+    if (!openTaskId) return;
+    if (isArrivalMoment(seenSealed.current, openTaskId, sealedNow)) {
+      seenSealed.current = seenSealed.current.filter((x) => x !== openTaskId);
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      setArrivedFor(openTaskId);
+      peakBuzz('arrival');
+      return;
+    }
+    seenSealed.current = rememberSealed(seenSealed.current, openTaskId, sealedNow);
+  }, [openTaskId, sealedNow]);
+  useEffect(() => {
+    if (!arrivedFor) return;
+    const id = window.setTimeout(() => setArrivedFor(null), ARRIVAL_MOMENT_MS);
+    return () => window.clearTimeout(id);
+  }, [arrivedFor]);
   const [cooldownNow, setCooldownNow] = useState(() => Date.now());
   useEffect(() => {
     if (cooldownUntil <= Date.now()) return;
@@ -1456,6 +1491,9 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
       if (liveTaskId.current !== taskId) return;
       setHint(res.hint);
       if (res.penalty === 0 && res.free && !res.alreadyUsed) showProgress(t.task.hintRevealedFree);
+      // A paid hint moved the score: refresh now so the header shows the charge at once
+      // (the server's score is the board's points, which already include it).
+      else if (!res.alreadyUsed && res.penalty > 0) onChanged();
     } catch (e) {
       if (liveTaskId.current === taskId) setMsg(submitError(e, t.task.noHint));
     } finally {
@@ -1546,7 +1584,8 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   // is nothing in devtools either.
   if (task.arrivalPending) {
     return (
-      <Card className={exiting ? 'p-5 rp-card-exit' : 'p-5'} data-testid="task-card" data-task-sealed="true" data-task-id={task.id}>
+      // Keyed per mission and per seal, so each new card plays its entrance once (overnight UX P6).
+      <Card key={`sealed-${task.id}`} className={exitingId === task.id ? 'p-5 rp-card-exit' : 'p-5 rp-mission-enter'} data-testid="task-card" data-task-sealed="true" data-task-id={task.id}>
         {rehearseBar}
         {/* player-simplify C: no "arrival" kind chip here. It repeated the flag icon and the title
             right under it, and the help lines that explained the button and the map beside them went
@@ -1653,14 +1692,87 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   }
 
   const countdown = pickMissionCountdown(state.activeTaskExpiresInMs, state.activeTaskTimeLeftMs);
+  // The right-answer peak (overnight UX P1, P11): the line varies per mission and grows with a
+  // streak; the points only when they are known (the stored record, or a fixed value).
+  const sealedRun = state.game.testMode === true;
+  // The streak is the header chip's own count (computeStreak, same order as PlayScreen), so the
+  // banner and the chip never name two different numbers. A session-free, in-run count only.
+  const peakRecord = verdictKind === 'right' ? findTaskRecord(state.team.stages, task.id) : undefined;
+  const peakLine = verdictKind === 'right' && task.type !== 'survey'
+    ? cheerLine(task.id, streakIncludingThis(
+      computeStreak(
+        state.team.stages
+          .flatMap((s) => s.tasks)
+          .filter((rec) => rec.status === 'completed' || rec.status === 'skipped')
+          .map((rec) => ({ status: rec.status, completedAt: rec.completedAt }))
+          .sort((a, b) => (a.completedAt ? Date.parse(a.completedAt) : 0) - (b.completedAt ? Date.parse(b.completedAt) : 0)),
+        { now: new Date().toISOString() },
+      ).streak,
+      peakRecord?.status === 'completed',
+    ))
+    : null;
+  const peakPoints = peakLine
+    ? rightAnswerPoints({
+      earned: peakRecord?.earnedScore,
+      pointValue: task.pointValue,
+      preset: state.game.scoringPreset,
+      sealed: sealedRun,
+      scoredByAnswer: Array.isArray(task.choicePoints) && task.choicePoints.length > 0,
+    })
+    : null;
+  // P9: a photo mission says what it is worth before capture, and whether that waits for approval.
+  const reward = isMediaMission
+    ? photoReward({
+      pointValue: task.pointValue,
+      preset: state.game.scoringPreset,
+      sealed: sealedRun,
+      needsReview: task.smart?.autoApprove !== true && state.run.autoApproveAllMedia !== true,
+    })
+    : null;
   return (
-    <Card className={exiting ? 'p-5 rp-card-exit' : 'p-5'} data-testid="task-card" data-task-type={task.type} data-task-id={task.id}>
+    // Keyed per mission (and apart from the sealed card), so a new mission enters with a short
+    // reveal (overnight UX P6) and the arrival moment can sit over the opened one (P5).
+    <Card key={`open-${task.id}`} className={exitingId === task.id ? 'p-5 relative rp-card-exit' : 'p-5 relative rp-mission-enter'} data-testid="task-card" data-task-type={task.type} data-task-id={task.id}>
+      {peakLine && (
+        // ONE peak for a right answer: full width over the top of the card, so nothing below moves.
+        <div role="status" aria-live="polite" data-testid="answer-peak"
+          className="rp-peak-banner absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl bg-green-800 px-5 py-4 text-white shadow-lg">
+          <span className="flex items-center gap-2 text-2xl font-extrabold leading-none">
+            <Icon name="checkCircle" className="w-7 h-7 shrink-0" strokeWidth={2.5} />
+            {peakLine.kind === 'streak' ? t.task.cheerStreak({ n: peakLine.n }) : t.task[peakLine.key]}
+          </span>
+          {peakPoints !== null && (
+            <span className="flex items-baseline gap-1.5" data-testid="answer-peak-points">
+              <span dir="ltr" className="text-3xl font-extrabold tabular-nums leading-none">+{peakPoints}</span>
+              <span className="text-sm font-semibold">{t.task.pointsShort}</span>
+            </span>
+          )}
+        </div>
+      )}
+      {arrivedFor === task.id && (
+        // Visual only: the mission below is already rendered and read; this covers it for a moment.
+        <div aria-hidden="true" data-testid="arrival-moment"
+          className="rp-arrival-veil pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-2xl bg-white">
+          <div className="flex flex-col items-center gap-3">
+            <span className="rp-arrival-pulse grid place-items-center w-20 h-20 rounded-full bg-rp-go/15 text-ink-go">
+              <Icon name="flag" className="w-10 h-10" strokeWidth={2.5} />
+            </span>
+            <span className="text-4xl font-extrabold text-ink-go">{t.task.arrivedBig}</span>
+          </div>
+        </div>
+      )}
       {rehearseBar}
       {kindChip(missionKind(task.type))}
       {/* Legibility (change: fix-play-screen-hierarchy): the primary task text was
           too small/low-contrast. Bigger title + higher-contrast body (play-web's
           reversed zinc scale ⇒ zinc-300 is darker on the light theme). */}
       <h2 dir="auto" className="text-2xl font-bold mb-2">{task.title}</h2>
+      {reward && !showWaitingCard && (
+        <p className="mb-3 inline-flex items-baseline gap-1.5 rounded-full bg-accent/10 border border-accent/30 px-3 py-1 text-sm font-bold text-ink-fire" data-testid="photo-reward">
+          <span dir="ltr" className="tabular-nums">+{reward.points}</span>
+          {reward.afterApproval && <span>{t.task.rewardAfterApproval}</span>}
+        </p>
+      )}
       {task.description && <p dir="auto" className="text-zinc-300 text-base leading-relaxed mb-3">{task.description}</p>}
       {task.media && task.media.length > 0 && <TaskMediaGallery media={task.media} />}
       {task.smart?.longInstructions && <p dir="auto" className="text-zinc-300 text-base mb-3">{task.smart.longInstructions}</p>}
@@ -1680,10 +1792,10 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
           draw one above the other, two numbers running down. The one that ends sooner is the one
           that matters (lib/missionCountdown.ts). The server enforces both; this is display. */}
       {countdown === 'expiry' && (
-        <ExpiryCountdown key={`expiry-${task.id}`} leftMs={state.activeTaskExpiresInMs} onExpired={onChanged} />
+        <ExpiryCountdown key={`expiry-${task.id}`} taskId={task.id} leftMs={state.activeTaskExpiresInMs} onExpired={onChanged} />
       )}
       {countdown === 'limit' && (
-        <TimeLimitCountdown key={`limit-${task.id}`} leftMs={state.activeTaskTimeLeftMs} paused={state.team.held === true || stoppedFor === task.id}
+        <TimeLimitCountdown key={`limit-${task.id}`} taskId={task.id} leftMs={state.activeTaskTimeLeftMs} paused={state.team.held === true || stoppedFor === task.id}
           totalMs={typeof task.timeLimitMinutes === 'number' && task.timeLimitMinutes > 0 ? task.timeLimitMinutes * 60_000 : null}
           onTimeUp={onChanged} />
       )}
@@ -1862,6 +1974,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
             // A viewing phone renders this inside a pointer-events-none wrapper, so a chat
             // button there would look alive and do nothing. Offer it only where it works.
             onOpenChat={readOnly ? undefined : onOpenChat}
+            reward={reward}
           />
         ) : task.smart?.captureKind === 'audio' ? (
           <AudioEntry key={task.id} busy={frozen} working={busy} onSubmit={audio}
@@ -1963,8 +2076,8 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
 // `expiresAfterMinutes` + the run's launchedAt (both already in the payload).
 // On hitting zero it triggers the state refresh, so the server sweep skips the
 // closed task and reroutes the team. The server clock decides — this is display.
-function ExpiryCountdown({ leftMs, onExpired }: {
-  leftMs?: number | null; onExpired: () => void;
+function ExpiryCountdown({ taskId, leftMs, onExpired }: {
+  taskId: string; leftMs?: number | null; onExpired: () => void;
 }) {
   const { t } = useT();
   // expiry-countdown-from-server (race 10.12 debrief מ2): the server sends the time left in the
@@ -1991,6 +2104,7 @@ function ExpiryCountdown({ leftMs, onExpired }: {
     }
   }, [remaining, onExpired]);
 
+  useTenSecondBuzz(taskId, remaining, !running);
   if (remaining == null) return null;
   if (remaining <= 0) {
     return <p className="mt-2 text-sm text-ink-alert font-medium flex items-center gap-1.5"><Icon name="hourglass" className="w-4 h-4 shrink-0" />{t.task.taskExpiredNotice}</p>;
@@ -1999,7 +2113,9 @@ function ExpiryCountdown({ leftMs, onExpired }: {
   // player-ui-colour (research: a timer must be readable without scrolling, must not cover the main
   // action, and must not rely on colour alone): a ring that drains, big digits, and a word for the
   // phase. Green, then amber at half, then red near the end, with the same thresholds as the fuse.
-  const phase = countdownPhase(remaining, totalSeen.current);
+  // Real urgency (player-notifications-and-real-urgency A): the ring never saw the window's whole
+  // (totalSeen is only what this phone saw), so the last minute is red by the plain rule.
+  const phase = urgentCountdownPhase(remaining, totalSeen.current, false);
   const tone = RING_TONE[phase === 'up' ? 'final' : phase];
   const frac = countdownFraction(remaining, totalSeen.current) ?? 1;
   return (
@@ -2012,6 +2128,27 @@ function ExpiryCountdown({ leftMs, onExpired }: {
       </div>
     </div>
   );
+}
+
+// The ten second buzz (player-notifications-and-real-urgency A): ONE short vibration when a
+// countdown the server enforces crosses ten seconds, once per mission even if the drawn countdown
+// switches between the ring and the fuse. Silent when muted, under reduced motion, or unsupported
+// (lib/realUrgency.ts `tenSecondBuzz`). A paused clock never crosses anything.
+const buzzedTasks = new Set<string>();
+function useTenSecondBuzz(taskId: string, left: number | null, paused: boolean): void {
+  const prev = useRef<number | null>(null);
+  useEffect(() => {
+    if (left === null || paused) { prev.current = left; return; }
+    try {
+      const supported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+      const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const pattern = tenSecondBuzz(prev.current, left, { alreadyBuzzed: buzzedTasks.has(taskId), soundOn: loadSound(), reducedMotion, supported });
+      if (pattern) { buzzedTasks.add(taskId); navigator.vibrate(pattern); }
+    } catch {
+      /* unsupported or blocked: silent */
+    }
+    prev.current = left;
+  }, [taskId, left, paused]);
 }
 
 type RingPhase = 'calm' | 'hurry' | 'critical' | 'final';
@@ -2078,8 +2215,8 @@ const FUSE_ICON: Record<FusePhase, (p: { className?: string }) => JSX.Element> =
   calm: StopwatchIcon, hurry: FlameIcon, critical: BoltIcon, final: FlameIcon,
 };
 
-function TimeLimitCountdown({ leftMs, totalMs, onTimeUp, paused = false }: {
-  leftMs?: number | null; totalMs?: number | null; onTimeUp: () => void;
+function TimeLimitCountdown({ taskId, leftMs, totalMs, onTimeUp, paused = false }: {
+  taskId: string; leftMs?: number | null; totalMs?: number | null; onTimeUp: () => void;
   /** The team is held: the countdown stands still (Ahiya, 2026-10-06). The server sends the time
    *  left as of the hold, and on resume moves the mission's start forward, so it carries on from
    *  the same value instead of having run down meanwhile and then jumping back up. */
@@ -2120,7 +2257,8 @@ function TimeLimitCountdown({ leftMs, totalMs, onTimeUp, paused = false }: {
     ? countdownLeftMs(anchor.leftMs, anchor.at, anchor.at)
     : countdownLeftMs(anchor.leftMs, anchor.at, now);
   const running = left !== null && left > 0;
-  const phase: CountdownPhase = left === null ? 'calm' : countdownPhase(left, totalMs);
+  // Real urgency (player-notifications-and-real-urgency A): never less urgent than the last minute.
+  const phase: CountdownPhase = left === null ? 'calm' : urgentCountdownPhase(left, totalMs);
   // The moments, once each. `prevLeft` is what the previous tick showed; a re-anchor upward is not a
   // crossing. `lastSecond` drives the per-second tick inside the final phase.
   const prevLeft = useRef<number | null>(null);
@@ -2133,7 +2271,7 @@ function TimeLimitCountdown({ leftMs, totalMs, onTimeUp, paused = false }: {
   }, [running, paused]);
   useEffect(() => {
     if (left === null) return;
-    const moment = countdownMilestone(prevLeft.current, left, totalMs);
+    const moment = urgentMilestone(prevLeft.current, left, totalMs);
     prevLeft.current = left;
     if (moment === 'hurry') { feedback('hurry'); setAnnounce(t.task.fuseAnnounceHurry); }
     else if (moment === 'critical') { feedback('hurry'); setAnnounce(t.task.fuseAnnounceCritical({ time: formatCountdown(left) })); }
@@ -2141,10 +2279,12 @@ function TimeLimitCountdown({ leftMs, totalMs, onTimeUp, paused = false }: {
     else if (moment === 'up') feedback('timeUp');
     if (phase === 'final') {
       const second = Math.ceil(left / 1000);
-      if (lastSecond.current !== second) { lastSecond.current = second; feedback('tick'); }
+      // Sound only: the ONE buzz of the last seconds is useTenSecondBuzz's.
+      if (lastSecond.current !== second) { lastSecond.current = second; feedbackSoundOnly('tick'); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [left]);
+  useTenSecondBuzz(taskId, left, paused);
   useEffect(() => {
     if (left === 0 && !fired.current) {
       fired.current = true;
@@ -2322,6 +2462,31 @@ function MissionNoticeLine({ notice }: { notice: MissionNotice | null }) {
       {copy[notice.kind]}
     </p>
   );
+}
+
+// The team's stored record for a mission, in any stage, or undefined. Total.
+function findTaskRecord(stages: unknown, taskId: string): { earnedScore?: number; status?: string } | undefined {
+  if (!Array.isArray(stages)) return undefined;
+  for (const st of stages) {
+    const tasks = (st as { tasks?: unknown })?.tasks;
+    if (!Array.isArray(tasks)) continue;
+    const rec = tasks.find((r) => (r as { taskId?: unknown })?.taskId === taskId);
+    if (rec) return rec as { earnedScore?: number; status?: string };
+  }
+  return undefined;
+}
+
+// The peak buzz (overnight UX P1, P5): feature detected, silent when muted or under reduced
+// motion, never throws. The decision is lib/missionPeak.ts `peakVibration`.
+function peakBuzz(kind: 'right' | 'arrival'): void {
+  try {
+    const supported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+    const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const pattern = peakVibration(kind, { soundOn: loadSound(), reducedMotion, supported });
+    if (pattern) navigator.vibrate(pattern);
+  } catch {
+    /* unsupported or blocked: silent */
+  }
 }
 
 // ── The answer verdict, drawn (race 10.12 debrief, player feel) ─────────────────────
@@ -2994,8 +3159,10 @@ function ViewerCard({ senderName, onTakeOver }: { senderName?: string; onTakeOve
   );
 }
 
-function SubmissionWaitingCard({ phase, mediaKind, canReplace, onReplace, onOpenChat }: {
+function SubmissionWaitingCard({ phase, mediaKind, canReplace, onReplace, onOpenChat, reward = null }: {
   phase: SubmissionPhase;
+  /** What the mission is worth (overnight UX P9), said again while it waits for approval. */
+  reward?: { points: number; afterApproval: boolean } | null;
   mediaKind: 'photo' | 'audio' | 'video';
   canReplace: boolean;
   onReplace: () => void;
@@ -3024,6 +3191,12 @@ function SubmissionWaitingCard({ phase, mediaKind, canReplace, onReplace, onOpen
       <div role="status" aria-live="polite">
         <p className="text-sm font-bold text-zinc-100 flex items-center gap-1.5"><Icon name="mail" className="w-4 h-4 shrink-0" />{t.task.phase.waitingTitle}</p>
         <p className="mt-1 text-[13px] text-zinc-400">{t.task.phase.waitingBody}</p>
+        {reward && (
+          <p className="mt-1.5 inline-flex items-baseline gap-1.5 text-sm font-bold text-ink-fire" data-testid="waiting-reward">
+            <span dir="ltr" className="tabular-nums">+{reward.points}</span>
+            {reward.afterApproval && <span>{t.task.rewardAfterApproval}</span>}
+          </p>
+        )}
         {sentAt && (
           <p className="mt-1 text-xs text-zinc-500">
             {t.task.phase.sentAt({ time: sentAt })}

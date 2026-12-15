@@ -1041,12 +1041,13 @@ describe('buildRunSignals — every signal leads somewhere', () => {
 
 // ── P2: every rail entry states its state ────────────────────────────────────
 describe('summaryChips — no mute rail entry', () => {
-  it('gives every section of every run status at least one chip', () => {
+  // overnight-ux-2026-12-15: a quiet section may say nothing (no more "7 cards"),
+  // but every chip it does show must be well formed.
+  it('gives every chip of every section a finite value and a known tone', () => {
     for (const status of ['draft', 'live', 'finished'] as RunStatus[]) {
       for (const state of [fullState(status), emptyState(status)]) {
         for (const section of buildRunConsoleSections(buildRunConsolePlan(state))) {
           const chips = summaryChips(section.summary);
-          expect(chips.length, `${status}/${section.id}`).toBeGreaterThan(0);
           for (const chip of chips) {
             expect(Number.isFinite(chip.value), `${section.id}/${chip.key}`).toBe(true);
             expect(['neutral', 'warn', 'alert'], chip.key).toContain(chip.tone);
@@ -1077,8 +1078,8 @@ describe('summaryChips — no mute rail entry', () => {
     expect(after?.summary.reportCount).toBe(after?.panels.length);
   });
 
-  it('falls back to the panel count rather than rendering nothing', () => {
-    expect(summaryChips({ panelCount: 3 })).toEqual([{ key: 'panels', value: 3, tone: 'neutral' }]);
+  it('never counts cards for a quiet section', () => {
+    expect(summaryChips({ panelCount: 3 })).toEqual([]);
   });
 });
 

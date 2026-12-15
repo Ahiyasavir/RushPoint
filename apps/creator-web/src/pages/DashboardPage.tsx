@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { Game, GameMode, Stage, GameFile } from '@rushpoint/shared';
 import {
   GAME_TRASH_RETENTION_DAYS, PAYMENTS_ENABLED,
@@ -9,7 +9,11 @@ import {
 import {
   createGame, updateGame, listGames, launchRun, deleteGame, publishGame,
   createGameFromTemplate, importGameFile, listLiveRuns, recordMissionSignals, type TemplateGroupEntry,
+  listMyRuns, type MyRunRow,
 } from '../services/calls';
+import {
+  greetingName, cardRunCount, cardDescription, latestRealRunByGame, firstRunMilestone, firstRunMilestoneKey,
+} from '../lib/dashboardCard';
 import { decideLaunchOverLiveRun, formatLaunchWhen } from '../lib/liveRunGuard';
 import { peekTemplates, fetchTemplates } from '../lib/templateCache';
 import { TAP_TARGET } from '../lib/interaction';
@@ -390,6 +394,36 @@ export default function DashboardPage() {
     }
   }
   useEffect(() => { void load(); }, []);
+
+  // The creator's own runs, for the post-run loop (overnight UX 15.12): the card's
+  // "N players in the last run" + "run it again", and the once-only first-run
+  // milestone. Best effort: a failed load simply shows neither.
+  const [myRuns, setMyRuns] = useState<MyRunRow[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    listMyRuns({}).then((r) => { if (!cancelled) setMyRuns(r.runs ?? []); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+  const recapByGame = useMemo(() => latestRealRunByGame(myRuns), [myRuns]);
+  const [milestoneSeen, setMilestoneSeen] = useState(() => readFlag(firstRunMilestoneKey(user?.uid)));
+  const milestone = firstRunMilestone(myRuns, milestoneSeen);
+  function dismissMilestone() {
+    try { localStorage.setItem(firstRunMilestoneKey(user?.uid), '1'); } catch { /* shows again next visit */ }
+    setMilestoneSeen(true);
+  }
+
+  // "Run it again" from the run history arrives as one-navigation state. Consumed
+  // with a REPLACE navigation once read, because history.state survives a reload
+  // and a refresh must not launch a game.
+  const location = useLocation();
+  const relaunchId = (location.state as { relaunchGameId?: unknown } | null)?.relaunchGameId;
+  useEffect(() => {
+    if (typeof relaunchId !== 'string' || !games) return;
+    nav('.', { replace: true, state: null });
+    const g = games.find((x) => x.id === relaunchId);
+    if (g) void launchAction.run(g);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relaunchId, games]);
 
   // Lock background scroll while the (portalled) template picker is open, so the
   // page behind can't scroll under the full-screen overlay.
@@ -863,7 +897,7 @@ export default function DashboardPage() {
     if (firstGameId) nav(`/build/${firstGameId}`);
     else setPicking(true);
   }
-  const firstName = user?.displayName?.split(' ')[0] ?? user?.email?.split('@')[0] ?? d.creatorFallback;
+  const firstName = greetingName(user);
 
   return (
     <div className="animate-fade-up">
@@ -882,8 +916,8 @@ export default function DashboardPage() {
 
         <div className="relative flex flex-col sm:flex-row sm:items-end justify-between gap-6">
           <div>
-            <p className="text-[--ink-3] text-sm font-medium mb-1 uppercase tracking-widest">
-              {d.welcomeBack(firstName)}
+            <p className="text-[--ink-3] text-sm font-medium mb-1" dir="auto">
+              {firstName ? d.welcomeBack(firstName) : d.welcomeNoName}
             </p>
             <h1 className="font-brand text-3xl sm:text-4xl font-extrabold tracking-tight leading-none bg-gradient-to-r from-rp-fire via-rp-amber to-rp-amber bg-clip-text text-transparent">
               {d.title}
@@ -1011,6 +1045,23 @@ export default function DashboardPage() {
       {/* ── First-run checklist (change: creator-onboarding-and-plain-language) ──
           Suppressed at zero games: the empty state below is then the single focal
           "create your first game" CTA, not a checklist stacked over an identical one. */}
+      {/* Once-only milestone (overnight UX 15.12): the creator's first finished run
+          with real players. Read from listMyRuns, remembered per uid. */}
+      {milestone && games.length > 0 && (
+        <section role="status" className="mb-6 rounded-2xl border border-rp-go/30 bg-rp-go/[0.06] p-4 flex items-start gap-3 animate-fade-up">
+          <span aria-hidden="true" className="w-10 h-10 shrink-0 rounded-xl bg-rp-go/15 text-ink-go flex items-center justify-center"><Icon name="trophy" className="w-5 h-5" /></span>
+          <div className="flex-1 min-w-0">
+            <h2 className="font-brand font-bold text-[--ink-1] text-base">{d.milestoneTitle}</h2>
+            <p className="text-sm text-[--ink-2] mt-0.5" dir="auto">{d.milestoneBody(milestone.participantCount, milestone.gameTitle || d.untitledGame)}</p>
+            <Button variant="ghost" onClick={() => { dismissMilestone(); nav(`/report/${milestone.gameId}/${milestone.runId}`); }} className="mt-2 !py-2 !text-xs">
+              {d.milestoneReport}
+            </Button>
+          </div>
+          <button type="button" onClick={dismissMilestone} aria-label={d.milestoneClose} title={d.milestoneClose}
+            className={`${TAP_TARGET} -m-2 shrink-0 rounded-lg text-[--ink-3] hover:text-[--ink-1] hover:bg-[--surface-2]`}>✕</button>
+        </section>
+      )}
+
       {games.length > 0 && checklist.visible && (
         <OnboardingChecklist checklist={checklist} onDismiss={dismissChecklist} onStep={onChecklistStep} />
       )}
@@ -1068,6 +1119,9 @@ export default function DashboardPage() {
             // A run in progress is now reachable from the game it belongs to,
             // which is what replaces the removed top-level "Live runs" menu.
             const live = liveRunForGame(g.id, liveRuns);
+            const description = cardDescription(g.description);
+            const recap = live ? undefined : recapByGame.get(g.id);
+            const actions = dashboardCardActions(g, { live: !!live });
 
             return (
               <div key={g.id} className="animate-fade-up" style={{ animationDelay: `${idx * 60}ms` }}>
@@ -1081,9 +1135,13 @@ export default function DashboardPage() {
                       </Badge>
                     </div>
 
-                    <p className="text-xs text-[--ink-3] line-clamp-2 leading-relaxed min-h-[2.5rem]">
-                      {g.description || d.noDescription}
-                    </p>
+                    {/* No filler for an empty description: "No description yet." on
+                        every new card was noise, not information. */}
+                    {description && (
+                      <p className="text-xs text-[--ink-3] line-clamp-2 leading-relaxed" dir="auto">
+                        {description}
+                      </p>
+                    )}
 
                     {allTaskTypes.length > 0 && (
                       <div className="flex gap-1.5 flex-wrap">
@@ -1100,17 +1158,25 @@ export default function DashboardPage() {
                       <span className="w-1 h-1 rounded-full bg-[--rp-border] inline-block" />
                       <span>{d.cardTasks(taskCount)}</span>
                       <span className="w-1 h-1 rounded-full bg-[--rp-border] inline-block" />
-                      <span>{d.cardPlays(g.playCount ?? 0)}</span>
+                      {/* Never "0 runs" beside the run that is live right now. */}
+                      <span>{d.cardPlays(cardRunCount(g.playCount, !!live))}</span>
                     </div>
 
-                    {live && (
-                      <button
-                        onClick={() => nav(`/run/${live.gameId}/${live.runId}`)}
-                        className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-ink-alert bg-rp-alert/10 hover:bg-rp-alert/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-alert/40"
-                      >
-                        <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rp-alert animate-pulse" />
-                        {d.cardOpenRun}
-                      </button>
+                    {/* The post-run loop (overnight UX 15.12): what the last real run
+                        was, and the one tap that starts the next. */}
+                    {recap && (
+                      <div className="flex items-center gap-2 flex-wrap text-[13px]">
+                        <Icon name="users" className="w-4 h-4 text-ink-go shrink-0" />
+                        <span className="text-[--ink-2]">{d.cardRecap(recap.participantCount)}</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void launchAction.run(g)}
+                          className="ms-auto min-h-[36px] px-2 -my-1 rounded-lg font-semibold text-ink-fire hover:bg-rp-fire/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/50 disabled:opacity-40"
+                        >
+                          {d.cardRunAgain}
+                        </button>
+                      </div>
                     )}
 
                     {/* Edit + Launch stay primary and inline; the four secondary
@@ -1121,26 +1187,43 @@ export default function DashboardPage() {
                         dashboard-card-actions-overflow), mirroring the Run Console
                         team row, and every action stays one click away. */}
                     <div className="flex gap-2 mt-auto items-stretch">
-                      <button
-                        onClick={() => nav(`/build/${g.id}`)}
-                        className="flex-1 px-3 py-2 rounded-lg text-xs font-semibold text-[--ink-2] bg-[--surface-2] hover:bg-[--rp-border] hover:text-[--ink-1] transition-all duration-150"
-                      >
-                        {d.cardEdit}
-                      </button>
-                      <Button
-                        className="flex-1 !py-2 !text-xs !font-semibold"
-                        disabled={busy}
-                        loading={launchAction.isBusy(g.id)}
-                        onClick={() => void launchAction.run(g)}
-                      >
-                        {d.cardLaunch}
-                      </Button>
+                      {/* ONE primary verb per card (overnight UX 15.12). */}
+                      {actions.inline[0] === 'openRun' && live ? (
+                        <Button
+                          className="flex-1 !py-2 !text-xs !font-semibold inline-flex items-center justify-center gap-2"
+                          onClick={() => nav(`/run/${live.gameId}/${live.runId}`)}
+                        >
+                          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                          {d.cardOpenRun}
+                        </Button>
+                      ) : (
+                        <Button
+                          className="flex-1 !py-2 !text-xs !font-semibold"
+                          onClick={() => nav(`/build/${g.id}`)}
+                        >
+                          {d.cardEdit}
+                        </Button>
+                      )}
                       <OverflowMenu label="⋯" ariaLabel={d.cardMoreActions}>
-                        {dashboardCardActions(g).overflow.map((id) => {
-                          const items: Record<'testRun' | 'history' | 'publish' | 'unpublish' | 'shareLink' | 'delete', {
+                        {actions.overflow.map((id) => {
+                          const items: Record<'edit' | 'launch' | 'testRun' | 'history' | 'publish' | 'unpublish' | 'shareLink' | 'delete', {
                             label: string; title: string | undefined; disabled: boolean;
                             onClick: () => void; destructive: boolean;
                           }> = {
+                            edit: {
+                              label: d.cardEdit,
+                              title: undefined as string | undefined,
+                              disabled: false,
+                              onClick: () => nav(`/build/${g.id}`),
+                              destructive: false,
+                            },
+                            launch: {
+                              label: d.cardLaunch,
+                              title: undefined as string | undefined,
+                              disabled: busy,
+                              onClick: () => void launchAction.run(g),
+                              destructive: false,
+                            },
                             testRun: {
                               label: d.cardTestRun,
                               title: d.cardTestRunHint,
@@ -1277,7 +1360,10 @@ export default function DashboardPage() {
             // fixed 4-col grid, a one-line stage strip) so the tallest step fits
             // a normal phone/laptop screen without touching this cap at all
             // (change: smart-build-wizard-no-scroll).
-            className="relative glass-card grad-border bg-[--surface-0] dark:bg-[--surface-1]/80 border border-[--rp-border] rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-[0_24px_80px_rgba(0,0,0,0.4)] animate-fade-up"
+            // ONE fixed height for every step (overnight UX 15.12): the panel used to
+            // grow and shrink with each question, so the Next button jumped under the
+            // creator's cursor. The body scrolls inside it on a short screen.
+            className="relative glass-card grad-border bg-[--surface-0] dark:bg-[--surface-1]/80 border border-[--rp-border] rounded-2xl w-full max-w-2xl h-[min(600px,92dvh)] flex flex-col shadow-[0_24px_80px_rgba(0,0,0,0.4)] animate-fade-up"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header — fixed; never scrolls away. */}
@@ -1293,7 +1379,7 @@ export default function DashboardPage() {
             {/* Body — bounded to the modal; the compact cards fit without scrolling
                 on a normal screen, and only this region (never the page) scrolls on
                 a very short viewport. */}
-            <div className="overflow-y-auto p-4 pt-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 pt-3 flex flex-col">
               {templateGroups === null ? (
                 <div className="flex items-center gap-2 text-sm text-[--ink-3] p-3">
                   <Skeleton className="h-10 w-10 rounded-xl shrink-0" />

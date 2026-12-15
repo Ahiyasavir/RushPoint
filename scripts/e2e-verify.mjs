@@ -523,8 +523,12 @@ function assertAllFinite(label, payload) {
 function assertScoreConservation(label, team) {
   const tasks = (team?.stages ?? []).flatMap((s) => s.tasks ?? []);
   const sum = tasks.reduce((a, t) => a + (t.earnedScore ?? 0), 0);
-  check(`${label}: Σ task earnedScore == team.score`, sum === team?.score,
-    `sum=${sum} score=${team?.score}`);
+  // 14.12 (race 10.12 follow up): the phone's score is the BOARD's points, Σ earned minus
+  // bonusPenalty (hints charged, bonuses granted), so the header and the finish screen agree.
+  const bp = Number.isFinite(team?.bonusPenalty) ? team.bonusPenalty : 0;
+  check(`${label}: team.score == Σ task earnedScore − bonusPenalty (the board's points)`,
+    Math.max(0, sum - bp) === team?.score,
+    `sum=${sum} bonusPenalty=${bp} score=${team?.score}`);
   const badBreakdown = tasks.filter(
     (t) => t.status === 'completed' && t.scoreBreakdown && t.scoreBreakdown.total !== t.earnedScore,
   );
@@ -1862,6 +1866,15 @@ async function main() {
   check('second hint request does NOT double-charge', hintAgain?.alreadyUsed === true && hintAgain?.penalty === 0, JSON.stringify(hintAgain));
   const afterAgain = await player3.call('getMyTeamState', { code: c3 });
   check('bonusPenalty unchanged after re-request', afterAgain?.team?.bonusPenalty === 30, String(afterAgain?.team?.bonusPenalty));
+
+  // 14.12 (race 10.12 follow up): solve it, then the phone's own score must be the board's
+  // points, earned MINUS the hint, never the bare earned sum (which the finish screen undercut).
+  await player3.call('verifyStationCode', { ownerUid: creatorCred.user.uid, gameId: g3, runId: r3, taskId: 'h-1', code: 'OLIVE' });
+  const solved = await player3.call('getMyTeamState', { code: c3 });
+  const earnedH = (solved?.team?.stages ?? []).flatMap((s) => s.tasks ?? []).reduce((a, t) => a + (t.earnedScore ?? 0), 0);
+  check('after solving, the phone shows earned minus the paid hint (the board\'s points)',
+    earnedH > 30 && solved?.team?.score === earnedH - 30,
+    JSON.stringify({ earned: earnedH, score: solved?.team?.score }));
 
   }); // scenario: paid hints
 

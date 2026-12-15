@@ -33,12 +33,17 @@ export const Button = forwardRef<
     danger: `
       bg-ink-alert text-white font-semibold
       shadow-[0_4px_14px_rgba(239,68,68,0.35)]
-      active:brightness-90 active:scale-[0.98]
+      active:brightness-90
     `,
   };
   return (
     <button
       ref={ref}
+      // overnight-ux P3: every shared button answers a press within one frame: a 0.97 squash
+      // on a 120 ms transform transition (transform only, so nothing around it reflows),
+      // touch-action manipulation so a phone does not wait for a double tap zoom, and
+      // nothing at all under reduced motion. A disabled button does not pretend to press.
+      //
       // Disabled uses a SOLID muted skin, not `opacity-40`. Opacity made the
       // whole button translucent, so the page's dot-grid showed through it, the
       // label fell to ~1.9:1 contrast, and the variant's coloured glow survived
@@ -53,7 +58,7 @@ export const Button = forwardRef<
       // tap that does nothing. Verifying this needs `backgroundImage`, not just
       // `backgroundColor`: reading the colour alone reports a contrast ratio for
       // a layer the user never sees.
-      className={`inline-flex items-center justify-center w-full py-3.5 rounded-2xl text-base transition-all duration-100 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:bg-none disabled:bg-zinc-800 disabled:text-zinc-400 disabled:shadow-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60 focus-visible:ring-offset-2 focus-visible:ring-offset-app-bg ${map[variant]} ${className}`}
+      className={`inline-flex items-center justify-center w-full py-3.5 rounded-2xl text-base touch-manipulation transition-[transform,box-shadow,filter] duration-[120ms] ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 motion-reduce:active:translate-y-0 disabled:active:scale-100 disabled:active:translate-y-0 disabled:bg-none disabled:bg-zinc-800 disabled:text-zinc-400 disabled:shadow-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60 focus-visible:ring-offset-2 focus-visible:ring-offset-app-bg ${map[variant]} ${className}`}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}

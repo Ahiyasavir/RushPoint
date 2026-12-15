@@ -234,7 +234,7 @@ export function Advanced({ title, children, open, onToggle, dense = false, meta 
         onClick={onToggle}
         aria-expanded={open}
         className={`w-full flex items-center gap-2 font-semibold text-[--ink-3] uppercase tracking-wider hover:bg-[--surface-2] transition-colors text-start ${
-          dense ? 'px-2.5 py-1.5 text-[13px]' : 'px-3.5 py-2.5 text-xs'}`}
+          dense ? 'min-h-9 px-2.5 py-1.5 text-[13px]' : 'min-h-11 px-3.5 py-2.5 text-xs'}`}
       >
         <span className="min-w-0 truncate">{title}</span>
         {meta && <span className="shrink-0 normal-case tracking-normal font-medium text-[--ink-3]">{meta}</span>}

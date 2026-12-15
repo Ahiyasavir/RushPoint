@@ -15,6 +15,7 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { COLLECTIONS, resolvePlayOrigin, CANONICAL_PLAY_URL } from '@rushpoint/shared';
 import { db } from '../services/firebase';
 import { Badge, Button, TagChips } from './ui';
+import { visibleGalleryTags, tagDisplayLabel } from '../lib/galleryTags';
 import { useT } from './LanguageContext';
 import { buildGalleryGameDetail, buildGalleryGameMissions, type GalleryGameMission } from '../lib/galleryGameDetail';
 import { TAP_TARGET } from '../lib/interaction';
@@ -189,7 +190,7 @@ export default function GalleryGameDetailModal({ game, onClose, onCopy, copyBusy
               ))}
             </dl>
 
-            {detail.tags.length > 0 && <TagChips tags={detail.tags} max={12} more={gl.moreTags} />}
+            {detail.tags.length > 0 && <TagChips tags={visibleGalleryTags(detail.tags).map(tagDisplayLabel)} max={12} more={gl.moreTags} />}
 
             {/* The missions themselves — the whole point of opening a game. */}
             <section>

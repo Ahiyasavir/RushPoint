@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { PublicGame, GameMode, TaskType, GalleryGameSort, GalleryTaskSort } from '@rushpoint/shared';
-import { searchGallery, searchTaskLibrary, duplicateGame, setPublicLike, loadPopularTags } from '../services/calls';
+import { searchGallery, searchTaskLibrary, duplicateGame, setPublicLike, loadPopularTags, listGames, getGame, updateGame, incrementTaskCopyCount } from '../services/calls';
+import type { PublicTask, Stage, Task } from '@rushpoint/shared';
+import { libraryTaskToTask } from '../lib/libraryTask';
+import { addableGames, appendTaskToStages } from '../lib/galleryAddToGame';
 import { deriveLikeView, applyOptimisticLike, reconcileLike, type LikeView } from '../lib/likeState';
 import { Badge, Button, Card, EmptyState, Input, Skeleton, TagChips } from '../components/ui';
 import { dialog } from '../components/dialog';
@@ -9,6 +12,7 @@ import { toast } from '../components/toast';
 import { LoadingState } from '../components/LoadingState';
 import GalleryMap, { type MapPoint } from '../components/GalleryMap';
 import GalleryTaskDetailModal from '../components/GalleryTaskDetailModal';
+import { visibleGalleryTags, tagDisplayLabel } from '../lib/galleryTags';
 import GalleryGameDetailModal from '../components/GalleryGameDetailModal';
 import { isValidCoord, isPlottablePublicTask, publicTaskMapCoverage, isCoarsePublicPoint, applyGalleryFacets } from '@rushpoint/shared';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -59,7 +63,8 @@ export default function GalleryPage() {
 
   // Popular tags for the one-tap chip row. Fails SAFE: an empty list simply hides
   // the row (loadPopularTags never throws).
-  useEffect(() => { void loadPopularTags().then(setPopularTags); }, []);
+  // Internal and test tags (qa, spy, demo) never reach a creator (overnight UX 15.12).
+  useEffect(() => { void loadPopularTags().then((tags) => setPopularTags(visibleGalleryTags(tags))); }, []);
 
   const activeTags = tab === 'games' ? gameTags : taskTags;
   const setActiveTags = tab === 'games' ? setGameTags : setTaskTags;
@@ -279,6 +284,31 @@ export default function GalleryPage() {
     onToggle: () => void likeAction.run({ kind, id }),
   });
 
+
+  // "Add to a game" straight from the mission detail (overnight UX 15.12). The
+  // detail used to end in "open the library inside the Builder", so a creator who
+  // found a mission here had to find it a second time there. Same two sources the
+  // Builder's library uses: a bank row runs its own build(), a published row is
+  // rebuilt by libraryTaskToTask (approximate area only, never the exact pin).
+  // The game is re-read right before the write so nothing stale is saved back.
+  async function addTaskToGame(row: LibraryRow, game: { id: string; title: string }): Promise<void> {
+    let task: Task | null = null;
+    if (row.bankKey) {
+      const entry = (await loadMissionBank()).find((e) => e.key === row.bankKey);
+      task = entry ? entry.build() : null;
+    } else {
+      task = libraryTaskToTask(row as PublicTask);
+    }
+    if (!task) throw new Error(gl.detailAddFailed);
+    const { game: fresh } = await getGame({ gameId: game.id });
+    const next = appendTaskToStages(fresh.stages, task);
+    if (!next) throw new Error(gl.detailAddFailed);
+    await updateGame({ gameId: game.id, stages: next.stages as Stage[] });
+    if (!row.bankKey) incrementTaskCopyCount({ publicTaskId: row.id }).catch(() => undefined);
+    toast.success(gl.detailAdded(game.title || t.dashboard.untitledGame));
+    setDetailTask(null);
+    nav(`/build/${game.id}`);
+  }
   return (
     <div className="max-w-6xl mx-auto animate-fade-up">
       <header className="mb-6">
@@ -326,7 +356,7 @@ export default function GalleryPage() {
                   className={`rounded-full border px-2.5 py-0.5 text-[13px] font-semibold transition-colors ${
                     on ? 'border-rp-fire/40 bg-rp-fire/12 text-ink-fire'
                        : 'border-[--rp-border] text-[--ink-3] hover:text-[--ink-1]'}`}>
-                  {tag}
+                  {tagDisplayLabel(tag)}
                 </button>
               );
             })}
@@ -426,7 +456,7 @@ export default function GalleryPage() {
                 </div>
                 {/* Tags (change: game-task-tags) — publicGames has carried them since
                     the gallery existed; nothing had ever rendered them. */}
-                <TagChips tags={pg.tags} more={gl.moreTags} />
+                <TagChips tags={visibleGalleryTags(pg.tags).map(tagDisplayLabel)} more={gl.moreTags} />
                 <div><LikeButton {...likeProps('game', pg.id)} /></div>
                 {pg.approxLocation?.label && <span className="text-[13px] text-[--ink-3] inline-flex items-center gap-1"><Icon name="pin" className="w-3.5 h-3.5" />{pg.approxLocation.label}</span>}
                 {/* stopPropagation so a Copy tap duplicates the game WITHOUT also
@@ -492,7 +522,7 @@ export default function GalleryPage() {
                 </div>
                 {/* Tags (change: game-task-tags) — searchTaskLibrary already returns
                     them; TaskLibrary only ever copied them into the new task. */}
-                <TagChips tags={tk.tags} more={gl.moreTags} />
+                <TagChips tags={visibleGalleryTags(tk.tags).map(tagDisplayLabel)} more={gl.moreTags} />
                 <div className="flex items-center justify-between gap-2 mt-auto">
                   {/* A bank mission has no source game and nothing to like — its
                       footer says what it is instead of showing two empty controls. */}
@@ -508,7 +538,12 @@ export default function GalleryPage() {
       ))}
 
       {detailTask && (
-        <GalleryTaskDetailModal task={detailTask} onClose={() => setDetailTask(null)} />
+        <GalleryTaskDetailModal
+          task={detailTask}
+          onClose={() => setDetailTask(null)}
+          loadGames={async () => addableGames((await listGames()).games).map((g) => ({ id: g.id, title: g.title }))}
+          onAddToGame={(game) => addTaskToGame(detailTask, game)}
+        />
       )}
 
       {detailGame && (

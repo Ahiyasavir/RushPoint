@@ -265,7 +265,7 @@ export default function StageRail({ stages, activeStageId, onSelect, onAdd, task
         <button
           onClick={onAdd}
           aria-label={b.addStage}
-          className={`shrink-0 rounded-xl border border-dashed border-[--rp-border] text-[--ink-3] whitespace-nowrap hover:border-rp-fire/60 hover:text-ink-fire transition-colors ${
+          className={`shrink-0 min-h-[44px] rounded-xl border border-dashed border-[--rp-border] text-[--ink-3] whitespace-nowrap hover:border-rp-fire/60 hover:text-ink-fire transition-colors ${
             compact ? 'w-11 text-base' : 'w-32 sm:w-full text-sm px-3 py-2'}`}
         >
           {compact ? '＋' : <>＋ {b.addStage}</>}

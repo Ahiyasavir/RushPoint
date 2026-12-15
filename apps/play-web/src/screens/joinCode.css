@@ -1,0 +1,9 @@
+/* overnight-ux P4: the join code boxes. Own keyframe names (rp-code-*) in their own file so they
+   cannot collide with the shared tailwind keyframes. Reduced motion: no blink, no pop. */
+@keyframes rp-code-caret { 0%, 45% { opacity: 1; } 55%, 100% { opacity: 0; } }
+@keyframes rp-code-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
+.rp-code-caret { animation: rp-code-caret 1s steps(1, end) infinite; }
+.rp-code-pop { display: inline-block; animation: rp-code-pop 180ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .rp-code-caret, .rp-code-pop { animation: none; }
+}

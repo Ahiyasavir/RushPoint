@@ -71,7 +71,10 @@ const PLAY_POLICY = {
   // GPS, video sound, the player-feel pass: answer verdicts, stage cleared, leaderboard hook, finish
   // count up) landed 447 B over, almost all of it Hebrew and English copy plus ~1 KB raw of CSS
   // keyframes. Every lazy boundary still holds. The English-dictionary split remains the lever.
-  maxInitialGzipBytes: 266_000,
+  // 266_000 → 268_000 (2026-12-15): overnight UX pass (join code boxes, mission peak banner and
+  // arrival veil, goal gradient, rank and close race lines, real urgency, finish reveal) landed 846 B
+  // over. Copy plus a few small pure helpers and keyframes; every lazy boundary still holds.
+  maxInitialGzipBytes: 268_000,
   // Size alone is not enough: the smallest deferred heavy dependency (qrcode,
   // 10,118 gzip bytes) is smaller than any useful headroom, so it could drift
   // into the entry chunk unnoticed. These markers are matched case-insensitively

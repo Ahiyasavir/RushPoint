@@ -442,19 +442,22 @@ export function LeaderboardPeek({
         </span>
       }
     >
-          {top.map((r) => {
+          {/* overnight-ux P12: a team outside the top five still sees its own row, under the five. */}
+          {(mine && !top.some((r) => r.teamId === myTeamId) ? [...top, mine] : top).map((r) => {
             const isMe = r.teamId === myTeamId;
             return (
               <div
                 key={isMe ? `${r.teamId}-${riseKey}` : r.teamId}
                 data-testid={isMe ? 'board-row-mine' : 'board-row'}
-                className={`flex items-center justify-between gap-2 text-sm rounded-lg px-2 py-1.5 ${isMe ? 'bg-accent/10 text-zinc-100 font-semibold' : 'text-zinc-300'} ${isMe && riseKey > 0 ? 'rp-rank-rise' : ''}`}
+                className={`flex items-center justify-between gap-2 text-sm rounded-lg px-2 py-1.5 ${isMe ? 'bg-accent/10 text-zinc-100 font-semibold' : 'text-zinc-300'} ${isMe && riseKey > 0 ? 'rp-rank-rise' : ''} ${isMe && r.rank > 5 ? 'mt-1 border-t border-glass-border' : ''}`}
               >
                 <span dir="auto" className="truncate min-w-0 inline-flex items-center gap-2">
                   <span className="w-5 shrink-0 inline-flex justify-center">
                     {medalFor(r.rank - 1, 'w-5 h-5') ?? <span className="font-mono text-xs text-zinc-500 tabular-nums">{r.rank}</span>}
                   </span>
-                  <span className="truncate">{r.teamName}</span>
+                  <span className={`truncate ${isMe ? 'font-extrabold' : ''}`}>{r.teamName}</span>
+                  {/* overnight-ux P12: the own row is unmistakably theirs, not only tinted. */}
+                  {isMe && <span data-testid="board-row-you" className="shrink-0 rounded-full bg-ink-fire px-2 py-0.5 text-[11px] font-bold leading-none text-white">{L.youTag}</span>}
                 </span>
                 <span className={`font-mono tabular-nums shrink-0 ${isMe ? 'text-ink-fire' : ''}`}>
                   {timeOnly ? (() => { const s = boardTimeSeconds(r); return s != null ? formatDuration(s) : '—'; })() : r.score}

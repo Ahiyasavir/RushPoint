@@ -20,14 +20,15 @@ function finite(n: unknown): number | null {
   return typeof n === 'number' && Number.isFinite(n) ? n : null;
 }
 
-/** The whole-number gain to float, or 0. `prev` null/undefined = first load (a baseline). */
+/** The whole-number change to float (negative = a charge, e.g. a paid hint), or 0.
+ *  `prev` null/undefined = first load (a baseline). */
 export function scoreGain(prev: unknown, next: unknown, sealed: boolean): number {
   if (sealed) return 0;
   const a = finite(prev);
   const b = finite(next);
   if (a === null || b === null) return 0;
   const d = Math.round(b - a);
-  return d > 0 ? d : 0;
+  return d === 0 ? 0 : d;
 }
 
 export interface StageLike {

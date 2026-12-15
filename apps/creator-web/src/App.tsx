@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PAYMENTS_ENABLED } from '@rushpoint/shared';
 import { useAuth } from './components/AuthGate';
 import { useEngagementTracker } from './hooks/useEngagementTracker';
@@ -186,6 +186,8 @@ export default function App() {
           </nav>
           {/* On mobile the inline nav is gone; this spacer keeps the controls end-aligned. */}
           <div className="flex-1 sm:hidden" aria-hidden="true" />
+          {/* The live-run pill, IN the header so it never covers a page (overnight UX 15.12). */}
+          <div className="hidden sm:block min-w-0 empty:hidden"><ActiveRunBar placement="header" /></div>
           <span className="text-xs text-[--ink-3] hidden sm:block truncate max-w-[160px]">{user?.displayName ?? user?.email}</span>
           {/* The help affordance: replays the guided tour from step one, for a
               creator who skipped it or wants it again. */}
@@ -209,6 +211,10 @@ export default function App() {
             {t.common.signOut}
           </button>
         </div>
+        {/* On a phone the header row is full, so the live-run pill gets its own
+            slim row under it: still in the flow, so it pushes content down rather
+            than covering it. `empty:hidden` drops the row when no run is live. */}
+        <div className="sm:hidden px-4 pb-2 empty:hidden"><ActiveRunBar placement="header" /></div>
         {/* Mobile nav drawer — collapses the inline links below `sm`. Closes on
             selection via the pathname effect above. */}
         {menuOpen && (
@@ -246,7 +252,10 @@ export default function App() {
             <Route path="/"                   element={<DashboardPage />} />
             <Route path="/build/:gameId"       element={<BuilderPage />} />
             <Route path="/gallery"             element={<GalleryPage />} />
-            {PAYMENTS_ENABLED && <Route path="/wallet" element={<WalletPage />} />}
+            {/* Free mode has no wallet. The route used to be dropped, so an old
+                bookmark or a "buy credits" link rendered a blank page; it now lands
+                on the dashboard instead (overnight UX 15.12). */}
+            <Route path="/wallet" element={PAYMENTS_ENABLED ? <WalletPage /> : <Navigate to="/" replace />} />
             {/* Not in the primary nav (see buildNavDestinations), but deliberately
                 still registered: the floating bar's "+N more" navigates here and
                 bookmarks must keep resolving. */}
@@ -276,7 +285,7 @@ export default function App() {
       {!isBuilder && !isHostSheet && <AppFooter />}
 
       {/* Sibling of the hosts (outside <main>) so it survives every route change. */}
-      {!isHostSheet && <ActiveRunBar />}
+      {!isHostSheet && <ActiveRunBar placement="floating" />}
       <CreatorTour />
       <DialogHost />
       <ToastHost />

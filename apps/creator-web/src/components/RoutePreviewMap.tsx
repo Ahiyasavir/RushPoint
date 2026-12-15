@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { ensureRtlTextPlugin } from '../lib/mapRtl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { resolveMapStyle, isValidCoord, type MapMode, DEFAULT_MAP_MODE } from '@rushpoint/shared';
+import { resolveMapStyle, type MapMode, DEFAULT_MAP_MODE } from '@rushpoint/shared';
 import MapModeToggle from './MapModeToggle';
 import { useT } from './LanguageContext';
 import { mapLocale } from '../lib/mapLocale';
+import { routeStops } from '../lib/routeStops';
 
 // Hebrew labels must not render backwards on the satellite style. See lib/mapRtl.
 ensureRtlTextPlugin(maplibregl);
@@ -36,14 +37,8 @@ export default function RoutePreviewMap({ stages, className = '' }: { stages: Ro
   const markers = useRef<maplibregl.Marker[]>([]);
   const [mode, setMode] = useState<MapMode>(DEFAULT_MAP_MODE);
 
-  // Located tasks in play order (stage order → task order).
-  const stops = stages
-    .slice().sort((a, b) => a.order - b.order)
-    .flatMap((s) => s.tasks)
-    .filter((t): t is RouteStage['tasks'][number] & { coordinates: { lat: number; lng: number } } =>
-      !t.locationless && !!t.coordinates && isValidCoord(t.coordinates.lat, t.coordinates.lng)
-      && (t.coordinates.lat !== 0 || t.coordinates.lng !== 0))
-    .map((t) => ({ title: t.title || b.untitledTask, lat: t.coordinates.lat, lng: t.coordinates.lng }));
+  // Located tasks in play order (stage order → task order). lib/routeStops.
+  const stops = routeStops(stages, b.untitledTask);
 
   // Keep a ref to the latest drawRoute closure so the map's 'load'/'styledata'
   // listeners (registered once at mount) always call the current version — not

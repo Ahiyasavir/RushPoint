@@ -12,6 +12,8 @@ import { countMissionsDone, finishShareChoices, finishStats, rankSlot, showPodiu
 import { useT } from '../i18nContext';
 import { selectPodium, finishedRaceSeconds } from '@rushpoint/shared';
 import { fireConfetti } from '../lib/confetti';
+import { finishCelebrationKey, markFinishCelebrated, podiumColumns, shouldCelebrateFinish } from '../lib/finishReveal';
+import './finalScreen.css';
 import { feedback } from '../lib/sound';
 import { COUNT_UP_MS, countUpValue, staggerDelayMs } from '../lib/countUp';
 import { creatorUrl } from '../lib/creatorUrl';
@@ -112,6 +114,12 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
       if (climaxFired.current) return;
       climaxFired.current = true;
       setCountDone(true);
+      // overnight-ux P8: once per RUN, not per mount. A reload of the finish screen (or coming back
+      // to it from the history) used to replay the whole climax. Fails open: no storage, celebrate.
+      const store = typeof window !== 'undefined' ? window.localStorage : null;
+      const key = finishCelebrationKey(session.runId, team.id);
+      if (!shouldCelebrateFinish(store, key)) return;
+      markFinishCelebrated(store, key);
       fireConfetti();
       feedback('rankUp');
     };
@@ -301,13 +309,21 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
             <Icon name="trophy" className="w-12 h-12" />
           </div>
           <h1 className="font-brand text-4xl font-extrabold" style={{ color: accent }}>{runEnded ? t.final.titleRunEnded : t.final.title}</h1>
-          <p dir="auto" className="text-zinc-400 mt-1">{runEnded ? t.final.subtitleRunEnded({ name: team.displayName }) : t.final.subtitle({ name: team.displayName })}</p>
+          <p className="text-zinc-400 mt-1">{runEnded ? t.final.endedBody : t.final.madeIt}</p>
         </div>
 
         {/* Score card — a time_only run isn't ranked by points (the "score" is just
             a completion bonus and misreads as a leaderboard total), so the hero
             metric there is the finish time instead. */}
         <Card className="p-6 w-full" style={{ borderColor: `${accent}30` }}>
+          {/* overnight-ux P12: the card is the TEAM's. Its own name leads it, large, in the game's
+              colour, so the screenshot a team shares says whose result this is. */}
+          <div data-testid="final-team-name" className="mb-4">
+            <div className="text-[13px] font-semibold text-zinc-500">{t.final.yourTeam}</div>
+            <div dir="auto" className="font-brand text-2xl font-extrabold leading-tight break-words line-clamp-2" style={{ color: accent }}>
+              {team.displayName}
+            </div>
+          </div>
           <div className="text-xs text-zinc-500 uppercase tracking-widest mb-1">{isTimeOnly ? t.final.finishTimeLabel : t.final.scoreLabel}</div>
           <div
             data-testid="final-score"
@@ -319,13 +335,17 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
           {/* The rank row keeps its height while the board can still arrive, so the card does not
               jump when the rank lands (player-simplify; lib/finishSummary.ts rankSlot). */}
           {rankState === 'rank' && myRank ? (
-            <div data-testid="final-rank"
-              className={`flex items-center justify-center gap-2 min-h-[24px] ${countDone ? 'animate-fade-up motion-reduce:animate-none' : 'invisible'}`}>
-              {medalFor(myRank - 1, 'w-6 h-6') ?? <Icon name="medal" className="w-6 h-6" />}
-              <span className="text-sm font-medium text-zinc-300">{t.final.rankLabel({ rank: myRank })}</span>
+            // overnight-ux P8: the rank LANDS (a short drop and settle, finalScreen.css) once the
+            // count is done, as a pill big enough to be the moment, not a footnote.
+            <div data-testid="final-rank" className="flex justify-center min-h-[40px]">
+              <div className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 border ${countDone ? 'rp-rank-land' : 'invisible'}`}
+                style={{ borderColor: `${accent}40`, background: `${accent}12` }}>
+                {medalFor(myRank - 1, 'w-7 h-7') ?? <Icon name="medal" className="w-7 h-7" />}
+                <span className="text-lg font-brand font-extrabold text-zinc-100">{t.final.rankLabel({ rank: myRank })}</span>
+              </div>
             </div>
           ) : rankState === 'reserve' ? (
-            <div aria-hidden className="min-h-[24px]" />
+            <div aria-hidden className="min-h-[40px]" />
           ) : null}
         </Card>
 
@@ -375,16 +395,17 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
         {/* Podium reveal: top 3 rise onto a 1-2-3 podium (motion-reduce → instant) */}
         {podium.length > 0 && (
           <Card className="p-4 w-full">
-            <div className="flex items-end justify-center gap-2 h-44">
-              {([2, 1, 3] as const).map((place) => {
-                const e = podium.find((p) => p.place === place);
+            <div className="flex items-end justify-center gap-2 pt-1">
+              {/* overnight-ux P8: drawn second, first, third; revealed third, then second, then first
+                  (lib/finishReveal.ts), so the winner is the last to land. */}
+              {podiumColumns(podium, reduceMotion).map(({ place, entry: e, delayMs }) => {
                 if (!e) return <div key={place} className="flex-1" />;
-                const h = place === 1 ? 'h-40' : place === 2 ? 'h-32' : 'h-24';
+                const h = place === 1 ? 'h-24' : place === 2 ? 'h-16' : 'h-12';
                 const isMe = e.teamId === team.id;
                 return (
                   <div key={place}
-                    className="flex-1 flex flex-col items-center justify-end animate-fade-up motion-reduce:animate-none"
-                    style={{ animationDelay: `${place * 80}ms` }}>
+                    className="flex-1 flex flex-col items-center justify-end rp-podium-rise"
+                    style={{ animationDelay: `${delayMs}ms` }}>
                     <div className="leading-none">{medalFor(place - 1, 'w-8 h-8')}</div>
                     <div dir="auto" className={`text-xs font-semibold truncate max-w-full ${isMe ? 'text-ink-fire' : 'text-zinc-200'}`}>{e.teamName}</div>
                     <div className="text-[13px] text-zinc-400 mb-1">
@@ -392,7 +413,7 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
                         ? (() => { const d = board?.rankings.find((x) => x.teamId === e.teamId)?.durationSeconds; return d != null ? fmtDuration(d) : '—'; })()
                         : e.score}
                     </div>
-                    <div className={`w-full ${h} rounded-t-lg flex items-start justify-center pt-1 font-brand font-extrabold ${isMe ? 'bg-rp-fire/30 border border-rp-fire/40 text-ink-fire' : 'bg-white/10 text-zinc-300'}`}>{place}</div>
+                    <div className={`w-full ${h} rounded-t-lg flex items-start justify-center pt-1 font-brand font-extrabold ${isMe ? 'bg-rp-fire/30 border border-rp-fire/40 text-ink-fire' : 'bg-app-raised border border-glass-border text-zinc-300'}`}>{place}</div>
                   </div>
                 );
               })}
@@ -499,8 +520,10 @@ function Stat({ label, value, accent, index }: { label: string; value: string; a
   return (
     <div data-testid="final-stat" className="bg-app-raised rounded-xl px-3 py-2.5 text-start animate-fade-up motion-reduce:animate-none"
       style={{ animationDelay: `${staggerDelayMs(index)}ms` }}>
-      <div className="text-[13px] text-zinc-500 mb-0.5">{label}</div>
-      <div className="text-base font-semibold font-brand tabular-nums" style={{ color: accent }}>{value}</div>
+      <div className="text-[13px] text-zinc-400 mb-0.5">{label}</div>
+      {/* overnight-ux: the value in ink, not the game accent: a creator's accent on this light tile
+          measured 2.84:1. The accent stays on the tile's start edge, where it carries no text. */}
+      <div className="text-base font-bold font-brand tabular-nums text-zinc-100 border-s-4 ps-2 -ms-1" style={{ borderColor: accent }}>{value}</div>
     </div>
   );
 }

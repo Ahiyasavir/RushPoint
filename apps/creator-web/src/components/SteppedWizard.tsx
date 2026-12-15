@@ -128,7 +128,7 @@ export default function SteppedWizard({
   const percent = total > 0 ? Math.round(((index + 1) / total) * 100) : 0;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 flex-1">
       {/* Progress first: a creator deciding whether to start should see the cost
           before the first question, not after the third. */}
       <div>
@@ -171,7 +171,8 @@ export default function SteppedWizard({
         </div>
       )}
 
-      <div className="flex gap-2">
+      {/* Pinned to the bottom of a fixed-height panel, so Next never moves between questions. */}
+      <div className="flex gap-2 mt-auto pt-1">
         <Button variant="ghost" onClick={onBack} className="min-h-[44px]">
           {labels.back}
         </Button>

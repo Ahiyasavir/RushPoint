@@ -64,7 +64,7 @@ import TaskCard, { GROUP_STYLES, type TaskGroupBadge } from '../components/TaskC
 import ExclusiveGroupsModal from '../components/ExclusiveGroupsModal';
 import TaskWizard from '../components/TaskWizard';
 import {
-  QuickSetupBar, QuickSetupPill, QuickSetupBlocked, QuickSetupWelcome,
+  QuickSetupBar, QuickSetupBlocked, QuickSetupWelcome,
   QuickSetupCelebration, useQuickSetupFocus,
 } from '../components/QuickSetup';
 import {
@@ -91,7 +91,7 @@ import { storyFieldCount } from '../lib/wizardSections';
 import { stageSettingsState, stageChips } from '../lib/stageSettings';
 import type { StageSettingsState } from '../lib/stageSettings';
 import { parseTagsInput } from '../lib/tags';
-import { TAP_CLUSTER, TAP_INLINE, TAP_TARGET } from '../lib/interaction';
+import { TAP_INLINE, TAP_TARGET } from '../lib/interaction';
 import { buildSavePayload } from '../lib/savePayload';
 // Regenerate one mission from the bank (change: mission-regenerate). The pure
 // decision lives in lib/regenerateMission; the memory of what has already been
@@ -117,6 +117,10 @@ import {
 // OverflowMenu. Branching on the hook (rather than rendering both rows and hiding
 // one with CSS) keeps a single menu instance, so the two copies cannot drift.
 import { useIsMobile } from '../hooks/useMediaQuery';
+// Which header controls sit on the bar and which behind the one ⋯ menu (overnight UX 15.12).
+import { builderHeaderPlan, type BuilderHeaderAction } from '../lib/builderHeaderPlan';
+import { visibleTagSuggestions } from '../lib/tagSuggestions';
+import { routeStops } from '../lib/routeStops';
 import { Icon, type IconName } from '../components/Icon';
 
 // MapLibre is heavy (~500KB). The located-task map lives in lazy LocationStep
@@ -1168,6 +1172,38 @@ export default function BuilderPage() {
   // Guard the active-tab-hidden edge: if the current tab is no longer in the
   // visible list (e.g. analytics was selected then hidden), fall back to 'build'.
   const activeTab: BuilderTab = visibleTabIds.includes(tab) ? tab : 'build';
+  // The header diet (overnight UX 15.12): title, autosave status, test run, launch on
+  // the bar; every other control is an item of ONE ⋯ menu at every width.
+  const headerPlan = builderHeaderPlan({
+    isMobile,
+    hasBeenRun,
+    saveNeedsAttention: saveHealthState.needsAttention,
+    hasQuickSetup: qsSteps.length > 0,
+  });
+  const headerMenuItem = (action: BuilderHeaderAction) => {
+    switch (action) {
+      case 'saveNow':
+        return <button key={action} role="menuitem" onClick={() => { void save(); }} title={b.saveNowHint} className={HEADER_MENU_ITEM_CLASS}>{b.saveNow}</button>;
+      case 'undo':
+        return <button key={action} role="menuitem" onClick={undo} disabled={!canUndo} title={`${b.undo} (Ctrl+Z)`} /* i18n-ignore keyboard shortcut */ className={`${HEADER_MENU_ITEM_CLASS} disabled:opacity-30 disabled:pointer-events-none`}>↶ {b.undo}</button>;
+      case 'redo':
+        return <button key={action} role="menuitem" onClick={redo} disabled={!canRedo} title={`${b.redo} (Ctrl+Shift+Z)`} /* i18n-ignore keyboard shortcut */ className={`${HEADER_MENU_ITEM_CLASS} disabled:opacity-30 disabled:pointer-events-none`}>↷ {b.redo}</button>;
+      case 'prints':
+        return <button key={action} role="menuitem" data-testid="builder-prints" onClick={() => nav(printsUrl(game.id))} className={`${HEADER_MENU_ITEM_CLASS} flex items-center gap-2`}><Icon name="printer" className="w-4 h-4" aria-hidden /> {t.hostSheet.printsButton}</button>;
+      case 'exportFile':
+        return <button key={action} role="menuitem" onClick={() => { void exportToFile(); }} title={b.exportFileHint} className={HEADER_MENU_ITEM_CLASS}>{b.exportFile}</button>;
+      case 'importFile':
+        return <button key={action} role="menuitem" onClick={() => importInput.current?.click()} title={b.importFileHint} className={HEADER_MENU_ITEM_CLASS}>{b.importFile}</button>;
+      case 'share':
+        return <button key={action} role="menuitem" onClick={() => setShareOpen(true)} className={HEADER_MENU_ITEM_CLASS}>{t.share.menuLabel}</button>;
+      case 'pastRuns':
+        return <button key={action} role="menuitem" onClick={() => nav(`/history?game=${encodeURIComponent(gameId ?? '')}`)} title={b.pastRunsHint} className={`${HEADER_MENU_ITEM_CLASS} flex items-center gap-2`}><Icon name="finish" className="w-4 h-4" aria-hidden /> {b.pastRuns}</button>;
+      case 'testRun':
+        return <button key={action} role="menuitem" onClick={() => { void saveAndLaunch(true); }} title={b.launchTestRunHint} className={HEADER_MENU_ITEM_CLASS}>{b.launchTestRun}</button>;
+      case 'quickSetup':
+        return <button key={action} role="menuitem" onClick={() => dispatchQs({ type: 'resume' })} className={HEADER_MENU_ITEM_CLASS}>{q.menuItem(qsOutstanding.length)}</button>;
+    }
+  };
 
   return (
     // Fills the fixed-height main (App sets it for /build/*): header is fixed, the
@@ -1251,7 +1287,7 @@ export default function BuilderPage() {
           readiness folds into the launch button. What is left is five controls:
           back · title · save dot · more · launch. */}
       <header className="shrink-0 flex flex-nowrap items-center gap-x-1.5 px-2 py-1.5 sm:gap-x-3 sm:px-4 sm:py-0 h-14 border-b border-[--rp-border] bg-[--surface-1]">
-        <button onClick={() => { void leaveToGames(); }} aria-label={b.backToGames} className="flex items-center justify-center gap-1 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 text-xs text-[--ink-3] hover:text-[--ink-1] shrink-0 rounded-lg border border-[--rp-border] px-2 py-1 hover:bg-[--surface-2] transition-colors">
+        <button onClick={() => { void leaveToGames(); }} aria-label={b.backToGames} className="flex items-center justify-center gap-1 min-h-11 min-w-11 text-xs text-[--ink-3] hover:text-[--ink-1] shrink-0 rounded-lg border border-[--rp-border] px-2 py-1 hover:bg-[--surface-2] transition-colors">
           <span className="text-sm leading-none">←</span> <span className="hidden sm:inline">{b.backToGames}</span>
         </button>
         <EditableTitle title={game.title} onCommit={(t) => patch({ title: t })} />
@@ -1273,7 +1309,7 @@ export default function BuilderPage() {
               rejecting, so "saving" used to mean both "in progress" and "stuck for a
               minute". These states keep their word at EVERY width for the same reason
               a failure does: a coloured dot cannot say "check your connection". */}
-          <span className={saveHealthState.needsAttention ? undefined : 'hidden xl:inline'}>
+          <span className={saveHealthState.needsAttention ? undefined : 'hidden sm:inline'}>
             {saveLevel === 'failed' ? b.saveFailedShort
               : saveLevel === 'offline' ? b.saveOffline
               : saveLevel === 'stalled' ? b.saveStalled
@@ -1284,128 +1320,18 @@ export default function BuilderPage() {
           </span>
         </span>
 
-        {/* A manual, always-clickable save — independent of the autosave debounce
-            and of whatever the current tab/focus state is. `save()` itself is a
-            safe no-op when nothing changed, so this can never do harm; it exists
-            purely so a creator who is unsure whether autosave "caught up" has one
-            button that unconditionally tries again right now.
-            Desktop only: the phone overflow menu below already carries this exact
-            action, so at 390px it was paying for header width TWICE and it was one
-            of the six controls that pushed the bar onto a second line. */}
-        {!isMobile && (
-        <button
-          onClick={() => { void save(); }}
-          // NOT disabled while a save is in flight (change: save-tells-the-truth).
-          // This button's own comment above says it exists "purely so a creator who is
-          // unsure whether autosave caught up has one button that unconditionally
-          // tries again right now" - and `disabled={status === 'saving'}` took it away
-          // for the entire 70 second hang, which is exactly when a creator reaches for
-          // it. `save()` is already a safe no-op when nothing changed and carries its
-          // own out-of-order guard (`saveSeq`), so pressing it during a flight cannot
-          // persist a stale snapshot. Same lesson CLAUDE.md records for the join
-          // screen: a disabled button cannot tell you what it wants.
-          title={b.saveNowHint}
-          className="shrink-0 min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-medium border border-[--rp-border] text-[--ink-2] hover:bg-[--surface-2] hover:text-[--ink-1] disabled:opacity-50 disabled:pointer-events-none transition-colors"
-        >
-          {b.saveNow}
-        </button>
-        )}
-
-        {/* Past runs (change: post-run-player-report). The Builder is where a
-            creator sits when they wonder how the last group did with a mission
-            they are about to change, and until now the only route back to a
-            FINISHED run was a live console that had already closed. Desktop only:
-            at phone width the header is already fighting for pixels, and the same
-            surface is one tap away from the dashboard card's overflow. */}
-        {!isMobile && (
+        {/* The manual save returns only when autosave needs attention (overnight UX
+            15.12): beside a status that already says "saved" it was noise, and it is
+            still the one button that unconditionally retries when a save is stuck.
+            Never disabled while a save is in flight (change: save-tells-the-truth). */}
+        {headerPlan.bar.includes('saveNow') && (
           <button
-            onClick={() => nav(`/history?game=${encodeURIComponent(gameId ?? '')}`)}
-            title={b.pastRunsHint}
-            className="shrink-0 min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-medium border border-[--rp-border] text-[--ink-2] hover:bg-[--surface-2] hover:text-[--ink-1] transition-colors"
+            onClick={() => { void save(); }}
+            title={b.saveNowHint}
+            className="shrink-0 min-h-[44px] px-3 rounded-lg text-xs font-semibold border border-rp-alert/50 text-ink-alert hover:bg-rp-alert/10 transition-colors"
           >
-            <Icon name="finish" className="w-4 h-4" /> {b.pastRuns}
+            {b.saveNow}
           </button>
-        )}
-
-        {/* Prints (issue 44, Ahiya 2026-10-06: "אני רוצה שהאפשרות להוציא דף מארח תהיה יותר בולטת ולא
-            מוחבאת כל כך, כנל גם להוציא QR קודים"). A visible button, not an item in the File menu:
-            the host sheet, the station QR cards and the join sign are one page with a switch. */}
-        {!isMobile && (
-          <button
-            onClick={() => nav(printsUrl(game.id))}
-            data-testid="builder-prints"
-            className="shrink-0 min-h-[28px] px-2.5 py-1 rounded-lg text-xs font-semibold border border-[--rp-border] text-[--ink-1] hover:bg-[--surface-2] transition-colors inline-flex items-center gap-1.5"
-          >
-            <Icon name="printer" className="w-4 h-4" aria-hidden /> {t.hostSheet.printsButton}
-          </button>
-        )}
-
-        {/* Undo / redo — also bound to Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
-            Desktop only: at phone width these live in the header overflow menu
-            below (change: builder-simplification-round-3). */}
-        {!isMobile && (
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={undo}
-            disabled={!canUndo}
-            title={`${b.undo} (Ctrl+Z)`} // i18n-ignore keyboard shortcut
-            aria-label={b.undo}
-            className={`${TAP_CLUSTER} rounded-lg border border-[--rp-border] text-[--ink-3] hover:bg-[--surface-2] hover:text-[--ink-1] disabled:opacity-30 disabled:pointer-events-none transition-colors`}
-          >
-            ↶
-          </button>
-          <button
-            onClick={redo}
-            disabled={!canRedo}
-            title={`${b.redo} (Ctrl+Shift+Z)`} // i18n-ignore keyboard shortcut
-            aria-label={b.redo}
-            className={`${TAP_CLUSTER} rounded-lg border border-[--rp-border] text-[--ink-3] hover:bg-[--surface-2] hover:text-[--ink-1] disabled:opacity-30 disabled:pointer-events-none transition-colors`}
-          >
-            ↷
-          </button>
-        </div>
-        )}
-
-        {/* Creator-owned portability: save this game to a file you keep, or build
-            a new game from one. Import always creates a NEW game. One clearly
-            labelled "File" menu (change: builder-file-menu). The actions used to
-            be two bare arrow glyphs whose meaning only a hover revealed. Same
-            handlers, same hidden file input. Desktop only — at phone width the
-            same two actions are items in the header overflow menu. */}
-        {!isMobile && (
-        <div className="shrink-0">
-          <OverflowMenu
-            label={b.fileMenu}
-            ariaLabel={b.fileMenuAria}
-            triggerClassName="min-h-[44px] px-3 rounded-lg text-sm gap-1"
-          >
-            <button
-              role="menuitem"
-              onClick={() => { void exportToFile(); }}
-              title={b.exportFileHint}
-              className={HEADER_MENU_ITEM_CLASS}
-            >
-              {b.exportFile}
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => importInput.current?.click()}
-              title={b.importFileHint}
-              className={HEADER_MENU_ITEM_CLASS}
-            >
-              {b.importFile}
-            </button>
-            {/* Sharing lives beside export/import on purpose: all three answer
-                "get this game to somebody else" (change: game-share-link). */}
-            <button
-              role="menuitem"
-              onClick={() => setShareOpen(true)}
-              className={HEADER_MENU_ITEM_CLASS}
-            >
-              {t.share.menuLabel}
-            </button>
-          </OverflowMenu>
-        </div>
         )}
 
         {/* The hidden picker backing "load a copy" stays mounted at EVERY width —
@@ -1438,7 +1364,7 @@ export default function BuilderPage() {
               role="tab"
               aria-selected={activeTab === id}
               onClick={() => { void save(); setTab(id); if (id === 'preview' && gameId) markGamePreviewed(gameId); }}
-              className={`shrink-0 whitespace-nowrap px-2.5 xl:px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+              className={`shrink-0 whitespace-nowrap min-h-[44px] px-2.5 xl:px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                 activeTab === id
                   ? 'bg-rp-fire/10 text-ink-fire'
                   : 'text-[--ink-3] hover:text-[--ink-1] hover:bg-[--surface-2]'}`}
@@ -1489,7 +1415,7 @@ export default function BuilderPage() {
             dialog are all full-width surfaces. Giving its width to the title is
             the better trade at that size. */}
         {!isMobile && (
-          <QuickSetupPill
+          <QuickSetupChip
             remaining={qsOutstanding.length}
             total={qsSteps.length}
             onResume={() => dispatchQs({ type: 'resume' })}
@@ -1498,7 +1424,7 @@ export default function BuilderPage() {
 
         {/* The SECONDARY launch (a rehearsal run) collapses into the menu on a
             phone; the PRIMARY launch always stays on the bar. */}
-        {!isMobile && (
+        {headerPlan.bar.includes('testRun') && (
           <Button variant="ghost" loading={launching} onClick={() => saveAndLaunch(true)} className="shrink-0" title={b.launchTestRunHint}>{b.launchTestRun}</Button>
         )}
         {/* The primary launch. On a phone it ALSO carries readiness (change:
@@ -1526,99 +1452,20 @@ export default function BuilderPage() {
           <Button onClick={() => saveAndLaunch(false)} loading={launching} data-tour="builder-launch" className="shrink-0">{b.launchRun}</Button>
         )}
 
-        {/* Phone width: ONE menu holding every secondary header control. Back,
-            title, save status, tabs, readiness and the primary launch stay on the
-            bar — save status is a safety signal and readiness gates launching, so
-            neither may hide behind a tap. */}
-        {isMobile && (
-          <div className="shrink-0">
-            <OverflowMenu
-              // Icon-only trigger on a phone: the word "עוד" cost ~13px of a row
-              // whose scarcest resource is the game title beside it, and ⋯ is the
-              // one glyph a menu can wear without a label. `ariaLabel` is unchanged,
-              // so the accessible name still says what it opens.
-              label="⋯" // i18n-ignore universal overflow glyph, named by ariaLabel
-              ariaLabel={b.headerMoreMenuAria}
-              triggerClassName="min-h-[44px] w-11 justify-center rounded-lg text-lg leading-none"
-            >
-              <button
-                role="menuitem"
-                onClick={() => { void save(); }}
-                disabled={status === 'saving'}
-                title={b.saveNowHint}
-                className={`${HEADER_MENU_ITEM_CLASS} disabled:opacity-50 disabled:pointer-events-none`}
-              >
-                {b.saveNow}
-              </button>
-              <button
-                role="menuitem"
-                onClick={undo}
-                disabled={!canUndo}
-                className={`${HEADER_MENU_ITEM_CLASS} disabled:opacity-30 disabled:pointer-events-none`}
-              >
-                ↶ {b.undo}
-              </button>
-              <button
-                role="menuitem"
-                onClick={redo}
-                disabled={!canRedo}
-                className={`${HEADER_MENU_ITEM_CLASS} disabled:opacity-30 disabled:pointer-events-none`}
-              >
-                ↷ {b.redo}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => { void exportToFile(); }}
-                title={b.exportFileHint}
-                className={HEADER_MENU_ITEM_CLASS}
-              >
-                {b.exportFile}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => importInput.current?.click()}
-                title={b.importFileHint}
-                className={HEADER_MENU_ITEM_CLASS}
-              >
-                {b.importFile}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => { void saveAndLaunch(true); }}
-                title={b.launchTestRunHint}
-                className={HEADER_MENU_ITEM_CLASS}
-              >
-                {b.launchTestRun}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => setShareOpen(true)}
-                className={HEADER_MENU_ITEM_CLASS}
-              >
-                {t.share.menuLabel}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => nav(printsUrl(game.id))}
-                className={HEADER_MENU_ITEM_CLASS}
-              >
-                {t.hostSheet.printsButton}
-              </button>
-              {/* Quick Setup on a phone (change: quick-setup-reachable). The
-                  header pill is desktop-only, so without this entry the flow had
-                  no door at all on a phone once the auto-invite was spent. */}
-              {qsSteps.length > 0 && (
-                <button
-                  role="menuitem"
-                  onClick={() => dispatchQs({ type: 'resume' })}
-                  className={HEADER_MENU_ITEM_CLASS}
-                >
-                  {q.menuItem(qsOutstanding.length)}
-                </button>
-              )}
-            </OverflowMenu>
-          </div>
-        )}
+        {/* ONE menu holding every secondary header control, at every width
+            (overnight UX 15.12; on a phone since builder-simplification-round-3).
+            Back, title, save status, tabs, readiness and the primary launch stay on
+            the bar: save status is a safety signal and readiness gates launching.
+            Undo and redo keep their keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z). */}
+        <div className="shrink-0">
+          <OverflowMenu
+            label="⋯" // i18n-ignore universal overflow glyph, named by ariaLabel
+            ariaLabel={b.headerMoreMenuAria}
+            triggerClassName="min-h-[44px] w-11 justify-center rounded-lg text-lg leading-none"
+          >
+            {headerPlan.menu.map(headerMenuItem)}
+          </OverflowMenu>
+        </div>
       </header>
 
       {shareOpen && game && (
@@ -1678,7 +1525,7 @@ export default function BuilderPage() {
             type="button"
             onClick={() => setReadyNudgeDismissed(true)}
             aria-label={t.common.dismiss}
-            className="ms-auto shrink-0 rounded-lg border border-[--rp-border] px-2 py-1 text-[13px] text-[--ink-3] hover:bg-[--surface-2] hover:text-[--ink-1] transition-colors"
+            className="ms-auto shrink-0 min-h-[44px] -my-2 rounded-lg border border-[--rp-border] px-3 py-1 text-[13px] text-[--ink-3] hover:bg-[--surface-2] hover:text-[--ink-1] transition-colors"
           >
             {t.common.dismiss}
           </button>
@@ -1755,7 +1602,7 @@ export default function BuilderPage() {
               }
             : null} />}
         {activeTab === 'preview' && <div className="h-full overflow-y-auto"><StepPreview game={game} /></div>}
-        {activeTab === 'settings' && <div className="h-full overflow-y-auto"><div className="max-w-2xl"><StepDetails game={game} patch={patch} qsAnchor={qsFocusAnchor} /></div></div>}
+        {activeTab === 'settings' && <div className="h-full overflow-y-auto"><div className="max-w-6xl"><StepDetails game={game} patch={patch} qsAnchor={qsFocusAnchor} /></div></div>}
         {activeTab === 'analytics' && (
           <Card className="p-10 text-center space-y-3">
             <div className="text-[--ink-3] flex justify-center"><Icon name="chart" className="w-8 h-8" /></div>
@@ -1826,6 +1673,33 @@ function BuilderTabBar({ tabs, active, label, onSelect }: {
 }
 
 // ── Readiness surface (change: builder-first-task-flow) ──────────────────────
+// The header's Quick Setup door, in words (overnight UX 15.12). The shared
+// QuickSetupPill showed a bolt and a bare number below 2xl, so a creator saw "10"
+// with no idea of what. Same anchor (`data-tour="quick-setup-pill"`) and the same
+// resume action; renders nothing for a game with no Quick Setup.
+function QuickSetupChip({ remaining, total, onResume }: { remaining: number; total: number; onResume: () => void }) {
+  const t = useT();
+  const b = t.builder;
+  const q = t.quickSetup;
+  if (total === 0) return null;
+  const done = remaining === 0;
+  return (
+    <button
+      type="button"
+      onClick={onResume}
+      data-tour="quick-setup-pill"
+      title={done ? q.allDoneBody : q.remaining(remaining)}
+      aria-label={done ? q.allDoneTitle : q.remaining(remaining)}
+      className={`shrink-0 flex items-center gap-1.5 whitespace-nowrap min-h-[44px] rounded-lg px-2.5 py-1.5 text-xs font-medium border transition-colors ${
+        done ? 'border-rp-go/40 text-ink-go hover:bg-rp-go/10' : 'border-rp-fire/40 text-ink-fire hover:bg-rp-fire/10'}`}
+    >
+      {done ? <span aria-hidden>✓</span> : <Icon name="bolt" className="w-4 h-4 shrink-0" />}
+      <span className="hidden lg:inline">{done ? b.quickSetupChipDone : b.quickSetupChip(remaining)}</span>
+      {!done && <span aria-hidden className="lg:hidden tabular-nums">{remaining}</span>}
+    </button>
+  );
+}
+
 // The one place a creator learns why a launch would be refused. It lists EVERY
 // blocking issue at once (`computeGameReadiness` is also the launch guard), it
 // is reachable without attempting a launch, and each entry navigates to the
@@ -1917,14 +1791,16 @@ function ReadinessPanel({ issues, warnings = [], open, onToggle, onActivate, sho
         onClick={onToggle}
         aria-expanded={open}
         aria-label={b.readinessAria(issues.length)}
-        className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${
+        className={`flex items-center gap-1.5 whitespace-nowrap min-h-[44px] rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
           issues.length === 0
             ? 'border-rp-go/40 text-ink-go hover:bg-[--surface-2]'
             : 'border-rp-amber/50 text-ink-amber hover:bg-[--surface-2]'}`}
       >
         {issues.length === 0 ? <span aria-hidden>✓</span> : <Icon name="alert" className="w-4 h-4 shrink-0" />}
-        <span className="hidden 2xl:inline">{b.readinessTitle}</span>
-        {issues.length > 0 && <Badge color="gold">{b.readinessCount(issues.length)}</Badge>}
+        {/* Words, not a bare count (overnight UX 15.12): "10" beside a warning icon
+            said nothing about what the 10 were. Below lg the count stays. */}
+        <span className="hidden lg:inline">{issues.length === 0 ? b.readinessReadyPill : b.readinessPill(issues.length)}</span>
+        {issues.length > 0 && <span className="lg:hidden"><Badge color="gold">{b.readinessCount(issues.length)}</Badge></span>}
       </button>
       )}
 
@@ -2017,15 +1893,21 @@ function StepDetails({ game, patch, qsAnchor }: {
   const [advReg, setAdvReg] = useState(false);
   const [advScore, setAdvScore] = useState(false);
   const [advFeatures, setAdvFeatures] = useState(false);
+  const [advMore, setAdvMore] = useState(false);
   const modeLabel: Record<GameMode, string> = { individual: b.modeIndividual, team: b.modeTeam };
   return (
+    // Two plain-language groups side by side on a wide screen (overnight UX 15.12):
+    // one long column left half the screen empty. Advanced integrations (chat
+    // webhooks) sit in their own collapsed "מתקדם" group at the bottom.
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
     <Card className="p-5 space-y-4">
+      <h2 className="text-sm font-semibold text-[--ink-1]">{b.settingsGroupAbout}</h2>
       <div>
         <Label>{b.mode}</Label>
         <div className="flex gap-2">
           {(['individual', 'team'] as GameMode[]).map((m) => (
             <button key={m} onClick={() => patch({ mode: m })}
-              className={`flex-1 py-2 rounded-lg text-sm border ${
+              className={`flex-1 min-h-[44px] py-2 rounded-lg text-sm border ${
                 game.mode === m ? 'border-rp-fire/50 bg-rp-fire/10 text-ink-fire' : 'border-[--rp-border] text-[--ink-3]'}`}>
               {modeLabel[m]}
             </button>
@@ -2036,6 +1918,13 @@ function StepDetails({ game, patch, qsAnchor }: {
         <Label>{b.shortDescription}</Label>
         <Input value={game.description ?? ''} onChange={(e) => patch({ description: e.target.value })} placeholder={b.shortDescriptionPlaceholder} dir="auto" />
       </div>
+      <PresentationField game={game} patch={patch} />
+
+      <InstructionsField game={game} patch={patch} qsAnchor={qsAnchor} />
+      <TagsField game={game} patch={patch} />
+    </Card>
+    <Card className="p-5 space-y-4">
+      <h2 className="text-sm font-semibold text-[--ink-1]">{b.settingsGroupRules}</h2>
       <Advanced title={b.advScoring} open={advScore} onToggle={() => setAdvScore(!advScore)}>
         <Label>{b.scoringPreset}</Label>
         <div className="space-y-2">
@@ -2070,9 +1959,6 @@ function StepDetails({ game, patch, qsAnchor }: {
         })()}
       </Advanced>
 
-      <PresentationField game={game} patch={patch} />
-
-      <InstructionsField game={game} patch={patch} qsAnchor={qsAnchor} />
 
       {/* Feature toggles grouped into one collapsed section (change: builder-settings-grouping).
           Presentation-only: each checkbox's checked/onChange is copied verbatim, so what
@@ -2181,12 +2067,13 @@ function StepDetails({ game, patch, qsAnchor }: {
         <RegFields game={game} patch={patch} />
       </Advanced>
 
-      <TagsField game={game} patch={patch} />
-
       <SafeZoneField game={game} patch={patch} />
 
-      <WebhookField game={game} patch={patch} />
+      <Advanced title={b.settingsAdvancedGroup} open={advMore} onToggle={() => setAdvMore(!advMore)}>
+        <WebhookField game={game} patch={patch} />
+      </Advanced>
     </Card>
+    </div>
   );
 }
 
@@ -2403,8 +2290,8 @@ function TagsField({ game, patch }: { game: Game; patch: (p: Partial<Game>) => v
   }, [game.tags]);
   // Only suggest tags the game does not already carry (case-insensitive). normalizeTags
   // on add makes the tap idempotent regardless, so this is purely to keep the row tidy.
-  const have = new Set(game.tags.map((t) => t.toLowerCase()));
-  const suggestions = popular.filter((t) => !have.has(t.toLowerCase())).slice(0, 12);
+  // Internal and test tags (qa, demo, בדיקות...) are never offered (lib/tagSuggestions).
+  const suggestions = visibleTagSuggestions(popular, game.tags, 12);
   return (
     <div>
       <Label>{b.tagsLabel}</Label>
@@ -2422,14 +2309,14 @@ function TagsField({ game, patch }: { game: Game; patch: (p: Partial<Game>) => v
       {suggestions.length > 0 && (
         <div className="mt-2">
           <p className="text-[13px] text-[--ink-3] mb-1">{b.popularTags}</p>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             {suggestions.map((tag) => (
               <button
                 key={tag}
                 type="button"
                 dir="auto"
                 onClick={() => patch({ tags: normalizeTags([...game.tags, tag]) })}
-                className="inline-flex items-center max-w-full truncate px-2 py-0.5 rounded-full text-[13px] font-medium border border-dashed border-rp-fire/40 bg-rp-fire/5 text-ink-fire hover:bg-rp-fire/10"
+                className="inline-flex items-center max-w-full truncate min-h-[44px] px-3 py-0.5 rounded-full text-[13px] font-medium border border-dashed border-rp-fire/40 bg-rp-fire/5 text-ink-fire hover:bg-rp-fire/10"
               >
                 + {tag}
               </button>
@@ -3452,15 +3339,30 @@ function StepStages({ game, setGame, activeStageId, setActiveStageId, focusIssue
             {!isMobile && (
             <div className="flex items-center gap-2">
               <Input value={activeStage.title} onChange={(e) => updateStage(activeStage.id, { title: e.target.value })} className="flex-1" placeholder={b.stageTitlePlaceholder} dir="auto" />
+              {/* "שלב הסיום", not a bare "אחרון" (overnight UX 15.12): the tooltip says
+                  what it does, which the old one-word checkbox never did. */}
               {isLastStage && (
-                <label className="flex items-center gap-1 text-xs text-[--ink-2] shrink-0">
+                <label title={b.finalStageHint} className="flex items-center gap-1.5 min-h-[44px] text-xs text-[--ink-2] shrink-0 cursor-pointer">
                   <input type="checkbox" checked={!!activeStage.isFinal}
                     onChange={(e) => updateStage(activeStage.id, { isFinal: e.target.checked })} />{b.finalLabel}
                 </label>
               )}
+              {/* Delete is a LABELLED item in the stage's own menu, never a bare red ✕
+                  beside the name field (overnight UX 15.12). Still confirmed by
+                  confirmRemoveStage, which names what it will take. */}
               {game.stages.length > 1 && (
-                <button className={`${TAP_INLINE} rounded text-neon-red hover:bg-neon-red/10 text-sm shrink-0`} aria-label={b.deleteStage} title={b.deleteStage}
-                  onClick={() => void confirmRemoveStage(activeStage)}>✕</button>
+                <div className="shrink-0">
+                  <OverflowMenu
+                    label="⋯" // i18n-ignore universal overflow glyph, named by ariaLabel
+                    ariaLabel={b.stageMenuAria}
+                    triggerClassName="min-h-[44px] w-11 justify-center rounded-lg text-lg leading-none"
+                  >
+                    <button role="menuitem" data-testid="stage-delete" onClick={() => void confirmRemoveStage(activeStage)}
+                      className={`${HEADER_MENU_ITEM_CLASS} text-ink-alert hover:text-ink-alert hover:bg-rp-alert/10`}>
+                      {b.deleteStage}
+                    </button>
+                  </OverflowMenu>
+                </div>
               )}
             </div>
             )}
@@ -3481,7 +3383,7 @@ function StepStages({ game, setGame, activeStageId, setActiveStageId, focusIssue
                   onClick={() => { setEditing(null); setSettingsOpen((o) => !o); }}
                   aria-expanded={settingsOpen}
                   aria-label={b.stageSettingsAria(settings.activeCount)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-medium transition-colors
+                  className={`inline-flex items-center gap-1.5 min-h-[44px] rounded-full border px-3 py-1 text-[13px] font-medium transition-colors
                     focus:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60
                     ${settingsOpen
                       ? 'border-rp-fire/50 bg-rp-fire/10 text-ink-fire'
@@ -4136,7 +4038,7 @@ function StageSettingsPanel({ stage, settings, effectiveGroups, onUpdateStage, o
                 dir="auto"
               />
               {identity.isLastStage && (
-                <label className="mt-2 flex items-center gap-2 text-xs text-[--ink-2]">
+                <label title={b.finalStageHint} className="mt-2 flex items-center gap-2 min-h-[44px] text-xs text-[--ink-2]">
                   <input
                     type="checkbox"
                     checked={!!stage.isFinal}
@@ -4145,6 +4047,7 @@ function StageSettingsPanel({ stage, settings, effectiveGroups, onUpdateStage, o
                   {b.finalLabel}
                 </label>
               )}
+              {identity.isLastStage && <p className="text-xs text-[--ink-3] mt-0.5">{b.finalStageHint}</p>}
             </SettingRow>
           )}
 
@@ -4302,12 +4205,22 @@ function StepPreview({ game }: { game: Game }) {
         ))}
       </ol>
 
-      <div>
-        <Label>{b.routePreview}</Label>
-        <Suspense fallback={<MapSkeleton className="h-64" />}>
-          <RoutePreviewMap stages={game.stages} className="h-64" />
-        </Suspense>
-      </div>
+      {/* No map when no mission has a location (overnight UX 15.12): a satellite
+          map of the whole country was the Preview of a game played from home, and
+          the MapLibre chunk is not even fetched for it now. */}
+      {routeStops(game.stages, '').length > 0 ? (
+        <div>
+          <Label>{b.routePreview}</Label>
+          <Suspense fallback={<MapSkeleton className="h-64" />}>
+            <RoutePreviewMap stages={game.stages} className="h-64" />
+          </Suspense>
+        </div>
+      ) : (
+        <p data-testid="preview-no-route" className="flex items-center gap-2 rounded-lg border border-[--rp-border] bg-[--surface-2] px-3 py-2.5 text-sm text-[--ink-2]">
+          <Icon name="map" className="w-4 h-4 shrink-0 text-[--ink-3]" aria-hidden />
+          {b.noRouteLocationless}
+        </p>
+      )}
 
       <p className="text-xs text-[--ink-3]">{b.previewLaunchNote}</p>
     </Card>

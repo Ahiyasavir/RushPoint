@@ -20,7 +20,7 @@ import {
   GUARDIAN_CONSENT_AGE_THRESHOLD,
 } from '@rushpoint/shared';
 import {
-  initialWizardState, wizardReducer, buildCreationPlan, availableGameTypes,
+  initialWizardState, wizardReducer, buildCreationPlan, availableGameTypes, offeredWizardPaths,
   templateForGameType, type CreationPlan, type GameTypeId, type WizardTemplateOption,
   type WizardPath,
 } from '../lib/newGameWizard';
@@ -127,11 +127,14 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
   // shipped panel — change: smart-build-delight follow-up).
   // The three ways in, as data: one shape, one render, so a card can never drift
   // from its siblings the way the two accented ones did before.
-  const PATH_CARDS: readonly { path: WizardPath; icon: IconName; title: string; body: string; recommended?: boolean }[] = [
+  // Only the paths that can actually deliver (overnight UX 15.12): the story card
+  // is hidden while no template answers it, instead of leading to a dead end.
+  const offeredPaths = offeredWizardPaths(templates);
+  const PATH_CARDS: readonly { path: WizardPath; icon: IconName; title: string; body: string; recommended?: boolean }[] = ([
     { path: 'smart_build', icon: 'sparkle', title: w.smartTitle, body: w.smartBody, recommended: true },
     { path: 'guided', icon: 'book', title: w.guidedTitle, body: w.guidedBody },
     { path: 'scratch', icon: 'doc', title: w.scratchTitle, body: w.scratchBody },
-  ];
+  ] as const).filter((c) => offeredPaths.includes(c.path));
 
   // ── The NAME step ─────────────────────────────────────────────────────────
   // Split from the path step (change: builder-mobile-simplification). The two
@@ -144,7 +147,7 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
   // screen without one read as stuck.
   if (state.step === 'name') {
     return (
-      <div className="flex flex-col gap-3 mx-auto w-full max-w-sm">
+      <div className="flex flex-col gap-3 mx-auto my-auto w-full max-w-sm">
         <div className="text-center">
           <div className="mb-1.5 flex justify-center text-ink-fire" aria-hidden="true"><Icon name="dice" className="w-8 h-8" /></div>
           <h3 className="font-brand font-bold text-[--ink-1] text-lg">{w.nameTitle}</h3>
@@ -179,7 +182,7 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
   // exactly as they are in the questionnaire that follows.
   if (state.step === 'path') {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 flex-1">
         <div>
           <h3 className="font-brand font-bold text-[--ink-1] text-lg">{w.pathTitle}</h3>
         </div>
@@ -215,7 +218,7 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
             card keeps a softer accent while unselected so the recommendation
             survives selection moving elsewhere, and the tick is what says which
             one is chosen, so the two signals never read as the same thing. */}
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className={`grid gap-2 ${PATH_CARDS.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
           {PATH_CARDS.map(({ path, icon, title, body, recommended }) => {
             const on = pathChoice === path;
             return (
@@ -247,7 +250,7 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
             );
           })}
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 mt-auto">
             <Button variant="ghost" onClick={() => dispatch({ type: 'back' })} className="min-h-[44px]">
               {w.back}
             </Button>
@@ -299,7 +302,7 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
 
   // ── Screen 2: the four questions, one scroll, then the CTA ─────────────────
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 flex-1">
       <div>
         <h3 className="font-brand font-bold text-[--ink-1] text-lg">{w.detailsTitle}</h3>
         <p className="text-[--ink-3] text-[13px] mt-0.5">{w.detailsSub}</p>
@@ -352,7 +355,7 @@ export default function NewGameWizard({ templates, busy, onSubmit, recentBankKey
         </div>
       )}
 
-      <div className="flex gap-2">
+      <div className="flex gap-2 mt-auto">
         <Button variant="ghost" onClick={() => dispatch({ type: 'back' })} className="min-h-[44px]">
           {w.back}
         </Button>

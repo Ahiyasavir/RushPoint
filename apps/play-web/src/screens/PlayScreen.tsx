@@ -66,6 +66,10 @@ import { formatDuration } from '../lib/boardTime';
 import { feedback, feedbackIfQuiet, isRankUp } from '../lib/sound';
 import { missionProgress, type MissionProgress } from '../lib/missionProgress';
 import { crossedMilestone, type Milestone } from '../lib/milestones';
+import { missionsLeft, lobbyChecklist } from '../lib/goalGradient';
+import { rankChangeToast, type RankRow, type RankToast } from '../lib/rankChange';
+import { closeRaceLine, closeRaceKey, type CloseRaceLine } from '../lib/closeRace';
+import { stageClearedDelayMs, peakMarks } from '../lib/peakOrder';
 import { creatorUrl } from '../lib/creatorUrl';
 import { closedNoticeKey, shouldShowClosedNotice, type ClosedTaskNotice } from '../lib/closedTaskNotice';
 import { Icon } from '../components/Icon';
@@ -165,6 +169,19 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   const [stageCleared, setStageCleared] = useState<{ key: string; n: number | null; points: number | null } | null>(null);
   const dismissStageCleared = useCallback(() => setStageCleared(null), []);
   const lastRank = useRef<number | undefined>(undefined);
+  // overnight-ux P10: the last PUBLISHED board this phone saw (null = baseline not taken, so a
+  // reload or a board that has just been published never fires), and the one line toast up now.
+  const lastPublishedBoard = useRef<RankRow[] | null>(null);
+  const [rankToast, setRankToast] = useState<RankToast | null>(null);
+  // Real urgency (player-notifications-and-real-urgency A): the quiet "close race" line, decided by
+  // lib/closeRace.ts; the last board it was judged on (so one board shows it once) and its last key
+  // (so a board change that says nothing new stays quiet).
+  const [closeRace, setCloseRace] = useState<CloseRaceLine | null>(null);
+  const closeRaceBoardSig = useRef<string | null>(null);
+  const closeRaceShownKey = useRef<string | null>(null);
+  // The stage cleared card waits for the right answer's peak to finish (lib/peakOrder.ts).
+  const stageClearedTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (stageClearedTimer.current !== null) window.clearTimeout(stageClearedTimer.current); }, []);
   // Milestone beats (change: test-mode-game-feel). A sealed run has no score, no
   // streak and no board, so these are the only mid-run acknowledgement a player
   // gets — and they are legitimate in test mode precisely because they measure
@@ -505,7 +522,16 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     try { store = window.sessionStorage; } catch { store = null; }
     if (!shouldShowStageCleared(key, store)) return;
     markStageClearedShown(key, store);
-    setStageCleared({ key, n: stageNumber(stages, cleared.stageId), points: stagePoints(cleared, sealedForCelebration) });
+    const card = { key, n: stageNumber(stages, cleared.stageId), points: stagePoints(cleared, sealedForCelebration) };
+    // One moment after the other: the green answer banner and its card exit first, then this card.
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const open = () => {
+      const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
+      if (wait <= 0) { stageClearedTimer.current = null; setStageCleared(card); return; }
+      stageClearedTimer.current = window.setTimeout(open, wait);
+    };
+    if (stageClearedTimer.current !== null) window.clearTimeout(stageClearedTimer.current);
+    open();
   }, [state?.team.stages, teamIdForCelebration, sealedForCelebration, storyForCelebration, session.runId]);
 
   // Rank-up cue: fire only when our leaderboard rank strictly improves. Rank is
@@ -517,6 +543,47 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     if (isRankUp(lastRank.current, rank)) feedback('rankUp');
     lastRank.current = rank;
   }, [state?.run.leaderboard, state?.team.id]);
+
+  // overnight-ux P10: the live social pull. The decision (live run, published board, never last
+  // place, one toast per change) is rankChangeToast's; this only feeds it and shows the result.
+  const runStatusForBoard = state?.run.status;
+  const teamLaunchedForBoard = state?.team.launched === true;
+  const boardTimeOnly = state?.game.scoringPreset === 'time_only';
+  const boardSealed = state?.game.testMode === true;
+  useEffect(() => {
+    const board = state?.run.leaderboard;
+    const teamId = state?.team.id;
+    if (!board || !teamId || !board.published || boardSealed) { lastPublishedBoard.current = null; closeRaceBoardSig.current = null; return; }
+    const next = board.rankings as RankRow[];
+    const toast = rankChangeToast(lastPublishedBoard.current, next, teamId,
+      { live: runStatusForBoard === 'live' && teamLaunchedForBoard, published: true, timeOnly: boardTimeOnly });
+    lastPublishedBoard.current = next;
+    if (toast) setRankToast(toast);
+    // The close race line: judged once per board CHANGE (a poll that brings the same board is not
+    // a change), the first board is a baseline (a reload never replays it), never on top of a
+    // rank toast for the same change, and never the same line twice in a row.
+    const sig = Array.isArray(next) ? next.map((r) => `${r.teamId}:${r.rank}:${r.score}`).join('|') : '';
+    if (sig === closeRaceBoardSig.current) return;
+    const firstBoard = closeRaceBoardSig.current === null;
+    closeRaceBoardSig.current = sig;
+    const line = closeRaceLine(next, teamId,
+      { live: runStatusForBoard === 'live' && teamLaunchedForBoard, published: true, timeOnly: boardTimeOnly, sealed: boardSealed });
+    const key = closeRaceKey(line);
+    if (firstBoard || toast || key === closeRaceShownKey.current) { closeRaceShownKey.current = key; return; }
+    closeRaceShownKey.current = key;
+    if (line) setCloseRace(line);
+  }, [state?.run.leaderboard, state?.team.id, runStatusForBoard, teamLaunchedForBoard, boardTimeOnly, boardSealed]);
+  useEffect(() => {
+    if (!closeRace) return;
+    const id = window.setTimeout(() => setCloseRace(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [closeRace]);
+  // Keyed on the toast itself, like the power-up timer: a poll inside the window cannot cancel it.
+  useEffect(() => {
+    if (!rankToast) return;
+    const id = window.setTimeout(() => setRankToast(null), 4500);
+    return () => window.clearTimeout(id);
+  }, [rankToast]);
 
   // Milestone banner: fires when the mission counter crosses a threshold. One
   // banner per crossing even when a partial stage auto-skips several siblings at
@@ -861,7 +928,27 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
               <p className="text-sm text-zinc-400">{t.play.heldAskHost}</p>
             </div>
           ) : (
-            <p className="text-zinc-500">{t.play.waitingStart}</p>
+            /* overnight-ux P7, endowed progress: the race has already begun for them. "Joined" is
+               ticked, "waiting for the start" is in progress. No team count: MyTeamState has none. */
+            <ol data-testid="lobby-checklist" className="w-full max-w-sm rounded-2xl border border-glass-border bg-app-card px-4 py-3 text-start space-y-2.5">
+              {lobbyChecklist({ held: false }).map((step) => (
+                <li key={step.id} data-testid={`lobby-step-${step.id}`} data-state={step.state} className="flex items-start gap-2.5">
+                  {step.state === 'done' ? (
+                    <span className="shrink-0 grid place-items-center w-7 h-7 rounded-full bg-[#15803D] text-white" aria-hidden="true"><Icon name="check" className="w-4 h-4" /></span>
+                  ) : (
+                    <span className="shrink-0 grid place-items-center w-7 h-7 rounded-full border-2 border-[#B45309] text-ink-amber" aria-hidden="true">
+                      <span className="w-2.5 h-2.5 rounded-full bg-current animate-pulse motion-reduce:animate-none" />
+                    </span>
+                  )}
+                  <span className="min-w-0 pt-0.5">
+                    <span className={`block text-sm font-bold ${step.state === 'done' ? 'text-zinc-200' : 'text-ink-amber'}`}>
+                      {step.id === 'joined' ? t.play.lobbyStepJoined : t.play.lobbyStepWaiting}
+                    </span>
+                    {step.id === 'waiting' && <span className="block text-sm text-zinc-500">{t.play.waitingStart}</span>}
+                  </span>
+                </li>
+              ))}
+            </ol>
           )}
           {/* change: return-to-game. Every team sees this screen before playing, so it is where they
               learn that a rescan brings them back and that searching from the menu keeps the game. */}
@@ -1087,6 +1174,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <ReconnectingPill show={reconnecting} text={t.play.reconnecting} />
       <StoryInterstitial narratives={state.stageNarratives ?? []} runId={session.runId} lang={lang} />
       <PowerUpToast type={powerUpToast} />
+      <RankChangeToast toast={rankToast} />
       {handover && (
         <TopOverlay kind="handover">
           <div role="status" aria-live="polite" data-testid="handover-toast"
@@ -1125,7 +1213,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           : undefined}
         streak={streak} streakMilestone={milestone}
         progress={progress.total > 0 ? (
-          <MissionProgressRow progress={progress} beat={beat} accent={accent} />
+          <MissionProgressRow progress={progress} beat={beat} accent={accent} closeRace={closeRace} />
         ) : undefined}
         howToPlay={{ instructions: game.instructions, lang, seenKey: introSeenKey(session.runId, team.id) }}
         onShare={game.testMode === true ? undefined : () => void shareAction.run()} sharing={sharing}
@@ -1362,8 +1450,26 @@ function StoryInterstitial({ narratives, runId, lang }: { narratives: StageNarra
   // player-simplify E: an outro followed at once by the next intro is ONE card, outro first,
   // one tap (lib/storyBeats.ts). A lone beat is a card of one, exactly as before.
   const plan = planStoryCard(narratives, seen);
-  useDialogReturnFocus(!!plan);
-  if (!plan) return null;
+  // One moment after the other (overnight UX 15.12): a chapter that ends on a right answer waits for
+  // the green answer banner and its card exit before the story card covers the screen
+  // (lib/peakOrder.ts). A card with no answer in flight here opens on the next frame, as before.
+  const planKey = plan ? plan.beats.map((b) => `${b.sid}.${b.kind}`).join('|') : null;
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!planKey || planKey === readyKey) return undefined;
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let timer: number | null = null;
+    const open = () => {
+      const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
+      if (wait <= 0) { timer = null; setReadyKey(planKey); return; }
+      timer = window.setTimeout(open, wait);
+    };
+    open();
+    return () => { if (timer !== null) window.clearTimeout(timer); };
+  }, [planKey, readyKey]);
+  const showing = !!plan && planKey === readyKey;
+  useDialogReturnFocus(showing);
+  if (!plan || !showing) return null;
   const beats = plan.beats;
 
   function dismiss() {
@@ -2021,7 +2127,7 @@ function Header({
   useEffect(() => {
     const n = scoreGain(prevScore.current, score, sealed);
     if (typeof score === 'number' && Number.isFinite(score)) prevScore.current = score;
-    if (n > 0) setGain((g) => ({ n, id: (g?.id ?? 0) + 1 }));
+    if (n !== 0) setGain((g) => ({ n, id: (g?.id ?? 0) + 1 }));
   }, [score, sealed]);
   useEffect(() => {
     if (!gain) return undefined;
@@ -2046,16 +2152,20 @@ function Header({
                 ? <span aria-label={t.board.elapsed} className="inline-flex items-center gap-1"><Icon name="stopwatch" className="w-4 h-4" /><ElapsedClock startedAt={startedAt} hold={hold} frozenAtMs={clockFrozenAtMs} /></span>
                 : (
                   // player-ui-colour: the score is a gold coin pill, the one number a team keeps checking.
-                  <span data-testid="score-pill" className={gain
+                  // The label is the pill's accessible NAME, not a visually hidden 1px text node (uxcheck
+                  // read that node as clipped text at 375px; overnight UX 15.12). role=status keeps the
+                  // score a polite live region, as the inner span used to be.
+                  <span data-testid="score-pill" role="status" aria-label={`${t.play.score}: ${score}`} className={gain
                     ? 'relative inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-base font-bold text-[#92400E] animate-answer-pop motion-reduce:animate-none'
                     : 'relative inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-base font-bold text-[#92400E]'}>
                     <Icon name="star" className="w-4 h-4 text-[#D97706]" />
-                    <span className="sr-only">{t.play.score}: </span>
-                    <span aria-live="polite" className="font-mono tabular-nums">{score}</span>
+                    <span className="font-mono tabular-nums">{score}</span>
                     {gain && (
                       <span key={gain.id} aria-hidden="true" data-testid="score-gain"
-                        dir="ltr" className="pointer-events-none inline-block whitespace-nowrap text-sm font-black text-[#15803D] tabular-nums animate-float-up motion-reduce:animate-none">
-                        +{gain.n}
+                        dir="ltr" className={gain.n > 0
+                          ? 'pointer-events-none inline-block whitespace-nowrap text-sm font-black text-[#15803D] tabular-nums animate-float-up motion-reduce:animate-none'
+                          : 'pointer-events-none inline-block whitespace-nowrap text-sm font-black text-[#B91C1C] tabular-nums animate-float-up motion-reduce:animate-none'}>
+                        {gain.n > 0 ? `+${gain.n}` : `−${-gain.n}`}
                       </span>
                     )}
                   </span>
@@ -2116,8 +2226,11 @@ function Header({
 //
 // The copy is kept about as wide as the counter it replaces so the bar beside it
 // doesn't visibly resize for the three seconds the beat is up.
-function MissionProgressRow({ progress, beat, accent }: {
+function MissionProgressRow({ progress, beat, accent, closeRace = null }: {
   progress: MissionProgress; beat: Milestone | null; accent: string;
+  /** The quiet close race line (lib/closeRace.ts). Like a beat, it takes over this row for a few
+   *  seconds instead of adding one: no new row, no layout shift. A milestone beat wins. */
+  closeRace?: CloseRaceLine | null;
 }) {
   const { t } = useT();
   const beatLabel: Record<Milestone, string> = {
@@ -2126,6 +2239,22 @@ function MissionProgressRow({ progress, beat, accent }: {
     threeQuarters: t.play.milestoneThreeQuarters,
     lastFive: t.play.milestoneLastFive,
   };
+  const left = missionsLeft(progress);
+  if (!beat && closeRace) {
+    return (
+      <div className="flex items-center gap-2 min-w-0">
+        <span role="status" data-testid="close-race-line" data-kind={closeRace.kind}
+          className="flex-1 min-w-0 inline-flex items-center gap-1.5 text-[13px] font-semibold text-zinc-200 animate-answer-pop motion-reduce:animate-none">
+          <Icon name={closeRace.kind === 'ahead' ? 'trophy' : 'flag'} className="w-4 h-4 shrink-0 text-ink-fire" />
+          <span dir="auto" className="truncate">
+            {closeRace.kind === 'ahead'
+              ? t.liveOps.closeRaceAhead({ name: closeRace.teamName, n: closeRace.gap })
+              : t.liveOps.closeRaceBehind({ name: closeRace.teamName, n: closeRace.gap })}
+          </span>
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-2">
       {beat ? (
@@ -2139,8 +2268,12 @@ function MissionProgressRow({ progress, beat, accent }: {
           {beatLabel[beat]}
         </span>
       ) : (
-        <span data-testid="mission-counter" className="text-[13px] tabular-nums text-zinc-500 shrink-0">
-          {t.play.missionCounter({ current: progress.current, total: progress.total })}
+        <span data-testid="mission-counter" className={`text-[13px] tabular-nums shrink-0 ${left.kind === 'last' ? 'font-bold' : 'text-zinc-500'}`}
+          style={left.kind === 'last' ? { color: accent } : undefined}>
+          {/* overnight-ux P2, goal gradient: count what is LEFT; the last one says so. */}
+          {left.kind === 'left' ? t.play.missionsLeft({ n: left.n })
+            : left.kind === 'last' ? t.play.missionLast
+              : t.play.missionCounter({ current: progress.current, total: progress.total })}
         </span>
       )}
       <div className="flex-1 min-w-0">
@@ -2182,6 +2315,25 @@ function ShareNoteToast({ note }: { note: 'ok' | 'copied' | null }) {
       <div role="status" aria-live="polite"
         className={`max-w-[calc(100%-2rem)] rounded-full text-sm font-semibold px-4 py-2 shadow-lg ${note === 'ok' ? 'bg-ink-fire text-white' : 'bg-zinc-800/90 text-zinc-100'}`}>
         {note === 'ok' ? t.play.shareSaved : t.play.shareFailed}
+      </div>
+    </TopOverlay>
+  );
+}
+
+// overnight-ux P10: one friendly line when the published board moves past or under this team.
+// Team names are authored text, so each sits in its own dir="auto" island inside the sentence.
+function RankChangeToast({ toast }: { toast: RankToast | null }) {
+  const { t } = useT();
+  if (!toast) return null;
+  const text = toast.kind === 'passed'
+    ? t.liveOps.rankPassed({ name: toast.teamName })
+    : t.liveOps.rankPassedBy({ name: toast.teamName, n: toast.gap });
+  return (
+    <TopOverlay kind="rankChange">
+      <div role="status" aria-live="polite" data-testid="rank-change-toast"
+        className={`max-w-[calc(100%-2rem)] rounded-full text-sm font-bold px-4 py-2 shadow-lg inline-flex items-center gap-2 animate-score-pop motion-reduce:animate-none ${toast.kind === 'passed' ? 'bg-ink-fire text-white' : 'bg-zinc-800/90 text-zinc-100'}`}>
+        <Icon name={toast.kind === 'passed' ? 'trophy' : 'flag'} className="w-4 h-4 shrink-0" />
+        <span dir="auto" className="truncate">{text}</span>
       </div>
     </TopOverlay>
   );
