@@ -9,6 +9,7 @@ import { Button, Card, Screen } from '../components/ui';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import PostGameSurvey, { alreadyHandled as surveyAlreadyHandled } from '../components/PostGameSurvey';
 import { countMissionsDone, finishShareChoices, finishStats, rankSlot, showPodium, type ShareChoice } from '../lib/finishSummary';
+import { freshenBoard } from '../lib/freshBoard';
 import { useT } from '../i18nContext';
 import { selectPodium, finishedRaceSeconds } from '@rushpoint/shared';
 import { fireConfetti } from '../lib/confetti';
@@ -53,7 +54,11 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
   // reads this gated `board`, never run.leaderboard directly — before this gate
   // an unpublished board rendered in full. `run.leaderboard` still means "the run
   // was finalized" and keeps driving the badges + waiting state.
-  const board = run.leaderboard?.published ? run.leaderboard : null;
+  // player-ux-night-1227: the snapshot lags the phone, so this team's own row is brought up to date.
+  const board = run.leaderboard?.published
+    ? { ...run.leaderboard, rankings: freshenBoard(run.leaderboard.rankings, team.id, team.score,
+      { timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true }) }
+    : null;
   const boardWithheld = !!run.leaderboard && !run.leaderboard.published;
   const myEntry = board?.rankings.find((r) => r.teamId === team.id);
   const myRank = myEntry?.rank;
