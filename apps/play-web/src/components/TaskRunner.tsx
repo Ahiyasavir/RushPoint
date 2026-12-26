@@ -49,6 +49,7 @@ import {
   getUploadRetrying, subscribeUploadRetrying,
 } from '../lib/uploadResiliency';
 import { withLocation } from '../utils/withLocation';
+import { routingFix } from '../lib/routingFix';
 // What the organizer decided about this team's own submission, and why
 // (change: rejection-tells-the-player). Total; silent on anything malformed.
 import { submissionVerdict } from '../lib/submissionVerdict';
@@ -389,10 +390,9 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
           onChanged();
         })
         .catch(() => { routingInFlight.current = false; setRoutingError(true); });
-    withLocation(
-      (lat, lng) => { void requestRouting({ lat, lng }); },
-      () => { void requestRouting(undefined); },
-    );
+    // player-ux-night-1227: a fresh GPS fix could take 5 s before the request was even sent, so the
+    // next mission hung on "picking your mission". The watcher's recent fix, or a short wait.
+    void routingFix(withLocation).then((fix) => requestRouting(fix ?? undefined));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assignedRec, unassigned.length, routingAttempt]);
 
@@ -1745,7 +1745,10 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   return (
     // Keyed per mission (and apart from the sealed card), so a new mission enters with a short
     // reveal (overnight UX P6) and the arrival moment can sit over the opened one (P5).
-    <Card key={`open-${task.id}`} className={exitingId === task.id ? 'p-5 relative rp-card-exit' : 'p-5 relative rp-mission-enter'} data-testid="task-card" data-task-type={task.type} data-task-id={task.id}>
+    <Card key={`open-${task.id}`} className={exitingId === task.id ? 'p-5 relative rp-card-exit' : 'p-5 relative rp-mission-enter'} data-testid="task-card" data-task-type={task.type} data-task-id={task.id}
+      // player-ux-night-1227: the card wears the colour of its kind of mission, so a photo mission
+      // and a question are told apart before a word is read (the chip below still says it in words).
+      style={{ borderTop: `6px solid ${missionKind(task.type).hex}`, backgroundImage: `linear-gradient(180deg, ${missionKind(task.type).hex}17, #ffffff00 140px)` }}>
       {peakLine && (
         // ONE peak for a right answer: full width over the top of the card, so nothing below moves.
         <div role="status" aria-live="polite" data-testid="answer-peak"
@@ -2555,8 +2558,12 @@ function TaskMessageLine({ msg }: { msg: TaskMessage }) {
 
 /** A wrong answer, said kindly and where the player is looking: a drawn x, the words, the tries left. */
 function WrongAnswerPill({ msg }: { msg: TaskMessage }) {
+  // player-ux-night-1227: on a short screen the refusal landed below the fold, so the player pressed
+  // again with nothing seeming to happen. Bring it into view, only as far as needed.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [msg]);
   return (
-    <div role="status" aria-live="polite" className={taskMessageClass('wrong')} data-testid="answer-wrong-pill">
+    <div ref={ref} role="status" aria-live="polite" className={`${taskMessageClass('wrong')} scroll-mb-4`} data-testid="answer-wrong-pill">
       <Icon name="close" className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={2.5} />
       <span className="min-w-0">
         <span dir="auto" className="block">{msg.text}</span>
@@ -2607,11 +2614,13 @@ function CodeEntry({ busy, label, prefill, verdict = null, wrongNonce = 0, onSub
           keyboard hints stop a phone auto-correcting or half-capitalising a
           station code typed one handed while walking. */}
       <div className="relative">
-        <Input ref={inputRef} value={code} dir="ltr" onChange={(e) => setCode(e.target.value)} placeholder={label}
+        {/* The placeholder is the creator's Hebrew label: keep it in the ordinary font and direction,
+            only the typed code is spaced out and left to right. */}
+        <Input ref={inputRef} value={code} dir={code ? 'ltr' : undefined} onChange={(e) => setCode(e.target.value)} placeholder={label}
           aria-label={label} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
           enterKeyHint="go"
           onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
-          className={`text-center font-mono tracking-widest${right ? FIELD_RIGHT : shaking ? FIELD_WRONG : ''}`}
+          className={`text-center font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal${right ? FIELD_RIGHT : shaking ? FIELD_WRONG : ''}`}
           data-testid="task-code-input" data-verdict={verdict ?? undefined} />
         {right && <VerdictCheck label={t.task.answerRight} />}
       </div>

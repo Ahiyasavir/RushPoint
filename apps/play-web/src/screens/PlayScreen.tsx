@@ -8,7 +8,7 @@ import { getMyTeamState, triggerSOS, updateLocation, reportArrival, getRunTracka
 import { shouldSendPing } from '../lib/pingGate';
 import { db, ensureAuth, uid, getRecoveryState, startFreshIdentity, reportIdentityLost } from '../services/firebase';
 import { joinErrorKey } from '../lib/joinCode';
-import { clearSession, loadChatSeen, saveChatSeen, loadSession, saveSession, type Session } from '../store';
+import { clearSession, loadChatSeen, saveChatSeen, loadSession, saveSession, loadSound, saveSound, type Session } from '../store';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { useWideLayout } from '../lib/useWideLayout';
 import { completionFinishesRace } from '../lib/finishLine';
@@ -63,13 +63,17 @@ import LiveOps, { LeaderboardPeek } from '../components/LiveOps';
 import { planMoreDrawer, type DrawerTabId } from '../lib/moreDrawer';
 import FinalScreen from './FinalScreen';
 import { formatDuration } from '../lib/boardTime';
-import { feedback, feedbackIfQuiet, isRankUp } from '../lib/sound';
+import { feedback, feedbackIfQuiet, isRankUp, unlockAudio } from '../lib/sound';
+import { fireConfetti } from '../lib/confetti';
 import { newMessageIds } from '../lib/messageCue';
 import { missionProgress, type MissionProgress } from '../lib/missionProgress';
 import { crossedMilestone, type Milestone } from '../lib/milestones';
 import { missionsLeft, lobbyChecklist } from '../lib/goalGradient';
 import { rankChangeToast, type RankRow, type RankToast } from '../lib/rankChange';
 import { closeRaceLine, closeRaceKey, type CloseRaceLine } from '../lib/closeRace';
+import { doneStanding } from '../lib/doneStanding';
+import { rememberFix } from '../lib/routingFix';
+import { missionKind } from '../lib/missionKind';
 import { stageClearedDelayMs, peakMarks } from '../lib/peakOrder';
 import { creatorUrl } from '../lib/creatorUrl';
 import { closedNoticeKey, shouldShowClosedNotice, type ClosedTaskNotice } from '../lib/closedTaskNotice';
@@ -409,6 +413,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         const lat = p.coords.latitude;
         const lng = p.coords.longitude;
         setMe({ lat, lng });
+        rememberFix(lat, lng);
         const c = gpsCourse({ heading: p.coords.heading, speed: p.coords.speed });
         setCourse((prev) => (prev === c || (prev != null && c != null && Math.abs(prev - c) < 3) ? prev : c));
         const now = Date.now();
@@ -462,6 +467,17 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
 
   // Keep the screen awake while actively racing (map open, navigating).
   useWakeLock(!!state && state.team.launched && finalScreenReason(state.team, state.run) === null);
+
+  // player-ux-night-1227: the start is a moment. The waiting screen used to turn into the first
+  // mission with no sign that the race had begun. Only a change seen on this phone counts, so a
+  // reload mid race stays quiet.
+  const wasLaunched = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    const now = state.team.launched === true;
+    if (wasLaunched.current === false && now) { feedback('stage'); fireConfetti({ count: 120 }); }
+    wasLaunched.current = now;
+  }, [state?.team.launched]);
 
   // Power-ups: fire a toast when the log grows. The FIRST observation only records
   // the baseline length (so a mid-run reload doesn't replay every past award).
@@ -985,46 +1001,56 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     // — nothing here can grant, request or bypass the hold. The server releases
     // teams, via the organizer's start path, or nothing does.
     const hold = heldNotice({ launched: team.launched, holdReason: state.holdReason });
+    // player-ux-night-1227: the status is the first thing on the screen. It sat under the invite, the GPS
+    // check and the readiness cards, so a player could not tell at a glance that the game had not begun.
+    const waitHero = hold.held ? (
+      <div data-testid="lobby-hero" className="mb-3 flex flex-col items-center gap-3 text-center">
+        <div className="flex justify-center text-ink-amber"><Icon name="pause" data-testid="waiting-hourglass" className="w-10 h-10" /></div>
+        <h2 dir="auto" className="text-xl font-bold">{t.play.youreIn({ name: team.displayName })}</h2>
+        <div className="w-full max-w-sm rounded-xl bg-app-raised border border-rp-amber/40 px-4 py-3 text-start space-y-1.5">
+          <p className="text-sm font-bold text-ink-amber">{t.play.heldTitle}</p>
+          <p className="text-sm text-zinc-400">
+            {hold.kind === 'guardian_consent' ? t.play.heldConsent
+              /* change: every-member-plays. The only hold a team can clear
+                 themselves, so the copy says HOW rather than just that they are
+                 waiting. `offerHelp` stays true underneath it: a team whose sixth
+                 member went home must not be trapped. */
+              : hold.kind === 'members_offline' ? t.play.heldMembersOffline
+                : t.play.heldGeneric}
+          </p>
+          <p className="text-sm text-zinc-400">{t.play.heldAskHost}</p>
+        </div>
+      </div>
+    ) : (
+      /* overnight-ux P7, endowed progress: the race has already begun for them. "Joined" is
+         ticked, "waiting for the start" is in progress. No team count: MyTeamState has none. */
+      <div data-testid="lobby-hero" className="mb-3 rounded-2xl px-4 py-3.5 text-white shadow-[0_10px_24px_-12px_rgba(194,65,12,0.8)]"
+        style={{ background: 'linear-gradient(135deg, #9A3412 0%, #B45309 100%)' }}>
+        <div className="flex items-center gap-3">
+          <span className="shrink-0 grid place-items-center w-12 h-12 rounded-full bg-white/20" aria-hidden="true">
+            <Icon name="hourglass" data-testid="waiting-hourglass" className="w-7 h-7 animate-hourglass-flip motion-reduce:animate-none" />
+          </span>
+          <div className="min-w-0 text-start">
+            <h2 dir="auto" className="text-lg font-black leading-tight truncate">{t.play.youreIn({ name: team.displayName })}</h2>
+            <p className="text-sm font-semibold">{t.play.waitingStart}</p>
+          </div>
+        </div>
+        <ol data-testid="lobby-checklist" className="mt-2.5 flex flex-wrap gap-2 text-[13px] font-bold">
+          {lobbyChecklist({ held: false }).map((step) => (
+            <li key={step.id} data-testid={`lobby-step-${step.id}`} data-state={step.state}
+              className={step.state === 'done'
+                ? 'inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[#166534]'
+                : 'inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1'}>
+              {step.state === 'done'
+                ? <Icon name="check" className="w-3.5 h-3.5" />
+                : <span className="w-2 h-2 rounded-full bg-white animate-pulse motion-reduce:animate-none" aria-hidden="true" />}
+              {step.id === 'joined' ? t.play.lobbyStepJoined : t.play.lobbyStepWaiting}
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
     const waitStatus = (<>
-          <div className="flex justify-center text-ink-amber"><Icon name={hold.held ? 'pause' : 'hourglass'} data-testid="waiting-hourglass" className={hold.held ? 'w-12 h-12' : 'w-12 h-12 animate-hourglass-flip motion-reduce:animate-none'} /></div>
-          <h2 dir="auto" className="text-xl font-bold">{t.play.youreIn({ name: team.displayName })}</h2>
-          {hold.held ? (
-            <div className="w-full max-w-sm rounded-xl bg-app-raised border border-rp-amber/40 px-4 py-3 text-start space-y-1.5">
-              <p className="text-sm font-bold text-ink-amber">{t.play.heldTitle}</p>
-              <p className="text-sm text-zinc-400">
-                {hold.kind === 'guardian_consent' ? t.play.heldConsent
-                  /* change: every-member-plays. The only hold a team can clear
-                     themselves, so the copy says HOW rather than just that they are
-                     waiting. `offerHelp` stays true underneath it: a team whose sixth
-                     member went home must not be trapped. */
-                  : hold.kind === 'members_offline' ? t.play.heldMembersOffline
-                    : t.play.heldGeneric}
-              </p>
-              <p className="text-sm text-zinc-400">{t.play.heldAskHost}</p>
-            </div>
-          ) : (
-            /* overnight-ux P7, endowed progress: the race has already begun for them. "Joined" is
-               ticked, "waiting for the start" is in progress. No team count: MyTeamState has none. */
-            <ol data-testid="lobby-checklist" className="w-full max-w-sm rounded-2xl border border-glass-border bg-app-card px-4 py-3 text-start space-y-2.5">
-              {lobbyChecklist({ held: false }).map((step) => (
-                <li key={step.id} data-testid={`lobby-step-${step.id}`} data-state={step.state} className="flex items-start gap-2.5">
-                  {step.state === 'done' ? (
-                    <span className="shrink-0 grid place-items-center w-7 h-7 rounded-full bg-[#15803D] text-white" aria-hidden="true"><Icon name="check" className="w-4 h-4" /></span>
-                  ) : (
-                    <span className="shrink-0 grid place-items-center w-7 h-7 rounded-full border-2 border-[#B45309] text-ink-amber" aria-hidden="true">
-                      <span className="w-2.5 h-2.5 rounded-full bg-current animate-pulse motion-reduce:animate-none" />
-                    </span>
-                  )}
-                  <span className="min-w-0 pt-0.5">
-                    <span className={`block text-sm font-bold ${step.state === 'done' ? 'text-zinc-200' : 'text-ink-amber'}`}>
-                      {step.id === 'joined' ? t.play.lobbyStepJoined : t.play.lobbyStepWaiting}
-                    </span>
-                    {step.id === 'waiting' && <span className="block text-sm text-zinc-500">{t.play.waitingStart}</span>}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
           {/* change: return-to-game. Every team sees this screen before playing, so it is where they
               learn that a rescan brings them back and that searching from the menu keeps the game. */}
           {/* rules-before-start (race 10.12 debrief #32, מ17): teams learned the rules from a
@@ -1102,6 +1128,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
               <HowToPlayCard instructions={game.instructions} lang={lang} wide seenKey={introSeenKey(session.runId, team.id)} />
             )}
             <aside className="flex flex-col gap-3">
+              {waitHero}
               {addFriends}
               {gpsCheck}
               {readyChecks}
@@ -1120,6 +1147,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     return (
       <Screen>
         {waitHeader}
+        {waitHero}
         {addFriends}
         {gpsCheck}
         {readyChecks}
@@ -1293,7 +1321,14 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           has neither, so the button would draw blanks. */}
       {sosSheet}
       {missionDone && (
-        <MissionDoneScreen title={missionDone.title} points={missionDone.points} nextTitle={nextTitle} onNext={() => setMissionDone(null)} />
+        <MissionDoneScreen title={missionDone.title} points={missionDone.points} nextTitle={nextTitle} onNext={() => setMissionDone(null)}
+          progress={progress} streak={game.testMode === true ? 0 : streak}
+          score={missionDone.points === null ? null : team.score}
+          nextKind={missionKind(state.activeStageTasks.find((c) => c.id === team.activeTaskId)?.type)}
+          standing={doneStanding(state.run.leaderboard?.rankings as RankRow[] | undefined, team.id, team.score, {
+            live: runStatusForBoard === 'live', published: !!state.run.leaderboard?.published,
+            timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true,
+          })} />
       )}
       {inboxSheet}
       {stageCleared && (
@@ -2117,6 +2152,9 @@ function LeaveMenu({ onLeave, callContact, phones, onHowToPlay, onShare, sharing
   onShare?: () => void; sharing?: boolean;
 }) {
   const { t, lang } = useT();
+  // player-ux-night-1227: the sound switch was only on the join screen, so a phone that had to be
+  // quiet (or wanted the cues back) had no way once the race was on.
+  const [sound, setSound] = useState(() => loadSound());
   const callHref = callContact ? toTelHref(callContact.phone) : null;
   const itemBase = 'flex w-full items-center gap-2 min-h-[44px] rounded-lg px-3 text-start text-sm font-semibold hover:bg-app-raised disabled:opacity-50';
   const item = `${itemBase} text-zinc-200`;
@@ -2171,6 +2209,11 @@ function LeaveMenu({ onLeave, callContact, phones, onHowToPlay, onShare, sharing
                 <span>{t.play.shareProgress}</span>
               </button>
             )}
+            <button type="button" role="menuitemcheckbox" aria-checked={sound} data-testid="menu-sound"
+              onClick={() => { const next = !sound; setSound(next); saveSound(next); if (next) unlockAudio(); }} className={item}>
+              <Icon name={sound ? 'speaker' : 'speakerOff'} className="w-4 h-4 shrink-0" />
+              <span>{sound ? t.common.soundOn : t.common.soundOff}</span>
+            </button>
             {/* change: return-to-game. A link to a NEW tab, so searching never navigates the game's
                 own tab away (at the 14.10 race people did, and could not find their way back). A
                 link rather than window.open: no popup blocker refuses a user's own tap on it. */}
@@ -2252,10 +2295,10 @@ function Header({
   const [howToNonce, setHowToNonce] = useState(0);
   const hasHowTo = !!howToPlay && gameInstructionsHasContent(howToPlay.instructions ?? undefined);
   return (
-    <div className="mb-3">
+    <div className="mb-3 [@media(max-height:640px)]:mb-1.5">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div dir="auto" className="font-brand font-extrabold text-lg truncate" style={{ color: accent }}>
+          <div dir="auto" className="font-brand font-extrabold text-lg truncate [@media(max-height:640px)]:sr-only" style={{ color: accent }}>
             {game.branding?.name ?? game.title}
           </div>
           <div className="text-xs text-zinc-500 flex items-center gap-2 flex-wrap">
@@ -2327,7 +2370,7 @@ function Header({
             onShare={onShare} sharing={sharing} />
         </div>
       </div>
-      {progress && <div className="mt-2">{progress}</div>}
+      {progress && <div className="mt-2 [@media(max-height:640px)]:mt-1">{progress}</div>}
       {howToPlay && <HowToPlayDialog {...howToPlay} openNonce={howToNonce} />}
     </div>
   );
@@ -2396,6 +2439,7 @@ function MissionProgressRow({ progress, beat, accent, closeRace = null }: {
               : t.play.missionCounter({ current: progress.current, total: progress.total })}
         </span>
       )}
+      <Icon name="finish" className="order-last w-4 h-4 shrink-0 text-ink-fire" />
       <div className="flex-1 min-w-0">
         <Progress done={progress.done} total={progress.total}
           label={t.play.missionProgressLabel({ done: progress.done, total: progress.total })} />

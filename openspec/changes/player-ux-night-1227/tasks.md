@@ -1,0 +1,11 @@
+# Tasks
+- [x] RED scripts/test-join-scan.ts, GREEN lib/joinScan.ts
+- [x] RED scripts/test-done-standing.ts, GREEN lib/doneStanding.ts
+- [x] RED scripts/test-routing-fix.ts, GREEN lib/routingFix.ts
+- [x] Join choice on top + scan button (code screen, attach form)
+- [x] Lobby hero
+- [x] Short-screen header, sound toggle in the menu, start-of-race confetti
+- [x] Code entry fixes
+- [x] Mission done: count-up, race track, streak, rank (published board, never last), next mission in its colour
+- [x] Mission card wears the colour of its kind
+- [ ] Screenshots at 390x664 and 375x553, npm run verify, e2e
