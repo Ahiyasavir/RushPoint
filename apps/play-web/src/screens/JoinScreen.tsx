@@ -243,6 +243,7 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
       setFieldErrors(new Set(verdict.missingIds));
       setErr(
         verdict.reason === 'teamName' ? t.join.needTeamName
+          : verdict.reason === 'numberOnlyName' ? t.join.numberOnlyName
           : verdict.reason === 'memberName' ? (info.mode !== 'team' ? t.join.needYourName : t.join.needMemberName)
             : t.join.needRequiredFields,
       );
@@ -642,9 +643,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
   return (
     <Screen>
       {/* Game hero */}
-      <div className="mb-7 animate-race-in">
+      <div className="mb-4 animate-race-in">
         <div
-          className="h-1 w-12 rounded-full mb-4 shadow-stage-badge"
+          className="h-1 w-12 rounded-full mb-2 shadow-stage-badge"
           style={{ background: `linear-gradient(90deg, ${accent}, ${accent}80)` }}
         />
         <h1 dir="auto" className="font-brand text-3xl font-extrabold tracking-tight leading-snug" style={{ color: accent }}>
@@ -726,8 +727,8 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
             first member's name. Skipped if the creator already added a custom
             teamName registration field (rendered above via teamFields). */}
         {!isSolo && !teamFields.some((f) => f.id === 'teamName') && (
-          <Card className="p-5">
-            <div className="text-sm font-bold text-zinc-200 mb-4 flex items-center gap-2">
+          <Card className="p-4">
+            <div className="text-sm font-bold text-zinc-200 mb-2 flex items-center gap-2">
               <Icon name="tag" className="w-4 h-4" />
               {t.join.teamName} *
             </div>
@@ -746,8 +747,8 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           </Card>
         )}
 
-        <Card className="p-5">
-          <div className="text-sm font-bold text-zinc-200 mb-4 flex items-center gap-2">
+        <Card className="p-4">
+          <div className="text-sm font-bold text-zinc-200 mb-2 flex items-center gap-2">
             <Icon name={isSolo ? 'user' : 'users'} className="w-4 h-4" />
             {isSolo ? t.join.yourName : t.join.teamMembers} *
           </div>
@@ -790,7 +791,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         </Card>
       </div>
 
-      {err && <p role="status" aria-live="polite" className="text-ink-alert text-sm text-center my-3 font-medium animate-fade-up">{err}</p>}
+      {/* jaffa-race-screens: join, and why it was refused, stay on screen however long the form is. */}
+      <div className="sticky bottom-0 z-10 -mx-5 mt-3 border-t border-glass-border bg-app-bg px-5 pt-3 pb-3">
+      {err && <p role="status" aria-live="polite" className="text-ink-alert text-sm text-center mb-2 font-medium animate-fade-up">{err}</p>}
       {err === t.join.signInLost && <ReloadAction label={t.join.reloadCta} />}
           {staffSwitch}
 
@@ -803,10 +806,11 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         loading={submitAction.busy}
         onClick={() => void submitAction.run()}
         data-testid="join-submit"
-        className="mt-5 !py-4 !text-lg !rounded-2xl"
+        className="!py-4 !text-lg !rounded-2xl"
       >
         {busy ? t.join.joining : t.join.joinCta}
       </Button>
+      </div>
       {/* flash-missions-v2 (field report 2026-09-27): surprises arrive with a sound. iOS silences web
           audio on the ringer switch, so the hint names both the volume and silent mode. */}
       <div className="mt-3 flex flex-col items-center gap-1">

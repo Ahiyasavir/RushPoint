@@ -1583,6 +1583,7 @@ const HE = {
     teamSearchClear: 'ניקוי החיפוש',
     // team-dossier-and-search D3: everything about one team.
     openTeamAria: ({ team }: { team: string }) => `פתיחת כל הפרטים של ${team}`,
+    teamReadyChip: 'מוכנים',
     quickActions: {
       label: { broadcast: 'הודעה לכולם', startTeams: 'זינוק לכולם', refreshStandings: 'רענון דירוג', photoQueue: 'תמונות לבדיקה', adjustScore: 'ניקוד לקבוצה', findTeam: 'מציאת קבוצה', callContact: 'חיוג למטה' },
       customise: 'בחירת קיצורים',
@@ -5015,6 +5016,7 @@ const EN: typeof HE = {
     teamSearchClear: 'Clear search',
     // team-dossier-and-search D3: everything about one team.
     openTeamAria: ({ team }: { team: string }) => `Open everything about ${team}`,
+    teamReadyChip: 'Ready',
     quickActions: {
       label: { broadcast: 'Message everyone', startTeams: 'Start all teams', refreshStandings: 'Refresh standings', photoQueue: 'Photos to review', adjustScore: 'Points for a team', findTeam: 'Find a team', callContact: 'Call HQ' },
       customise: 'Choose shortcuts',

@@ -1294,6 +1294,10 @@ export interface RunTeam {
   gameId: string;
   ownerUid: string;     // game owner, for path construction
   displayName: string;  // team name (team mode) or player name (individual)
+  /** Given by the server when play starts, in join order (change: jaffa-race-fixes, teamNumber.ts). */
+  teamNumber?: number;
+  /** The team tapped "we are ready" on the waiting screen (change: jaffa-race-screens). Information only. */
+  readyAt?: string;
   registrationData: Record<string, unknown>;
   memberNames?: string[];
   memberCount?: number;
@@ -1795,6 +1799,9 @@ export interface AuditLogEntry {
 export interface TeamSummary {
   id: string;
   displayName: string;
+  /** The number given when play started; null before that (change: jaffa-race-fixes). */
+  teamNumber?: number | null;
+  ready?: boolean;
   memberNames: string[];
   memberCount: number;
   status: TeamStatus;

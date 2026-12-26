@@ -178,3 +178,21 @@ export function planTaskSkip(input: SkipTaskInput, taskId: string): SkipTaskPlan
     dependentsOpened,
   };
 }
+
+/** The slice of a team's stages `activeTaskIdAfterSkip` reads. */
+export interface HeldTaskStage {
+  tasks: { taskId: string; status: SkipTaskStatus }[];
+}
+
+/**
+ * Which mission the team holds once a skip has been applied to its stages (change: jaffa-race-fixes).
+ *
+ * An operator may skip a mission the team is NOT on. Clearing the pointer regardless erased the
+ * mission on the phone, and nothing brought it back: its record stayed `assigned`, so the routing
+ * answered "already in flight". The records are the truth here: the pointer survives while its
+ * record is still `assigned`, and a pointer lost earlier is repaired from the in-flight record.
+ */
+export function activeTaskIdAfterSkip(stages: readonly HeldTaskStage[], activeTaskId: string | null | undefined): string | null {
+  const inFlight = stages.flatMap((s) => s.tasks).filter((t) => t.status === 'assigned');
+  return (inFlight.find((t) => t.taskId === activeTaskId) ?? inFlight[0])?.taskId ?? null;
+}

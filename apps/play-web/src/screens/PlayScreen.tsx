@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { FIRESTORE_PATHS, computeStreak, localizedBeatBody, gameInstructionsHasContent, localizedInstructionsBody, isUnlocked, chatSeenMarker, countUnreadChatMessages, type ChatMessage, type Trackable, type CaptureZone, type RunStageRecord, type GameInstructions } from '@rushpoint/shared';
+import { FIRESTORE_PATHS, computeStreak, localizedBeatBody, gameInstructionsHasContent, localizedInstructionsBody, isUnlocked, chatSeenMarker, chatMessageSide, countUnreadChatMessages, teamNumberOf, type ChatMessage, type Trackable, type CaptureZone, type RunStageRecord, type GameInstructions } from '@rushpoint/shared';
 import { gateSatisfiedTaskIds, senderQuiet, toTelHref, raceElapsedMs } from '@rushpoint/shared';
 import { claimController, joinTeamAsDevice } from '../services/calls';
 import { haptic } from '../lib/haptics';
@@ -64,6 +64,7 @@ import { planMoreDrawer, type DrawerTabId } from '../lib/moreDrawer';
 import FinalScreen from './FinalScreen';
 import { formatDuration } from '../lib/boardTime';
 import { feedback, feedbackIfQuiet, isRankUp } from '../lib/sound';
+import { newMessageIds } from '../lib/messageCue';
 import { missionProgress, type MissionProgress } from '../lib/missionProgress';
 import { crossedMilestone, type Milestone } from '../lib/milestones';
 import { missionsLeft, lobbyChecklist } from '../lib/goalGradient';
@@ -76,6 +77,12 @@ import { Icon } from '../components/Icon';
 // player-ui alive pass: the "+N" off the score pill and the stage-cleared card (pure decisions).
 import { scoreGain, completedStageIds, newlyClearedStage, stagePoints, stageNumber, stageClearedKey, shouldShowStageCleared, markStageClearedShown, SCORE_FLOAT_MS, storyCoversStage } from '../lib/playCelebrations';
 import StageClearedOverlay from '../components/StageClearedOverlay';
+import { MissionClosedScreen, MissionDoneScreen } from '../components/MissionMoments';
+import MessagesSheet from '../components/MessagesSheet';
+import ReadyChecks from '../components/ReadyChecks';
+import ReadyButton from '../components/ReadyButton';
+import { completedTaskIds, newlyCompletedTask, nextIsTimed, opensDoneScreen } from '../lib/missionDone';
+import { buildInbox } from '../lib/messageInbox';
 import { gpsCourse, pickHeading } from '../lib/heading';
 import { useDeviceHeading } from '../lib/useDeviceHeading';
 import { webSearchHref } from '../lib/webSearch';
@@ -208,7 +215,17 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // play-screen-no-scroll: how much of the map the mission sheet covers, so the camera keeps the
   // mission and the team above it.
   const [sheetHeight, setSheetHeight] = useState(0);
-  const { unreadCount: chatUnread } = useTeamChat(session, session.teamId ?? uid() ?? '', viewingTab === 'chat');
+  // jaffa-race-screens: the messages screen. `inboxSince` is when it was last opened, so what arrived
+  // after that is marked new for as long as this visit lasts.
+  const [inboxSince, setInboxSince] = useState<number | null>(null);
+  const [announced, setAnnounced] = useState<{ id: string; text: string; createdAt?: string }[]>([]);
+  const { unreadCount: chatUnread, messages: chatMessages } = useTeamChat(session, session.teamId ?? uid() ?? '', viewingTab === 'chat' || inboxSince !== null);
+  function openInbox() {
+    const key = `rp.inboxSeen.${session.runId}`;
+    let since = 0;
+    try { since = Number(localStorage.getItem(key)) || 0; localStorage.setItem(key, String(Date.now())); } catch { /* everything reads as new */ }
+    setInboxSince(since);
+  }
   // Shared team devices: only the CONTROLLING phone pings the live map, so the
   // team's pin follows whoever is actually playing instead of flickering.
   const controllerRef = useRef(true);
@@ -495,6 +512,55 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     taskDoneCount.current = done;
   }, [state?.team.stages]);
 
+  // Mission done (jaffa-race-screens): a full screen that waits for a tap. It takes the place of the
+  // short stage card for that completion; the rules are in lib/missionDone.ts.
+  const [missionDone, setMissionDone] = useState<{ title: string; points: number | null } | null>(null);
+  const doneIds = useRef<Set<string> | null>(null);
+  const seenMissions = useRef(new Map<string, { title: string; type: string; located: boolean }>());
+  const doneCovers = useRef<string | null>(null);
+  const doneTimer = useRef<number | null>(null);
+  const latestState = useRef(state);
+  latestState.current = state;
+  useEffect(() => () => { if (doneTimer.current !== null) window.clearTimeout(doneTimer.current); }, []);
+  useEffect(() => {
+    if (!state) return;
+    for (const c of state.activeStageTasks) {
+      seenMissions.current.set(c.id, {
+        title: c.title ?? '', type: c.type ?? '',
+        located: !!c.locationHidden || !!(c.coordinates && (c.coordinates.lat !== 0 || c.coordinates.lng !== 0)),
+      });
+    }
+    const rec = newlyCompletedTask(doneIds.current, state.team.stages);
+    doneIds.current = completedTaskIds(state.team.stages);
+    if (!rec) return;
+    const known = seenMissions.current.get(rec.taskId);
+    const owner = state.team.stages.find((s) => s.tasks.some((tk) => tk.taskId === rec.taskId));
+    const opens = opensDoneScreen({
+      sealed: state.game.testMode === true,
+      storyShown: owner?.status === 'completed' && storyCoversStage(state.stageNarratives, owner.stageId),
+      type: known?.type, located: known?.located === true,
+    });
+    const timedNext = () => {
+      const s = latestState.current;
+      return nextIsTimed(s?.activeStageTasks.find((c) => c.id === s.team.activeTaskId), s?.activeTaskTimeLeftMs);
+    };
+    if (!opens || !known || timedNext()) return;
+    doneCovers.current = owner?.stageId ?? null;
+    const points = state.game.scoringPreset === 'time_only' || typeof rec.earnedScore !== 'number' ? null : rec.earnedScore;
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const open = () => {
+      const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
+      if (wait > 0) { doneTimer.current = window.setTimeout(open, wait); return; }
+      doneTimer.current = null;
+      if (!timedNext()) setMissionDone({ title: known.title, points });
+    };
+    if (doneTimer.current !== null) window.clearTimeout(doneTimer.current);
+    open();
+  }, [state]);
+  // A countdown mission landed under the open screen: step aside, its clock is running.
+  const timedMissionNow = nextIsTimed(state?.activeStageTasks.find((c) => c.id === state.team.activeTaskId), state?.activeTaskTimeLeftMs);
+  useEffect(() => { if (timedMissionNow) setMissionDone(null); }, [timedMissionNow]);
+
   // Stage-complete cue: fire when the count of completed stages grows across polls.
   // First observation only records the baseline (a reload mid-run doesn't replay).
   useEffect(() => {
@@ -517,6 +583,8 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     if (!cleared) return;
     // The creator's story card is this moment already: no second card on top of it.
     if (storyCoversStage(storyForCelebration, cleared.stageId)) return;
+    // The mission-done screen already says it for this completion.
+    if (doneCovers.current === cleared.stageId) return;
     const key = stageClearedKey(session.runId, teamIdForCelebration, cleared.stageId);
     let store: Storage | null = null;
     try { store = window.sessionStorage; } catch { store = null; }
@@ -853,6 +921,13 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // TITLES jump around; a position in the player's own run never does.
   const progress = missionProgress(team.stages);
 
+  const inboxSheet = inboxSince !== null ? (
+    <MessagesSheet ctx={session} onClose={() => setInboxSince(null)}
+      items={buildInbox(announced, chatMessages.map((m) => ({
+        id: m.id, text: m.text, at: m.at, from: chatMessageSide(m, myUid), name: m.senderName,
+      })), inboxSince)} />
+  ) : null;
+
   // team-lifecycle-controls: a team the organizers removed sees why, the organizers' numbers and
   // SOS, and nothing else. Checked before "finished": a removed team is not a finisher. Every
   // progress door refuses it server-side (TEAM_REMOVED); this screen is the explanation.
@@ -983,6 +1058,14 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     const addFriends = game.mode === 'team' && myUid ? <AddFriendsCard team={team} ctx={session} /> : null;
     // gps-preflight (debrief #7): only when the game will need location; the server says so (no mission is handed out yet).
     const gpsCheck = game.usesLocation === true ? <GpsCheckCard runId={session.runId} /> : null;
+    // jaffa-race-screens: "we are ready" stays at the bottom while the rest scrolls. A team the server
+    // is holding back is not asked: its card says what is missing.
+    const readyChecks = <ReadyChecks runId={session.runId} />;
+    const readyDock = hold.held ? null : (
+      <div className="sticky bottom-0 z-10 -mx-5 mt-3 border-t border-glass-border bg-app-bg px-5 pt-3 pb-3">
+        <ReadyButton ctx={session} ready={!!team.readyAt} onChanged={() => void refresh()} />
+      </div>
+    );
     const waitExtras = (<>
         {hasTeammateDevices && myUid && (
           <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} defaultOpen={game.mode !== 'team'} />
@@ -1021,12 +1104,15 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             <aside className="flex flex-col gap-3">
               {addFriends}
               {gpsCheck}
+              {readyChecks}
               <div className="flex flex-col items-center text-center gap-3 rounded-2xl border border-glass-border bg-app-card px-5 py-6">
                 {waitStatus}
               </div>
               {waitExtras}
+              {!hold.held && <ReadyButton ctx={session} ready={!!team.readyAt} onChanged={() => void refresh()} />}
             </aside>
           </div>
+          {inboxSheet}
           {sosSheet}
         </div>
       );
@@ -1036,11 +1122,14 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         {waitHeader}
         {addFriends}
         {gpsCheck}
+        {readyChecks}
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
           {waitStatus}
           <HowToPlayCard instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />
         </div>
         {waitExtras}
+        {readyDock}
+        {inboxSheet}
         {sosSheet}
       </Screen>
     );
@@ -1112,6 +1201,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   const searchAreas = selectSearchAreas(state.activeStageTasks);
 
   const powerUpArmed = team.powerUps?.active === 'double_points';
+
+  // jaffa-race-screens: what comes next, for the screens that announce it.
+  const nextTitle = state.activeStageTasks.find((c) => c.id === team.activeTaskId)?.title ?? null;
+  const lastHqLine = chatUnread > 0
+    ? [...chatMessages].reverse().find((m) => chatMessageSide(m, myUid) === 'hq') : undefined;
 
   // What the "more" drawer holds right now. A tab appears only for a feature
   // actually in play, so nothing empty can surface.
@@ -1198,6 +1292,10 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           storyCard bakes score and rank into the image pixels, and a sealed run
           has neither, so the button would draw blanks. */}
       {sosSheet}
+      {missionDone && (
+        <MissionDoneScreen title={missionDone.title} points={missionDone.points} nextTitle={nextTitle} onNext={() => setMissionDone(null)} />
+      )}
+      {inboxSheet}
       {stageCleared && (
         <StageClearedOverlay key={stageCleared.key} stageNo={stageCleared.n} points={stageCleared.points} onDone={dismissStageCleared} />
       )}
@@ -1207,6 +1305,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         timeOnly={game.scoringPreset === 'time_only'} startedAt={team.startedAt} hold={team} clockFrozenAtMs={raceFrozenAt}
         onSos={() => void sosAction.run()} sosBusy={sosAction.busy}
         callContact={state.contacts?.[0]}
+        teamNumber={game.mode === 'team' ? teamNumberOf(team) : null}
         isTestDrive={session.isTestDrive}
         phones={hasTeammateDevices && myUid
           ? { count: team.devices?.length ?? team.deviceUids?.length ?? 1, invite: game.mode === 'team' && phonesChipInvites(team), onOpen: () => setDrawerRequest({ tab: 'devices', nonce: Date.now() }) }
@@ -1241,7 +1340,15 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <LiveOps ctx={session} leaderboard={state.run.leaderboard} myTeamId={team.id}
         lang={lang} timeOnly={game.scoringPreset === 'time_only'} showBoard={false}
         teamFlashId={team.flashSuspension?.flashId ?? null} myFlashClaims={team.flashClaims ?? null} onFlashClaimed={() => void refresh()}
-        activeTaskId={team.activeTaskId ?? null} />
+        activeTaskId={team.activeTaskId ?? null} onOpenMessages={openInbox} onAnnouncements={setAnnounced} />
+      {lastHqLine && (
+        <button type="button" onClick={openInbox} data-testid="chat-banner"
+          className="mb-3 flex w-full items-center gap-2 rounded-xl bg-accent/10 border border-accent/40 px-3 py-2 min-h-[48px] text-start">
+          <Icon name="chat" className="w-5 h-5 shrink-0 text-ink-fire" />
+          <span dir="auto" className="flex-1 min-w-0 line-clamp-2 text-sm font-semibold text-zinc-200">{lastHqLine.text}</span>
+          <span className="shrink-0 text-sm font-bold text-ink-fire">{t.flow.read}</span>
+        </button>
+      )}
       <InRunAlerts
         hotZone={state.run.hotZone}
         outOfBounds={team.outOfBounds}
@@ -1253,7 +1360,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <div className="mb-4">
         {activeStage ? (
           <>
-            <MissionClosedNotice runId={session.runId} notice={(team as { closedTaskNotice?: unknown }).closedTaskNotice} />
+            <MissionClosedNotice runId={session.runId} notice={(team as { closedTaskNotice?: unknown }).closedTaskNotice} nextTitle={nextTitle} />
             {/* time-up-screen (race 10.12 debrief #29, מ2 מ17): teams whose mission timed out did not
                 understand what happened and stood still. A full screen now says it plainly and offers
                 the two things to do next: go on, or write to HQ about it. */}
@@ -1335,8 +1442,8 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             )
             : (
               <div className="flex h-full min-h-0 w-full gap-4">
-                <div className="min-w-0 flex-1 h-full overflow-y-auto overflow-x-hidden overscroll-contain px-1 pb-4" data-testid="mission-area">
-                  <div className="mx-auto max-w-2xl">{content}</div>
+                <div className="min-w-0 flex-1 h-full overflow-y-auto overflow-x-hidden overscroll-contain px-1" data-testid="mission-area">
+                  <div className="mx-auto max-w-2xl pb-4">{content}</div>
                 </div>
                 {docked && <div className="flex w-[380px] shrink-0 flex-col h-full min-h-0">{docked}</div>}
               </div>
@@ -1347,7 +1454,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           // while the current mission stays the same, and the sheet must re-fit to show "סיימנו".
           ? <MissionSheet openKey={`${team.activeTaskId ?? ''}|${team.flashSuspension?.flashId ?? ''}`} onHeight={setSheetHeight}
               mapFirst={state.activeStageTasks.some((c) => c.id === team.activeTaskId && c.arrivalPending === true)}>{content}</MissionSheet>
-          : <div className="h-full overflow-y-auto overscroll-contain pb-4" data-testid="mission-area">{content}</div>;
+          : <div className="h-full overflow-y-auto overscroll-contain" data-testid="mission-area"><div className="pb-4">{content}</div></div>;
       })()}
       </div>
     </GameScreen>
@@ -1361,22 +1468,16 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
 // Offline continuity (change: fix-play-offline-continuity): a small non-blocking
 // live-task-close-rules: the organizers closed the mission this team was standing on, and the
 // server already routed it on. Says why the mission vanished, once, until the team taps "got it".
-// mission-time-limit: the same card says a team's own countdown ran out (`kind="timeUp"`).
-function MissionClosedNotice({ runId, notice, kind = 'closed' }: { runId: string; notice: unknown; kind?: 'closed' | 'timeUp' }) {
-  const { t } = useT();
+function MissionClosedNotice({ runId, notice, nextTitle }: { runId: string; notice: unknown; nextTitle?: string | null }) {
   const [, setDismissedAt] = useState(0);
   const read = (key: string) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
   if (!shouldShowClosedNotice(notice, Date.now(), read, runId)) return null;
   const n = notice as ClosedTaskNotice;
-  const dismiss = () => {
-    try { localStorage.setItem(closedNoticeKey(runId, n), '1'); } catch { /* memory only */ }
-    setDismissedAt(Date.now());
-  };
   return (
-    <div dir="auto" className="mb-3 rounded-2xl border border-accent/40 bg-accent/10 p-3 flex items-center gap-3" role="status" data-testid={kind === 'timeUp' ? 'mission-time-up' : 'mission-closed'}>
-      <p className="flex-1 text-sm text-zinc-200">{kind === 'timeUp' ? t.devices.missionTimeUp({ title: n.title }) : t.devices.missionClosed({ title: n.title })}</p>
-      <Button className="shrink-0 !w-auto px-4" onClick={dismiss}>{t.devices.missionClosedOk}</Button>
-    </div>
+    <MissionClosedScreen key={closedNoticeKey(runId, n)} title={n.title} nextTitle={nextTitle} onOk={() => {
+      try { localStorage.setItem(closedNoticeKey(runId, n), '1'); } catch { /* memory only */ }
+      setDismissedAt(Date.now());
+    }} />
   );
 }
 
@@ -1643,6 +1744,18 @@ function useTeamChat(ctx: Session, teamId: string, viewing: boolean) {
 
   const unreadCount = countUnreadChatMessages(messages, seen, myUid);
 
+  // jaffa-race-fixes: a new message from the organizers plays once, unless the chat is on screen.
+  const openedAt = useRef(Date.now());
+  const cued = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const ids = newMessageIds(
+      messages.map((m) => ({ id: m.id, createdAt: m.at, mine: chatMessageSide(m, myUid) !== 'hq' })),
+      { sinceMs: openedAt.current, seen: cued.current },
+    );
+    for (const id of ids) cued.current.add(id);
+    if (ids.length > 0 && !viewing) feedback('alert');
+  }, [messages, myUid, viewing]);
+
   // Mirrors the original ChatSection exactly (change: play-card-simplification
   // regression catch): while the thread is actually being VIEWED — the chat tab
   // is the drawer's open tab — keep the seen marker in step with EVERY arriving
@@ -1657,7 +1770,7 @@ function useTeamChat(ctx: Session, teamId: string, viewing: boolean) {
     setSeen(marker);
   }, [viewing, unreadCount, messages, ctx.runId, teamId]);
 
-  return { unreadCount };
+  return { unreadCount, messages };
 }
 
 // ONE drawer in place of six always-mounted sections (change:
@@ -2081,8 +2194,10 @@ function LeaveMenu({ onLeave, callContact, phones, onHowToPlay, onShare, sharing
 
 function Header({
   game, score, accent, onLeave, powerUpArmed, timeOnly, startedAt, hold, clockFrozenAtMs, onSos, sosBusy,
-  isTestDrive, streak = 0, streakMilestone, progress, howToPlay, onShare, sharing, phones, callContact, hideScore = false,
+  isTestDrive, streak = 0, streakMilestone, progress, howToPlay, onShare, sharing, phones, callContact, hideScore = false, teamNumber = null,
 }: {
+  /** The number the organizers know this team by (change: jaffa-race-fixes). Null before play starts. */
+  teamNumber?: number | null;
   game: MyTeamState['game']; score: number; accent: string; onLeave: () => void; powerUpArmed?: boolean;
   // time_only runs are ranked purely by time and never award points, so the
   // in-run "score" is a permanent 0 that misreads as a total — show a live
@@ -2144,6 +2259,11 @@ function Header({
             {game.branding?.name ?? game.title}
           </div>
           <div className="text-xs text-zinc-500 flex items-center gap-2 flex-wrap">
+            {teamNumber !== null && (
+              <span data-testid="team-number" className="inline-flex items-center rounded-full bg-app-raised border border-glass-border px-2 py-0.5 text-[13px] font-bold text-zinc-200">
+                {t.play.teamNumber({ n: teamNumber })}
+              </span>
+            )}
             {sealed
               ? <span data-testid="test-mode-chip">{t.play.testModeChip}</span>
               : hideScore

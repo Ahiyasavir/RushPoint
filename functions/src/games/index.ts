@@ -45,6 +45,7 @@ import {
   // What a PUBLIC task may say about where it is (change: task-library-map-view).
   publicTaskLocation,
   stripUnsafeDisplayChars,
+  stripUnsafeMultilineText,
   // THE one definition of a tag list (change: game-task-tags). The client parses
   // with the same function, so what the creator sees and what we store cannot
   // diverge — and a client that skips it (or is hostile) still cannot store an
@@ -221,7 +222,7 @@ function sanitizeStagesText(stages: Stage[] | undefined, gameTags?: string[]): S
     tasks: (stage.tasks ?? []).map((task) => ({
       ...task,
       title: clean(task.title) ?? task.title,
-      ...(task.description !== undefined ? { description: clean(task.description) } : {}),
+      ...(task.description !== undefined ? { description: stripUnsafeMultilineText(task.description) } : {}),
       // Task tags (change: game-task-tags) — bounded here rather than trusted, and
       // done inside this pass on purpose: it rebuilds a NEW stages array, and this
       // repo's hard rule is never to dotted-update an element of a stored array.

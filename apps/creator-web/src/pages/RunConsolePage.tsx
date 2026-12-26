@@ -1862,7 +1862,9 @@ export default function RunConsolePage() {
                       <button type="button" onClick={() => openTeamPage(team.id)}
                         aria-label={rc.openTeamAria({ team: team.displayName })}
                         className="text-start text-sm font-semibold text-[--ink-1] underline decoration-dotted underline-offset-4 hover:text-ink-fire min-h-[44px]">
+                        {team.teamNumber ? <span className="me-1.5 inline-block rounded-full bg-[--surface-1] px-2 font-mono text-[13px]">{team.teamNumber}</span> : null}
                         <span dir="auto">{team.displayName}</span>
+                        {team.ready && !team.launched ? <span className="ms-1.5 text-[13px] font-bold text-[#15803D]">{rc.teamReadyChip}</span> : null}
                       </button>
                       <div className="text-[13px] text-[--ink-3]">
                         {team.removed === true && <span className="font-semibold text-ink-alert">{rc.teamRemovedBadge}{' · '}</span>}

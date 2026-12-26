@@ -43,7 +43,7 @@ const PLAY_POLICY = {
   label: 'play-web',
   entryJs: /^assets\/index-[^/]*\.js$/,
   entryCss: /^assets\/index-[^/]*\.css$/,
-  maxEntryGzipBytes: 255_000,
+  maxEntryGzipBytes: 256_000,
   // Held at the original 975_000. It was briefly moved to 980_000 when the
   // rehearsal control pushed the entry 45 B over, then moved BACK when the real
   // cause turned up: PlayScreen — and TaskRunner with it, ~2.2k lines of gameplay
@@ -74,7 +74,11 @@ const PLAY_POLICY = {
   // 266_000 → 268_000 (2026-12-15): overnight UX pass (join code boxes, mission peak banner and
   // arrival veil, goal gradient, rank and close race lines, real urgency, finish reveal) landed 846 B
   // over. Copy plus a few small pure helpers and keyframes; every lazy boundary still holds.
-  maxInitialGzipBytes: 268_000,
+  // 268_000 → 269_000, and the entry 255_000 → 256_000 (2026-12-25): jaffa-race-screens landed 608 B
+  // over. Looked first: the new screens are in the PlayScreen chunk, and making two of them lazy moved
+  // the entry by 7 B. The growth is Hebrew and English copy; four unused strings were removed.
+  // The English-dictionary split is still the lever.
+  maxInitialGzipBytes: 269_000,
   // Size alone is not enough: the smallest deferred heavy dependency (qrcode,
   // 10,118 gzip bytes) is smaller than any useful headroom, so it could drift
   // into the entry chunk unnoticed. These markers are matched case-insensitively

@@ -7,6 +7,7 @@ import { feedback } from '../lib/sound';
 import { db } from '../services/firebase';
 import { translations } from '../i18n';
 import { haptic } from '../lib/haptics';
+import { newMessageIds } from '../lib/messageCue';
 import { boardTimeSeconds, formatDuration } from '../lib/boardTime';
 import { TAP_INLINE } from '../lib/interaction';
 import { loadDismissed, saveDismissed } from '../lib/dismissedAnnouncements';
@@ -62,8 +63,12 @@ interface FlashDoc { id: string; title: string; titleHe?: string; description?: 
 // the map/task card so it never covers the active mission UI.
 export default function LiveOps({
   ctx, leaderboard, myTeamId, lang = 'en', timeOnly = false, showBoard = true, teamFlashId = null, myFlashClaims = null, onFlashClaimed,
-  activeTaskId = null,
+  activeTaskId = null, onOpenMessages, onAnnouncements,
 }: {
+  /** jaffa-race-screens: open the messages screen. With it, only the newest message shows here. */
+  onOpenMessages?: () => void;
+  /** Every announcement this team may read, dismissed ones too, for the messages screen. */
+  onAnnouncements?: (list: { id: string; text: string; createdAt?: string }[]) => void;
   /** The team's current mission: a "the staff sent you to X" notice shows only while X is current. */
   activeTaskId?: string | null;
   ctx: Ctx;
@@ -217,6 +222,23 @@ export default function LiveOps({
     return true;
   });
 
+  const isMessage = (a: AnnouncementDoc) => a.kind !== 'score' && a.kind !== 'forceAssign';
+  const report = useRef(onAnnouncements);
+  report.current = onAnnouncements;
+  useEffect(() => {
+    report.current?.(announcements.filter((a) => isMessage(a) && announcementVisibleTo(a, myTeamId))
+      .map((a) => ({ id: a.id, text: (lang === 'he' && a.messageHe ? a.messageHe : a.message) ?? '', createdAt: a.createdAt })));
+  }, [announcements, myTeamId, lang]);
+  const newestMessage = liveAnnouncements.find(isMessage)?.id;
+  function openMessages() {
+    setDismissed((prev) => {
+      const next = new Set([...prev, ...liveAnnouncements.filter(isMessage).map((a) => a.id)]);
+      saveDismissed(runId, next);
+      return next;
+    });
+    onOpenMessages?.();
+  }
+
   function dismiss(id: string) {
     setDismissed((prev) => {
       const next = new Set(prev).add(id);
@@ -242,6 +264,15 @@ export default function LiveOps({
       const createdMs = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       if (createdMs > mountedAt.current) haptic((a.delta ?? 0) >= 0 ? 'success' : 'warn');
     }
+  }, [liveAnnouncements]);
+
+  // jaffa-race-fixes: an organizer's message plays once. Score notices keep their own buzz above.
+  const cued = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const ids = newMessageIds(liveAnnouncements.filter((a) => a.kind !== 'score'), { sinceMs: mountedAt.current, seen: cued.current });
+    if (ids.length === 0) return;
+    for (const id of ids) cued.current.add(id);
+    feedback('alert');
   }, [liveAnnouncements]);
 
   const hasBanners = liveAnnouncements.length > 0 || liveFlashes.length > 0;
@@ -274,6 +305,17 @@ export default function LiveOps({
               </div>
               <button aria-label={translations[lang].liveOps.dismiss} className={`text-zinc-500 text-xs shrink-0 ${TAP_INLINE}`} onClick={() => dismiss(a.id)}>✕</button>
             </div>
+          );
+        }
+        if (onOpenMessages && isMessage(a)) {
+          if (a.id !== newestMessage) return null;
+          return (
+            <button key={a.id} type="button" onClick={openMessages} data-testid="message-banner"
+              className="flex w-full items-center gap-2 rounded-xl bg-accent/10 border border-accent/40 px-3 py-2 min-h-[48px] text-start">
+              <Icon name="megaphone" className="w-5 h-5 shrink-0 text-ink-fire" />
+              <span dir="auto" className="flex-1 min-w-0 line-clamp-2 text-sm font-semibold text-zinc-200">{lang === 'he' && a.messageHe ? a.messageHe : a.message}</span>
+              <span className="shrink-0 text-sm font-bold text-ink-fire">{translations[lang].flow.read}</span>
+            </button>
           );
         }
         return (

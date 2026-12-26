@@ -304,6 +304,9 @@ export interface RunRecapResult extends RunRecap { title: string; runStatus: str
 export interface RunTeamRow {
   id: string;
   displayName: string;
+  /** The number given when play started; null before that (change: jaffa-race-fixes). */
+  teamNumber?: number | null;
+  ready?: boolean;
   memberNames: string[];
   memberCount: number;
   status: string;

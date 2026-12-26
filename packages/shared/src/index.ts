@@ -110,6 +110,8 @@ export * from './hiddenTask';
 // Skipping ONE mission for ONE team (change: skip-single-task) — the decision that
 // keeps the skip inside the stage and keeps the stage winnable afterwards.
 export * from './taskSkip';
+export * from './teamNumber';
+export * from './missionText';
 export * from './skipPreview';
 export * from './teamRewind';
 export * from './scoreLedger';

@@ -78,10 +78,10 @@ export default function AddFriendsCard({ team, ctx, always = false }: {
         <p className="text-sm text-zinc-300 leading-snug">{t.devices.friendsSub}</p>
       </div>
 
-      <div className="mx-auto w-[220px] h-[220px] rounded-2xl bg-white p-2 border-2 border-[#0F766E]/30 shadow-sm grid place-items-center">
+      <div className="mx-auto w-[184px] h-[184px] rounded-2xl bg-white p-2 border-2 border-[#0F766E]/30 shadow-sm grid place-items-center">
         {qr
-          ? <img src={qr} alt={t.devices.friendsQrAlt} width={204} height={204} className="w-[204px] h-[204px]" />
-          : <div className="w-[204px] h-[204px] rounded-xl bg-app-raised animate-pulse" aria-hidden="true" />}
+          ? <img src={qr} alt={t.devices.friendsQrAlt} width={168} height={168} className="w-[168px] h-[168px]" />
+          : <div className="w-[168px] h-[168px] rounded-xl bg-app-raised animate-pulse" aria-hidden="true" />}
       </div>
 
       <a href={whatsappShareUrl(t.devices.friendsShareText, joinLink)} target="_blank" rel="noopener noreferrer"

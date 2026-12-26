@@ -380,7 +380,7 @@ function assertTaskPayloadAllowlisted(label, task) {
 // attention signals are asserted PRESENT separately below, because an allowlist
 // alone cannot catch a field being silently dropped.
 const ALLOWED_RUN_TEAM_ROW_KEYS = new Set([
-  'id', 'displayName', 'memberNames', 'memberCount', 'status', 'score',
+  'id', 'displayName', 'teamNumber', 'ready', 'memberNames', 'memberCount', 'status', 'score',
   'bonusPenalty', 'completedStages', 'pendingReviews', 'activeStageOrder',
   'finished', 'launched', 'startedAt', 'finishedAt', 'outOfBounds',
   // run-console-attention: three freshness/attention clocks. None is a position
@@ -12891,6 +12891,15 @@ async function main() {
           coordinates: { lat: 0, lng: 0 }, difficulty: 2, estimatedMinutes: 1, pointValue: 50, maxConcurrentTeams: 3 },
       ] }],
     });
+    // jaffa-race-fixes: saving a game must not glue a mission's paragraphs together.
+    {
+      const { gameId: pgId } = await creator.call('createGame', { title: 'Paragraphs', mode: 'individual' });
+      await creator.call('updateGame', { gameId: pgId, stages: [{ id: 'p-s', order: 0, title: 'S', isFinal: true, tasks: [
+        { id: 'p-a', title: 'A', description: 'one\n\ntwo', type: 'field', triggerMode: 'instant', coordinates: { lat: 0, lng: 0 },
+          difficulty: 1, estimatedMinutes: 1, pointValue: 10, maxConcurrentTeams: 3 }] }] });
+      const saved = (await creator.getDocAt(`users/${OWNER}/games/${pgId}`)).data?.stages?.[0]?.tasks?.[0]?.description;
+      check('mission text: paragraphs survive a save', saved === 'one\n\ntwo', JSON.stringify(saved));
+    }
     const { runId: sr, accessCode: sc } = await creator.call('launchRun', { gameId: sg });
     const S = { ownerUid: OWNER, gameId: sg, runId: sr };
     const sRunPath = `users/${OWNER}/games/${sg}/runs/${sr}`;
@@ -13029,6 +13038,60 @@ async function main() {
     const counts2 = (await creator.getDocAt(`users/${OWNER}/games/${sg}/runs/${sr2}`)).data?.taskCounts ?? {};
     check('skip-all: every station counter is back to zero (no leaked capacity)',
       Object.values(counts2).every((n) => (n ?? 0) === 0), JSON.stringify(counts2));
+
+    // ── jaffa-race-fixes: the operator skips a mission the team is NOT on. The one it IS on must
+    //    stay on the phone. It used to vanish: activeTaskId was cleared for every skip.
+    {
+      const { runId: sr4, accessCode: sc4 } = await creator.call('launchRun', { gameId: sg });
+      const S4 = { ownerUid: OWNER, gameId: sg, runId: sr4 };
+      const first4 = makeParty('skipOther1');
+      const second4 = makeParty('skipOther2');
+      for (const [p, name] of [[first4, 'Eagles'], [second4, 'Foxes']]) {
+        await signInAnonymously(p.auth);
+        await p.call('joinRun', { code: sc4, displayName: name });
+      }
+      // jaffa-race-screens: "we are ready" reaches the organizer, and only the team itself may say it.
+      await first4.call('setTeamReady', S4);
+      const readyRows = (await creator.call('listRunTeams', { gameId: sg, runId: sr4 }))?.teams ?? [];
+      check('team-ready: only the team that said so is ready', JSON.stringify(readyRows.map((r) => [r.displayName, r.ready]).sort()) === '[["Eagles",true],["Foxes",false]]',
+        JSON.stringify(readyRows.map((r) => [r.displayName, r.ready])));
+      const outsider4 = makeParty('readyOutsider');
+      await signInAnonymously(outsider4.auth);
+      let outsiderRefused = false;
+      try { await outsider4.call('setTeamReady', S4); } catch { outsiderRefused = true; }
+      check('team-ready: someone with no team is refused', outsiderRefused);
+      await creator.call('startTeams', { gameId: sg, runId: sr4 });
+      const teamDoc4 = async (p) => (await creator.getDocAt(`users/${OWNER}/games/${sg}/runs/${sr4}/teams/${p.auth.currentUser.uid}`)).data ?? {};
+      const uid4 = first4.auth.currentUser.uid;
+      const holding = (await teamDoc4(first4)).activeTaskId;
+      const other = ['sk-a', 'sk-b', 'sk-c'].find((id) => id !== holding);
+      const res4 = await creator.call('skipTaskForTeam', { ...S4, teamId: uid4, taskId: other, reason: 'closed' });
+      check('skip-other: the requested mission is the one skipped', res4?.taskId === other, JSON.stringify(res4));
+      const seen4 = (await first4.call('getMyTeamState', { code: sc4 }))?.team;
+      check('skip-other: the team still holds the mission it was on', !!holding && seen4?.activeTaskId === holding,
+        JSON.stringify({ holding, now: seen4?.activeTaskId }));
+      check('skip-other: no "closed" screen for a mission the team was not on', !seen4?.closedTaskNotice, JSON.stringify(seen4?.closedTaskNotice));
+      const counts4 = (await creator.getDocAt(`users/${OWNER}/games/${sg}/runs/${sr4}`)).data?.taskCounts ?? {};
+      const held2 = (await teamDoc4(second4)).activeTaskId;
+      check('skip-other: the held station slot is kept, once',
+        (counts4[holding] ?? 0) === (held2 === holding ? 2 : 1), JSON.stringify(counts4));
+      check('team-number: numbers follow the join order and reach the player',
+        seen4?.teamNumber === 1 && (await teamDoc4(second4)).teamNumber === 2, JSON.stringify(seen4?.teamNumber));
+      const rows4 = (await creator.call('listRunTeams', { gameId: sg, runId: sr4 }))?.teams ?? [];
+      check('team-number: the organizer list carries it',
+        rows4.find((r) => r.id === uid4)?.teamNumber === 1, JSON.stringify(rows4.map((r) => [r.displayName, r.teamNumber])));
+      await first4.call('completeTask', { ...S4, taskId: holding });
+      check('skip-other: the kept mission can be completed',
+        (await teamDoc4(first4)).stages?.[0]?.tasks?.find((t) => t.taskId === holding)?.status === 'completed');
+      const uid42 = second4.auth.currentUser.uid;
+      const heldNow = (await teamDoc4(second4)).activeTaskId;
+      await creator.call('skipTaskForTeam', { ...S4, teamId: uid42, reason: 'closed' });
+      const told = (await second4.call('getMyTeamState', { code: sc4 }))?.team;
+      check('skip-held: the team is told which mission was closed, and has a next one',
+        told?.closedTaskNotice?.taskId === heldNow && !!told.closedTaskNotice.title && !!told.activeTaskId && told.activeTaskId !== heldNow,
+        JSON.stringify([heldNow, told?.closedTaskNotice, told?.activeTaskId]));
+      await creator.call('finalizeRun', { gameId: sg, runId: sr4 });
+    }
 
     // ── A finished run refuses further skips (same rule as every grading path).
     await creator.call('finalizeRun', { gameId: sg, runId: sr2 });

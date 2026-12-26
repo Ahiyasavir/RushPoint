@@ -414,6 +414,7 @@ export const transferController = callable<
   { ok: boolean; controllerUid: string }
 >('transferController');
 
+export const setTeamReady = callable<Ctx, { ok: boolean }>('setTeamReady');
 export const claimController = callable<Ctx, { ok: boolean; controllerUid: string }>('claimController');
 
 // ── Post-game feedback (change: post-game-feedback) ──

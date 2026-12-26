@@ -136,7 +136,7 @@ export {
   createTrackable, getRunTrackables, pickUpTrackable, dropTrackable,
   startInstantPlay,
   createZone, deleteZone, getRunZones, captureZone,
-  joinTeamAsDevice, transferController, claimController,
+  joinTeamAsDevice, transferController, claimController, setTeamReady,
   logRunEvents, exportRunEvents,
   contributeToTask,
   submitRunFeedback, getRunFeedbackSummary,

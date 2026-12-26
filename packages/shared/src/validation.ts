@@ -133,6 +133,12 @@ export function stripUnsafeDisplayChars(value: string): string {
   return value.replace(UNSAFE_DISPLAY_CHARS, '');
 }
 
+/** The same strip for long text that keeps its paragraphs (change: jaffa-race-fixes). A line break
+ *  is a control character too, so saving a game glued every mission's paragraphs together. */
+export function stripUnsafeMultilineText(value: string): string {
+  return value.replace(/\r\n?/g, '\n').split('\n').map(stripUnsafeDisplayChars).join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
 // ─── Structural winnability guard (wave-j J2/J3/J4) ───────────────────────────
 // The single SOURCE of the "a broken game can't be saved or published" rule,
 // mirroring launchRun's launch-time defense (functions/src/runs/index.ts) so a

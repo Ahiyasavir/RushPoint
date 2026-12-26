@@ -35,3 +35,11 @@ export function parseStationQrPayload(text: string | null | undefined): string |
   const code = text.slice(STATION_QR_PREFIX.length).trim();
   return code === '' ? null : code;
 }
+
+/**
+ * Something WAS read, and it is not a station code (change: jaffa-race-fixes). The scanner says so
+ * instead of staying silent. A blank read is a camera glitch, not a code, so it is not foreign.
+ */
+export function isForeignQr(text: string | null | undefined): boolean {
+  return typeof text === 'string' && text.trim() !== '' && parseStationQrPayload(text) === null;
+}

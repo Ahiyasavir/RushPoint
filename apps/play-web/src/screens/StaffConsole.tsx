@@ -52,7 +52,7 @@ import { TAP_TARGET } from '../lib/interaction';
 import StaffQuickBar from '../components/StaffQuickBar';
 import StaffFollowedStrip, { type StaffFollowedCard } from '../components/StaffFollowedStrip';
 import { useFollowedTeams } from '../lib/useFollowedTeams';
-import { followedTeamStatus, followedTeamAction, sortFollowedFirst } from '@rushpoint/shared';
+import { followedTeamStatus, followedTeamAction, sortFollowedFirst, teamNumberOf } from '@rushpoint/shared';
 import { hqSenderLabel } from '@rushpoint/shared';
 import { mergeOpenedThreads, isMyThread, pickableTeams } from '../lib/staffChatThreads';
 import StaffRoutePanel from '../components/StaffRoutePanel';
@@ -117,6 +117,9 @@ interface Alert {
 interface TeamRow {
   id: string;
   displayName: string;
+  /** The number given when play started (change: jaffa-race-fixes). */
+  teamNumber?: number | null;
+  ready?: boolean;
   score: number;
   held?: boolean;
   heldReason?: string;
@@ -375,6 +378,8 @@ function StaffDashboard({ staff, onSignOut }: { staff: StaffSession; onSignOut: 
       snap.forEach((doc) => {
         const td = doc.data() as {
           displayName?: string;
+          teamNumber?: number;
+          readyAt?: string;
           score?: number;
           held?: boolean;
           heldReason?: string;
@@ -403,6 +408,8 @@ function StaffDashboard({ staff, onSignOut }: { staff: StaffSession; onSignOut: 
         teamRows.push({
           id: doc.id,
           displayName: td.displayName ?? doc.id,
+          teamNumber: teamNumberOf(td),
+          ready: typeof td.readyAt === 'string' && td.launched !== true,
           score: td.score ?? 0,
           held: td.held === true,
           heldReason: td.heldReason,
@@ -933,7 +940,11 @@ function StaffDashboard({ staff, onSignOut }: { staff: StaffSession; onSignOut: 
                         <button type="button" onClick={() => setOpenTeamId(tm.id)} aria-label={t.staff.desk.openTeam(tm.displayName)}
                           data-testid="staff-team-tile" className="block w-full rounded-xl px-3 py-2 pe-10 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
                           <div className="flex items-baseline justify-between gap-2">
-                            <span dir="auto" className="truncate text-sm font-semibold text-zinc-100">{tm.displayName}</span>
+                            <span className="flex min-w-0 items-baseline gap-1.5">
+                              {tm.teamNumber ? <span className="shrink-0 rounded-full bg-app-raised px-2 font-mono text-[13px] font-bold text-zinc-200">{tm.teamNumber}</span> : null}
+                              <span dir="auto" className="truncate text-sm font-semibold text-zinc-100">{tm.displayName}</span>
+                              {tm.ready ? <span className="shrink-0 text-[13px] font-bold text-[#15803D]">{t.flow.readyChip}</span> : null}
+                            </span>
                             <span className="shrink-0 font-mono text-sm font-bold text-ink-fire">{tm.score}</span>
                           </div>
                           <div className="mt-1 flex min-h-[22px] items-center gap-1.5 text-[12px] text-zinc-500">

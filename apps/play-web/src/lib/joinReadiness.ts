@@ -29,8 +29,10 @@
 // localized sentence to say. Total — every input shape yields a verdict, nothing
 // throws.
 
+import { isNumberOnlyName } from '@rushpoint/shared';
+
 /** A required input the join form collects, in the order it appears on screen. */
-export type JoinRequirement = 'teamName' | 'memberName' | 'field';
+export type JoinRequirement = 'teamName' | 'numberOnlyName' | 'memberName' | 'field';
 
 export interface JoinReadinessInput {
   /** True for solo/individual mode, where there is no team name and one name row. */
@@ -75,12 +77,14 @@ export function joinReadiness(input: JoinReadinessInput): JoinReadiness {
   const members = Array.isArray(input.members) ? input.members : [];
   const hasMember = members.some((m) => !blank(m));
   const needsTeamName = !input.isSolo && blank(input.teamName);
+  // jaffa-race-fixes: "1" and "team one" get mixed up with the numbers the server gives.
+  const numberName = !input.isSolo && isNumberOnlyName(input.teamName);
   const emptyFieldIds = Array.isArray(input.emptyFieldIds)
     ? input.emptyFieldIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
     : [];
 
   const missingIds: string[] = [];
-  if (needsTeamName) missingIds.push('teamName');
+  if (needsTeamName || numberName) missingIds.push('teamName');
   if (!hasMember) missingIds.push(MEMBER_NAME_FIELD_ID);
   for (const id of emptyFieldIds) if (!missingIds.includes(id)) missingIds.push(id);
 
@@ -90,6 +94,6 @@ export function joinReadiness(input: JoinReadinessInput): JoinReadiness {
 
   // Visual order, so the focus jump is always forward from where the player is
   // looking rather than bouncing back up past fields they already filled.
-  const reason: JoinRequirement = needsTeamName ? 'teamName' : !hasMember ? 'memberName' : 'field';
+  const reason: JoinRequirement = needsTeamName ? 'teamName' : numberName ? 'numberOnlyName' : !hasMember ? 'memberName' : 'field';
   return { ready: false, missingIds, focusId: missingIds[0] ?? null, reason };
 }

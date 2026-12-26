@@ -212,7 +212,9 @@ import { shouldFeedTask } from '../feedVisibility';
 import { applyStageCompletion } from './helpers';
 // Skipping ONE mission for ONE team (change: skip-single-task): the pure decision
 // plus the durable trail every privileged override leaves.
-import { planTaskSkip } from '@rushpoint/shared';
+import {
+  planTaskSkip, activeTaskIdAfterSkip, assignTeamNumbers, teamNumberOf,
+} from '@rushpoint/shared';
 import {
   writeAuditLog, auditBestEffort, AUDIT_TASK_SKIPPED,
   AUDIT_TEAM_HELD, AUDIT_TEAM_RESUMED, AUDIT_TEAM_REMOVED, AUDIT_TEAM_RESTORED, AUDIT_TEAM_RENAMED,
@@ -1359,6 +1361,9 @@ export const startTeams = loggedCallable('startTeams', async (data, context) => 
   const heldForMembers = ready.filter((w) => teamShouldWaitForMembers(w, game));
   const targets = membersReady.map((w) => w.doc);
 
+  // jaffa-race-fixes: every starting team gets its number, in join order.
+  const teamNumbers = assignTeamNumbers(teamsSnap.docs.map((d) => ({ ...(d.data() as RunTeam), id: d.id })), targets.map((d) => d.id));
+
   const batch = db.batch();
   for (const doc of targets) {
     // A team's stages were built when it REGISTERED (joinRun). One that has not played yet
@@ -1372,7 +1377,10 @@ export const startTeams = loggedCallable('startTeams', async (data, context) => 
       ...s,
       ...(i === 0 ? { startedAt: now } : {}),
     }));
-    batch.update(doc.ref, { launched: true, startedAt: now, status: 'active', stages, updatedAt: now });
+    batch.update(doc.ref, {
+      launched: true, startedAt: now, status: 'active', stages, updatedAt: now,
+      ...(teamNumbers[doc.id] ? { teamNumber: teamNumbers[doc.id] } : {}),
+    });
   }
   await batch.commit();
 
@@ -2370,7 +2378,10 @@ export const skipTaskForTeam = loggedCallable('skipTaskForTeam', async (data, co
         }]),
       } : {}),
       ...(allDone ? { status: 'finished', finishedAt: now } : {}),
-      activeTaskId: null,
+      // jaffa-race-fixes: skipping a mission the team is not on must not take away the one it is on.
+      activeTaskId: activeTaskIdAfterSkip(stages, team.activeTaskId),
+      // jaffa-race-screens: the mission this team was standing on is gone, so its phone says so.
+      ...(targetId === team.activeTaskId && !allDone ? { closedTaskNotice: { taskId: targetId, title: taskTitle, at: now } } : {}),
       updatedAt: now,
     });
   });
@@ -5311,6 +5322,8 @@ export const listRunTeams = loggedCallable('listRunTeams', async (data, context)
     return {
       id: t.id,
       displayName: t.displayName,
+      teamNumber: teamNumberOf(t),
+      ready: typeof t.readyAt === 'string',
       memberNames: t.memberNames ?? [],
       memberCount: t.memberCount ?? 1,
       status: t.status,
@@ -5792,6 +5805,28 @@ export const claimController = loggedCallable('claimController', async (data, co
     await recordRunEvent(claimCtx, 'controller.claimed', { teamId: teamRef.id, deviceUid: uid, data: { fromUid } });
   }
   return { ok: true, controllerUid: uid };
+});
+
+// jaffa-race-screens: "we are ready" on the waiting screen. Any phone of the team, once, before the
+// start. Information for the organizer: nothing waits for it.
+export const setTeamReady = loggedCallable('setTeamReady', async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
+  const uid = context.auth.uid;
+  await enforceRateLimit(uid, 'setTeamReady');
+  const { ownerUid, gameId, runId, code } = data as { ownerUid?: string; gameId?: string; runId?: string; code?: string };
+  const { teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(teamRef);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
+    const team = snap.data() as RunTeam;
+    if (!attachedDeviceUids(team).includes(uid)) {
+      throw new functions.https.HttpsError('permission-denied', 'Not part of this team');
+    }
+    if (team.removed === true || team.launched || team.readyAt) return;
+    const now = new Date().toISOString();
+    tx.update(teamRef, { readyAt: now, updatedAt: now });
+  });
+  return { ok: true };
 });
 
 // Assign the next unassigned task within the team's active stage. Single-task

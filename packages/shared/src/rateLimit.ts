@@ -272,6 +272,7 @@ export const RATE_LIMITS: Record<string, RateBudget> = {
   contributeToTask: { max: 60, windowMs: MIN },
   transferController: { max: 20, windowMs: MIN },
   claimController: { max: 20, windowMs: MIN },
+  setTeamReady: { max: 20, windowMs: MIN },
   // run-event-log: a phone flushes its diagnostics in batches of <= 50, so 20 flushes a
   // minute is far above anything honest and still bounds a flood.
   logRunEvents: { max: 20, windowMs: MIN },

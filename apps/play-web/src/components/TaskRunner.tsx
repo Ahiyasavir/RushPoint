@@ -39,6 +39,7 @@ import {
 } from '../lib/timeLimitCountdown';
 import { backgroundMedia } from '../services/backgroundMedia';
 import { compressImageWithReport, warnsSlowUpload } from '../lib/imageResize';
+import { nextTurns, rotatePhoto } from '../lib/rotatePhoto';
 import {
   canSwitchCamera, initialFacing, planCameraSwitch, readCameraChoice, shouldMirror, writeCameraChoice,
   type Facing,
@@ -72,6 +73,9 @@ import { nearMissFromError } from '../lib/nearMissCopy';
 import { Working } from './Working';
 import { capturePosterFrame, posterTaskId } from '../lib/posterFrame';
 import PhotoViewfinder from './PhotoViewfinder';
+import FullSheet from './FullSheet';
+import MissionText from './MissionText';
+import HintOffer from './HintOffer';
 import { estimateUploadEta, etaLabel, readUplinkSample, uplinkPrior, type EtaLabel } from '../lib/uploadEta';
 import { currentPrior, localStorageOrNull, useUploadEta } from '../hooks/useUploadEta';
 import { LoadingView } from './LoadingView';
@@ -141,6 +145,11 @@ function TaskMediaGallery({ media }: { media: TaskMedia[] }) {
     </div>
   );
 }
+
+// The main button stays at the bottom of the screen while a long mission scrolls behind it (change:
+// jaffa-race-screens; in Jaffa "take a photo" sat below the fold). It sticks inside the mission CARD, so
+// every wrapper between it and the card must be `display: contents`.
+const DOCK = 'sticky bottom-0 z-10 -mx-5 mt-3 px-5 pt-4 pb-3 rounded-b-2xl bg-gradient-to-t from-white from-75% to-white/0';
 
 export default function TaskRunner({ session, state, stage, onChanged, role = 'sender', senderName, onTakeOver, onOpenChat, onCompletionPending }: {
   session: Session; state: MyTeamState; stage: RunStageRecord; onChanged: () => void;
@@ -1660,7 +1669,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
       {readOnly ? (
         <ViewerCard senderName={senderName} onTakeOver={onTakeOver} />
       ) : (
-        <div className="mt-5">
+        <div className={DOCK}>
           <Button disabled={frozen} onClick={checkArrival} data-testid="task-check-arrival">
             {task.locationHidden ? t.task.checkArrival : t.task.imHere}
           </Button>
@@ -1676,7 +1685,8 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
         </div>
       )}
 
-        {(slot === 'offer' || slot === 'offerFree') && (
+        {slot === 'offer' && <HintOffer key={`hint-${task.id}`} label={hintButtonLabel(t, task)} cost={task.hintPenalty ?? 25} disabled={frozen} onReveal={() => { void revealHint(); }} />}
+        {slot === 'offerFree' && (
           <div className="mt-3">
             <button onClick={() => { void revealHint(); }} disabled={frozen}
               aria-label={hintButtonLabel(t, task)}
@@ -1729,6 +1739,9 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
       needsReview: task.smart?.autoApprove !== true && state.run.autoApproveAllMedia !== true,
     })
     : null;
+  // The missions whose main button is docked: a check-in, and a photo that is not already waiting for review.
+  const isPhotoMission = isMediaMission && task.smart?.captureKind !== 'audio' && task.smart?.captureKind !== 'video';
+  const docksAction = task.type === 'field' || task.type === 'self_report' || (isPhotoMission && !showWaitingCard);
   return (
     // Keyed per mission (and apart from the sealed card), so a new mission enters with a short
     // reveal (overnight UX P6) and the arrival moment can sit over the opened one (P5).
@@ -1773,7 +1786,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
           {reward.afterApproval && <span>{t.task.rewardAfterApproval}</span>}
         </p>
       )}
-      {task.description && <p dir="auto" className="text-zinc-300 text-base leading-relaxed mb-3">{task.description}</p>}
+      {task.description && <MissionText key={`text-${task.id}`} text={task.description} />}
       {task.media && task.media.length > 0 && <TaskMediaGallery media={task.media} />}
       {task.smart?.longInstructions && <p dir="auto" className="text-zinc-300 text-base mb-3">{task.smart.longInstructions}</p>}
 
@@ -1905,15 +1918,20 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
           </div>
         </div>
       )}
+      {slot === 'offer' && !isViewer && (
+        <HintOffer key={`hint-${task.id}`} label={hintButtonLabel(t, task)} cost={task.hintPenalty ?? 25} disabled={frozen} onReveal={() => { void revealHint(); }} />
+      )}
       {readOnly && <ViewerCard senderName={senderName} onTakeOver={onTakeOver} />}
-      {!readOnly && <div className="mt-5">
+      {!readOnly && <div className={docksAction ? 'contents' : 'mt-5'}>
         {task.type === 'field' || task.type === 'self_report' ? (
           <>
-            <Button disabled={frozen} loading={busy} onClick={field} data-testid="task-field-checkin">
-              {task.type === 'self_report'
-                ? t.task.markComplete
-                : task.locationHidden ? t.task.hiddenCheckIn : t.task.imHere}
-            </Button>
+            <div className={DOCK}>
+              <Button disabled={frozen} loading={busy} onClick={field} data-testid="task-field-checkin">
+                {task.type === 'self_report'
+                  ? t.task.markComplete
+                  : task.locationHidden ? t.task.hiddenCheckIn : t.task.imHere}
+              </Button>
+            </div>
             {/* GPS-denied escape hatch — same affordance as the geofence/blocked
                 cards. Only appears once a located check-in has failed on GPS
                 (fieldGpsFailed is never set for locationless / self_report tasks,
@@ -2054,7 +2072,7 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
       <MissionExtras
         key={`extras-${task.id}`}
         hasLocation={!!navigationTarget(task)}
-        hasHint={slot === 'offer' || slot === 'offerFree'}
+        hasHint={slot === 'offerFree'}
         hintFree={!!task.hintFreeNow}
         canRequestHelp={fieldGpsFailed}
         helpSent={helpAlreadySent(helpSentFor, task.id)}
@@ -2574,6 +2592,7 @@ function CodeEntry({ busy, label, prefill, verdict = null, wrongNonce = 0, onSub
     return (
       <Suspense fallback={<LoadingView className="h-64 rounded-2xl bg-app-raised" messages={[t.task.scannerOpeningA, t.task.scannerOpeningB]} />}>
         <QrScanner
+          codeLabel={label}
           onClose={() => setScanning(false)}
           onDecode={(scanned) => { setCode(scanned); setScanning(false); onSubmit(scanned); }}
         />
@@ -3364,6 +3383,8 @@ function PhotoEntry({ busy, working, onSubmit, restored, onCaptured, selfie = fa
       if (warnsSlowUpload(report)) setWarn(t.task.photoNotCompressed);
       const compressed = new File([report.blob], `photo-${Date.now()}.jpg`, { type: report.blob.type || 'image/jpeg' });
       setFile(compressed);
+      setReview(true);
+      unrotated.current = { photo: compressed, turns: 0 };
       // Hand it up BEFORE anything else can unmount this component. A NEW capture also
       // invalidates any upload already made for this mission, which is what stops a
       // retry from submitting the picture the player just replaced.
@@ -3375,6 +3396,38 @@ function PhotoEntry({ busy, working, onSubmit, restored, onCaptured, selfie = fa
       // indistinguishable from "the camera did nothing". Say it failed.
       console.error('[rp:photo] capture failed', err);
       setFileErr(t.task.photoCaptureFailed);
+    }
+  }
+
+  // jaffa-race-fixes. Turned from the photo as captured, so repeated taps cost no quality. A turned
+  // photo is a new capture to everything above (upload, retry), exactly like a retake.
+  const unrotated = useRef<{ photo: File; turns: number } | null>(null);
+  const [rotating, setRotating] = useState(false);
+  // jaffa-race-screens: a NEW photo opens on a full screen of its own, so the team looks before it
+  // sends. A photo handed back after a remount does not: the card may have something to say first.
+  const [review, setReview] = useState(false);
+  // A send that ended with the photo still here did not go through; the reason is on the card behind.
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (wasWorking.current && !working) setReview(false);
+    wasWorking.current = working;
+  }, [working]);
+  async function rotate() {
+    const from = unrotated.current ?? (file ? { photo: file, turns: 0 } : null);
+    if (!from || rotating) return;
+    setRotating(true); setFileErr('');
+    try {
+      const turns = nextTurns(from.turns);
+      const turned = await rotatePhoto(from.photo, turns);
+      unrotated.current = { photo: from.photo, turns };
+      setFile(turned);
+      onCaptured(turned);
+      setPreviewUrl(URL.createObjectURL(turned));
+    } catch (err) {
+      console.error('[rp:photo] rotate failed', err);
+      setWarn(t.task.rotateFailed);
+    } finally {
+      setRotating(false);
     }
   }
 
@@ -3390,7 +3443,7 @@ function PhotoEntry({ busy, working, onSubmit, restored, onCaptured, selfie = fa
   // It stays enabled and ANSWERS. The server re-validates everything anyway, so the
   // worst a press can do is produce a sentence naming what is missing.
   const submitBlocker: '' | 'busy' | 'fileErr' =
-    busy ? 'busy' : fileErr ? 'fileErr' : '';
+    busy || rotating ? 'busy' : fileErr ? 'fileErr' : '';
   // Take / retake. ONE place, rendered at the top while there is no photo (it IS
   // the next action) and after send once there is one, so on a 375px phone the
   // preview cannot push send below the fold under two retake buttons.
@@ -3411,24 +3464,21 @@ function PhotoEntry({ busy, working, onSubmit, restored, onCaptured, selfie = fa
       </Button>
     )
   );
-  return (
-    <div className="space-y-3">
-      {/* Visually hidden, NOT `display:none`: on Android a `display:none` capture
-          input can fail to fire `change` at all when the camera returns, which is
-          one of the four ways this screen used to lose a photo in silence. */}
-      <input ref={inputRef} type="file" accept="image/*" capture={selfie ? 'user' : 'environment'} onChange={pickFile}
-        data-testid="photo-file" tabIndex={-1} aria-hidden="true"
-        className="absolute w-px h-px opacity-0 pointer-events-none -z-10" />
-      {!file && captureControls}
-      {viewfinder && (
-        <PhotoViewfinder selfie={selfie} runId={runId}
-          onShot={(file) => { setViewfinder(false); void acceptPhoto(file); }}
-          onClose={() => setViewfinder(false)}
-          onFallback={() => { setViewfinder(false); setNativeOnly(true); }} />
-      )}
+  const reviewing = review && !!file && !viewfinder;
+  const controls = (
+    <>
       {fileErr && <p className="text-ink-alert text-sm">{fileErr}</p>}
       {!fileErr && warn && <p className="text-sm text-zinc-400" data-testid="photo-warn">{warn}</p>}
-      {preview && <img src={preview} alt={t.task.photoPreview} className="w-full rounded-lg max-h-56 object-cover" />}
+      <div className={file ? 'hidden' : DOCK}>{!file && captureControls}</div>
+      {preview && <img src={preview} alt={t.task.photoPreview} className={reviewing ? 'min-h-0 w-full flex-1 rounded-2xl object-contain bg-app-raised' : 'w-full rounded-lg max-h-56 object-contain bg-app-raised'} />}
+      {/* jaffa-race-fixes: the whole photo is shown (it used to be cropped), and one tap turns it. */}
+      {preview && (
+        <button type="button" data-testid="photo-rotate" disabled={busy || rotating} onClick={() => void rotate()}
+          className="mx-auto flex items-center justify-center gap-1.5 min-h-[44px] px-4 text-sm font-semibold text-zinc-300 disabled:opacity-50">
+          <Icon name="refresh" className="w-4 h-4" />{t.task.rotatePhoto}
+        </button>
+      )}
+      {reviewing && <p className="text-center text-sm font-semibold text-zinc-200">{t.flow.reviewAsk}</p>}
       {/* player-simplify C: no "save to phone" link after capture. One next action: send. */}
       {/* A slow upload must never look like a frozen app. */}
       <UploadProgress />
@@ -3445,6 +3495,7 @@ function PhotoEntry({ busy, working, onSubmit, restored, onCaptured, selfie = fa
         <p role="alert" className="text-ink-alert text-sm" data-testid="photo-resend-refused">{t.task.resendSamePhotoRefused}</p>
       )}
       {file && (
+        <div className={reviewing || retakeFirst ? '' : DOCK}>
         <Button
           variant={retakeFirst ? 'ghost' : 'primary'}
           onClick={() => {
@@ -3470,8 +3521,31 @@ function PhotoEntry({ busy, working, onSubmit, restored, onCaptured, selfie = fa
             : retakeFirst ? t.task.resendRejectedPhoto
             : t.task.submitPhoto}
         </Button>
+        </div>
       )}
       {file && !retakeFirst && captureControls}
+    </>
+  );
+  return (
+    <div className="contents space-y-3">
+      {/* Visually hidden, NOT `display:none`: on Android a `display:none` capture
+          input can fail to fire `change` at all when the camera returns, which is
+          one of the four ways this screen used to lose a photo in silence. */}
+      <input ref={inputRef} type="file" accept="image/*" capture={selfie ? 'user' : 'environment'} onChange={pickFile}
+        data-testid="photo-file" tabIndex={-1} aria-hidden="true"
+        className="absolute w-px h-px opacity-0 pointer-events-none -z-10" />
+      {viewfinder && (
+        <PhotoViewfinder selfie={selfie} runId={runId}
+          onShot={(file) => { setViewfinder(false); void acceptPhoto(file); }}
+          onClose={() => setViewfinder(false)}
+          onFallback={() => { setViewfinder(false); setNativeOnly(true); }} />
+      )}
+      {reviewing ? (
+        <FullSheet title={t.flow.reviewTitle} onClose={working ? undefined : () => setReview(false)} closeLabel={t.flow.close}
+          testid="photo-review" bodyClassName="flex flex-col gap-2.5">
+          {controls}
+        </FullSheet>
+      ) : controls}
     </div>
   );
 }
