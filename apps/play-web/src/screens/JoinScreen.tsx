@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { FIRESTORE_PATHS, resolveDisplayName, resolveRegistrationFields, validateRequiredFields, type PublicGame, type RegistrationField } from '@rushpoint/shared';
 import { db, switchToPlayer, uid } from '../services/firebase';
@@ -18,7 +18,12 @@ import { LoadingView } from '../components/LoadingView';
 import { planTestDriveAutoJoin } from '../lib/testDriveAutoJoin';
 import { Icon } from '../components/Icon';
 import { codeBoxes, codeEntryVerdict } from '../lib/codeBoxes';
+import { parseJoinScan } from '../lib/joinScan';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 import './joinCode.css';
+
+// The camera and jsQR stay out of the entry chunk (same rule as the mission scanner).
+const QrScanner = lazyWithRetry('qrscanner', () => import('../components/QrScanner'));
 
 // The legal footer moved to components/LegalFooter so the Final screen can show
 // the same links (a player who finishes without ever re-reading Join still needs
@@ -72,6 +77,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
   const [joinMode, setJoinMode] = useState<'create' | 'attach'>(initialDeviceCode ? 'attach' : 'create');
   const [teamCode, setTeamCode] = useState(initialDeviceCode ?? '');
   const [memberName, setMemberName] = useState('');
+  // player-ux-night-1227: reading the team phone's QR (or the event link) with the camera.
+  const [scanning, setScanning] = useState(false);
+  const canScan = typeof navigator !== 'undefined' && !!navigator.mediaDevices;
   // Auto-focus the code field and animate/focus a newly-added member row.
   const codeRef = useRef<HTMLInputElement>(null);
   // Ties the visible Hebrew label to the code field. Declared with the other
@@ -185,18 +193,18 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
     }
   }
 
-  async function lookup() {
+  async function lookup(codeArg: string = code, deviceArg: string | undefined = initialDeviceCode) {
     unlockAudio(); // first user gesture — satisfy the iOS/Safari autoplay policy
     setErr('');
     try {
       const i = await getJoinInfo({
-        code: normalizeJoinCodeInput(code),
-        ...(initialDeviceCode ? { deviceCode: initialDeviceCode } : {}),
+        code: normalizeJoinCodeInput(codeArg),
+        ...(deviceArg ? { deviceCode: deviceArg } : {}),
       });
       if (i.runStatus === 'finished') { setErr(t.join.finished); return; }
       setInfo(i);
       // A device code that matches no team: keep the ordinary attach form, pre-filled, and say why.
-      if (initialDeviceCode && i.deviceTeam === null) setErr(t.devices.linkTeamNotFound);
+      if (deviceArg && i.deviceTeam === null) setErr(t.devices.linkTeamNotFound);
     } catch (e) {
       setErr(joinError(e));
     }
@@ -212,6 +220,18 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
       return;
     }
     void lookupAction.run();
+  }
+
+  function onScan(raw: string) {
+    setScanning(false);
+    // On the attach form a typed code is the team's device code, not a run code.
+    if (info && !raw.includes('://')) { setTeamCode(normalizeJoinCodeInput(raw)); return; }
+    const scan = parseJoinScan(raw);
+    if (!scan) { setErr(t.join.scanForeign); return; }
+    setCode(scan.code);
+    setTeamCode(scan.deviceCode ?? '');
+    setJoinMode(scan.deviceCode ? 'attach' : 'create');
+    void lookupAction.run(scan.code, scan.deviceCode ?? '');
   }
 
   async function submit() {
@@ -352,6 +372,25 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
       {t.join.staffSessionSwitch}
     </button>
   ) : null;
+
+  const scanner = scanning ? (
+    <Suspense fallback={<LoadingView messages={[t.task.scannerOpeningA, t.task.scannerOpeningB]} />}>
+      <QrScanner
+        codeLabel={info ? t.devices.teamCodePlaceholder : t.join.codeLabel}
+        typeLabel={t.join.scanTypeInstead}
+        hint={t.join.scanHint}
+        foreignText={t.join.scanForeign}
+        parse={(raw) => (parseJoinScan(raw) ? raw : null)}
+        onClose={() => setScanning(false)}
+        onDecode={onScan}
+      />
+    </Suspense>
+  ) : null;
+  const scanButton = (label: string, testid: string) => (canScan ? (
+    <Button variant="ghost" type="button" disabled={busy} onClick={() => { unlockAudio(); setErr(''); setScanning(true); }} data-testid={testid}>
+      <span className="inline-flex items-center gap-2"><Icon name="camera" className="w-5 h-5 shrink-0" />{label}</span>
+    </Button>
+  ) : null);
 
   // In-flight guards (change: wave-b/async-action-guard). The old shared `busy`
   // useState could not stop a second tap landing in the same React batch — a real
@@ -570,6 +609,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           >
             {busy ? t.join.lookingUp : t.join.continue}
           </Button>
+          {/* A teammate without the link: the team phone shows a QR, this reads it. */}
+          {canScan && <div className="mt-2.5">{scanButton(t.join.scanCta, 'join-scan')}</div>}
+          {scanner}
 
           {/* The no-code way in (change: cold-launch-demo-entry). Deliberately a
               SECONDARY affordance under the primary code CTA: a real participant
@@ -663,9 +705,25 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         )}
       </div>
 
-      {/* Team-mode leads with creating a fresh team; attaching this phone to a
-          team that's already in (shared-team-devices) is a demoted secondary
-          link below the primary action. */}
+      {/* player-ux-night-1227: the choice sits on TOP. As a link under the join button it was below
+          the fold, so a teammate with the event code opened a second team. A phone that arrived by
+          the team's link already chose. */}
+      {!isSolo && !info.deviceTeam && (
+        <div role="radiogroup" aria-label={t.devices.joinChoiceAria} data-testid="join-choice" className="grid grid-cols-2 gap-2 mb-4">
+          {(['create', 'attach'] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={joinMode === m} data-testid={`join-choice-${m}`}
+              onClick={() => { setJoinMode(m); setErr(''); }}
+              className={joinMode === m
+                ? 'flex flex-col items-center justify-center gap-1 min-h-[68px] rounded-2xl border-2 border-[#0F766E] bg-[#0F766E] px-2 py-2 text-center text-sm font-bold leading-tight text-white shadow-[0_6px_16px_-8px_rgba(15,118,110,0.7)]'
+                : 'flex flex-col items-center justify-center gap-1 min-h-[68px] rounded-2xl border-2 border-glass-border bg-white px-2 py-2 text-center text-sm font-bold leading-tight text-zinc-300'}>
+              <Icon name={m === 'create' ? 'plus' : 'users'} className="w-5 h-5 shrink-0" />
+              <span>{m === 'create' ? t.devices.joinModeCreate : t.devices.joinModeAttach}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {scanner}
+
       {!isSolo && joinMode === 'attach' ? (
         <>
           <div className="space-y-4 flex-1">
@@ -678,13 +736,19 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
                 </p>
               ) : (
                 <>
-                  <p className="text-sm text-zinc-400 mb-4 leading-relaxed">{t.devices.attachExplain}</p>
+                  <p className="text-sm text-zinc-400 mb-3 leading-relaxed">{t.devices.attachExplain}</p>
+                  {canScan && (
+                    <div className="mb-3">
+                      {scanButton(t.devices.scanTeamQr, 'attach-scan')}
+                      <p className="mt-2 text-center text-[13px] text-zinc-500">{t.devices.orTypeCode}</p>
+                    </div>
+                  )}
                   <Input
                     value={teamCode}
                     dir="ltr"
                     onChange={(e) => setTeamCode(normalizeJoinCodeInput(e.target.value))}
                     placeholder={t.devices.teamCodePlaceholder}
-                    className="text-center font-mono text-xl tracking-[0.4em] mb-3"
+                    className="text-center font-mono text-xl tracking-[0.4em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal mb-3"
                     maxLength={6}
                   />
                 </>
@@ -708,13 +772,15 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           >
             {busy ? t.devices.attaching : t.devices.attachCta}
           </Button>
-          <button
-            type="button"
-            onClick={() => { setJoinMode('create'); setErr(''); }}
-            className="mx-auto mt-4 block min-h-[44px] px-2 text-sm font-semibold text-ink-fire underline-offset-2"
-          >
-            {t.devices.joinModeCreate}
-          </button>
+          {info.deviceTeam && (
+            <button
+              type="button"
+              onClick={() => { setJoinMode('create'); setInfo({ ...info, deviceTeam: undefined }); setErr(''); }}
+              className="mx-auto mt-4 block min-h-[44px] px-2 text-sm font-semibold text-ink-fire underline-offset-2"
+            >
+              {t.devices.joinModeCreate}
+            </button>
+          )}
         </>
       ) : (
       <>
@@ -826,15 +892,6 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         </button>
         {soundTested && <p role="status" className="text-center text-[13px] text-zinc-500" data-testid="volume-hint">{t.join.volumeHint}</p>}
       </div>
-      {!isSolo && (
-        <button
-          type="button"
-          onClick={() => { setJoinMode('attach'); setErr(''); }}
-          className="mx-auto mt-4 block min-h-[44px] px-2 text-sm font-semibold text-ink-fire underline-offset-2"
-        >
-          {t.devices.joinModeAttach}
-        </button>
-      )}
       </>
       )}
       {/* Also on the registration step: a deep link with a code skips step 1
