@@ -5,5 +5,5 @@
 - [x] Wire into the play screen and the finish screen; he + en copy
 - [x] Staff copy moved to i18n.staff.ts, original budgets restored and measured
 - [ ] Screenshots at phone size
-- [ ] Badges on the share card
+- [x] Badges on the share card (unit test for the row; the drawn card not yet seen in a browser)
 - [ ] full e2e and rules suites on this branch

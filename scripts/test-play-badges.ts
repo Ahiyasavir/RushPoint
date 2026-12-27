@@ -2,7 +2,7 @@
 // speed, no dates), so it survives a reload and can never be "lost". A locked slot is shown only
 // when the team can really earn it. Wrong answers are not always recorded by the server, so there is no "right first
 // time" badge. A sealed test-mode run has no album at all.
-import { albumBadges, newBadges, type BadgeInput } from '../apps/play-web/src/lib/badges';
+import { albumBadges, badgeRowX, newBadges, type BadgeInput } from '../apps/play-web/src/lib/badges';
 
 let failed = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
@@ -43,6 +43,11 @@ eq('the third mission unlocks the rest', newBadges(three, 'c'), ['streak', 'expl
 eq('the crew badge is never credited to a mission', newBadges({ ...one, phones: 3 }, 'a'), ['start', 'solver']);
 eq('an unknown mission unlocks nothing', newBadges(three, 'zz'), []);
 eq('junk is survived', albumBadges({ ...base, records: null as never, kinds: null as never, progress: null as never }).filter((b) => b.earned), []);
+
+// The share card draws the earned badges in one centred row (1080 px wide card).
+eq('three badges sit centred', badgeRowX(3), [434, 540, 646]);
+eq('all nine stay inside the card', badgeRowX(9).every((x) => x - 42 >= 40 && x + 42 <= 1040), true);
+eq('no badges, no row', badgeRowX(0), []);
 
 if (failed) { console.log(`\n${failed} FAILED`); process.exit(1); }
 console.log('\nALL PLAY BADGE TESTS PASSED');

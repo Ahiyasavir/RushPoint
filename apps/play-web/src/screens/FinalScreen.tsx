@@ -248,6 +248,7 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
         // The card's third slot says missions too, like the screen (player-simplify).
         stagesDone: String(missionsDone),
         ctaUrl: creatorUrl(),
+        badges: juice?.shareBadges(juice.badgeInputFrom(state, session.runId)),
         headline: labels.headline,
         scoreLabel: labels.scoreLabel,
         rankLabel: labels.rankLabel,

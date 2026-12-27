@@ -52,6 +52,9 @@ export function badgeInputFrom(state: MyTeamState, runId: string): BadgeInput {
   };
 }
 
+/** What the share card draws: the look of every badge the team earned. */
+export const shareBadges = (input: BadgeInput) => albumBadges(input).filter((b) => b.earned).map((b) => BADGE_LOOK[b.id]);
+
 const rankKeyRead = (key: string): number | null => {
   try { const v = Number(sessionStorage.getItem(key)); return Number.isInteger(v) && v > 0 ? v : null; } catch { return null; }
 };

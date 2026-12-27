@@ -68,6 +68,12 @@ export function albumBadges(input: BadgeInput): Badge[] {
   ];
 }
 
+/** x centres of a row of badge discs, centred on the 1080 px share card. */
+export function badgeRowX(count: number): number[] {
+  const step = 106;
+  return Array.from({ length: count }, (_, i) => 540 + (i - (count - 1) / 2) * step);
+}
+
 /** Badges that are the team's because of THIS mission: never the ones about phones or flashes. */
 export function newBadges(input: BadgeInput, taskId: string): BadgeId[] {
   const records = Array.isArray(input?.records) ? input.records : [];

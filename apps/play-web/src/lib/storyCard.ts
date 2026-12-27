@@ -3,7 +3,9 @@
 // a canvas at share time, so there are no static assets and no server round-trip.
 import { stampBrand } from './brandWatermark';
 import { routeShare, type ShareOutcome } from './shareLadder';
+import type { IconName } from '@rushpoint/shared';
 import { drawIcon } from './canvasIcon';
+import { badgeRowX } from './badges';
 
 export interface StoryCardData {
   gameName: string;
@@ -12,6 +14,7 @@ export interface StoryCardData {
   rank?: number;
   totalTime?: string;
   stagesDone?: string;
+  badges?: { icon: IconName; hex: string }[]; // earned album badges (player-ux-hooked)
   ctaUrl: string; // shown as the "create your own" call-to-action
   headline?: string; // big banner word(s); defaults to FINISHED!
   scoreLabel?: string; // label under the big number; defaults to POINTS
@@ -88,6 +91,16 @@ export async function buildStoryCard(data: StoryCardData): Promise<Blob | null> 
   ctx.font = `500 ${tnSize}px Inter, sans-serif`;
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.fillText(teamName, W / 2, 770);
+
+  // The badges the team earned, one disc each, between the names and the score.
+  const badges = data.badges ?? [];
+  badgeRowX(badges.length).forEach((x, i) => {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x, 860, 42, 0, Math.PI * 2);
+    ctx.fill();
+    drawIcon(ctx, badges[i].icon, x, 860, 48, badges[i].hex);
+  });
 
   // Big score
   ctx.fillStyle = '#ffffff';
