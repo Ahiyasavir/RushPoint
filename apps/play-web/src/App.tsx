@@ -3,7 +3,7 @@ import { ensureAuth } from './services/firebase';
 import { clearSession, loadSession, loadStaffSession, type Session } from './store';
 import JoinScreen from './screens/JoinScreen';
 import ConnectionBanner from './components/ConnectionBanner';
-import BackgroundUploads from './components/BackgroundUploads';
+import BackgroundUploadsGate from './components/BackgroundUploadsGate';
 import { DialogHost } from './components/dialog';
 import { Spinner } from './components/Spinner';
 import { LoadingView } from './components/LoadingView';
@@ -296,7 +296,7 @@ function AppInner() {
     <>
       <ConnectionBanner />
       {/* background-media-upload: approved media still uploading, from any screen of the run. */}
-      {session && <BackgroundUploads />}
+      {session && <BackgroundUploadsGate />}
       {bottom === 'play' && session
         ? (
           <Suspense fallback={routeFallback}>
