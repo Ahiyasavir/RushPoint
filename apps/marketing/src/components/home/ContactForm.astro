@@ -1,0 +1,112 @@
+---
+/**
+ * The contact form (change: landing-home-1227), shared by the contact page and
+ * the home page. A real <form> with real labels: the page says what it is for
+ * with scripting disabled.
+ *
+ * NO PROSE HERE: every word arrives from the contact page's language file.
+ */
+import { API_ORIGIN, type Language } from '~/utils/i18n';
+import type { CollectionEntry } from 'astro:content';
+
+interface Props {
+  language: Language;
+  t: CollectionEntry<'contactPages'>['data'];
+  /** Prefix for the field ids, so two forms on one page never collide. */
+  idPrefix?: string;
+  rows?: number;
+}
+
+const { language, t, idPrefix = 'contact', rows = 6 } = Astro.props as Props;
+const field =
+  'w-full rounded-xl border border-line bg-page px-4 py-3 text-default focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30';
+---
+
+<form
+  class="rp-contact-form flex flex-col gap-4"
+  id={`${idPrefix}-form`}
+  novalidate
+  data-api={API_ORIGIN}
+  data-language={language}
+  data-success={t.successBody}
+  data-invalid={t.errorInvalid}
+  data-ratelimited={t.errorRateLimited}
+  data-offline={t.errorOffline}
+  data-unknown={t.errorUnknown}
+>
+  <div>
+    <label class="mb-1 block text-sm font-semibold" for={`${idPrefix}-name`}>{t.nameLabel}</label>
+    <input class={field} id={`${idPrefix}-name`} name="name" type="text" maxlength="120" required autocomplete="name" />
+  </div>
+  <div>
+    <label class="mb-1 block text-sm font-semibold" for={`${idPrefix}-email`}>{t.emailLabel}</label>
+    <input
+      class={field}
+      id={`${idPrefix}-email`}
+      name="email"
+      type="email"
+      maxlength="200"
+      required
+      autocomplete="email"
+      dir="ltr"
+    />
+  </div>
+  <div>
+    <label class="mb-1 block text-sm font-semibold" for={`${idPrefix}-message`}>{t.messageLabel}</label>
+    <textarea class={field} id={`${idPrefix}-message`} name="message" rows={rows} maxlength="4000" required></textarea>
+  </div>
+  <button class="btn btn-primary self-start" type="submit" data-label={t.submit} data-sending={t.sending}>
+    {t.submit}
+  </button>
+  {/* Starts empty rather than hidden, so the live region already exists when the first message lands. */}
+  <p class="rp-form-status min-h-6 text-sm" role="status" aria-live="polite"></p>
+</form>
+
+<script>
+  import { sendContact, looksComplete } from '~/utils/sendContact';
+
+  const bind = () => {
+    document.querySelectorAll<HTMLFormElement>('.rp-contact-form').forEach((form) => {
+      if (form.dataset.bound) return;
+      form.dataset.bound = '1';
+      const status = form.querySelector<HTMLElement>('.rp-form-status')!;
+      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      const messages = form.dataset;
+      const show = (text: string, ok: boolean) => {
+        status.textContent = text;
+        status.className = `rp-form-status min-h-6 text-sm ${ok ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`;
+      };
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const data = new FormData(form);
+        const payload = {
+          name: String(data.get('name') ?? ''),
+          email: String(data.get('email') ?? ''),
+          message: String(data.get('message') ?? ''),
+          language: messages.language ?? 'he',
+        };
+        if (!looksComplete(payload)) return show(messages.invalid ?? '', false);
+
+        submit.disabled = true;
+        submit.textContent = submit.dataset.sending ?? '';
+        status.textContent = '';
+        const outcome = await sendContact(messages.api ?? '', payload);
+        submit.disabled = false;
+        submit.textContent = submit.dataset.label ?? '';
+
+        // Fields are cleared only once the server accepted: clearing on send
+        // would throw away what the person wrote if it failed.
+        if (outcome === 'ok') {
+          form.reset();
+          show(messages.success ?? '', true);
+        } else {
+          const key = outcome === 'rateLimited' ? 'ratelimited' : outcome;
+          show(messages[key] ?? '', false);
+        }
+      });
+    });
+  };
+  bind();
+  document.addEventListener('astro:page-load', bind);
+</script>

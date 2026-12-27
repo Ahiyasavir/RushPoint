@@ -1,0 +1,253 @@
+---
+/**
+ * Team days for companies (change: landing-home-1227).
+ *
+ * The visitor builds a "ticket" with three taps and sends it through the same
+ * contact callable the contact page uses, so there is no new endpoint and no new
+ * data path. No price, no client names, no counts: nothing here that the product
+ * cannot back.
+ *
+ * NO PROSE HERE: every word arrives from the page's language files.
+ */
+import { Icon } from 'astro-icon/components';
+import type { CollectionEntry } from 'astro:content';
+import StationMark from '~/components/home/StationMark.astro';
+import { API_ORIGIN, CONTACT_FALLBACK_EMAIL, type Language } from '~/utils/i18n';
+
+interface Props {
+  language: Language;
+  station: { n: number; label: string };
+  content: CollectionEntry<'homePages'>['data']['landing']['companies'];
+  form: CollectionEntry<'contactPages'>['data'];
+}
+
+const { language, station, content, form } = Astro.props as Props;
+
+const groups = [
+  { name: 'size', label: content.sizeLabel, options: content.sizes, preset: 1 },
+  { name: 'place', label: content.placeLabel, options: content.places, preset: 3 },
+  { name: 'when', label: content.whenLabel, options: content.whens, preset: 0 },
+];
+
+const field =
+  'w-full rounded-xl border border-line bg-page px-4 py-3 text-default focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30';
+---
+
+<section id="companies" class="rp-companies scroll-mt-[72px] px-4 py-16 sm:px-6 lg:py-24">
+  <div class="mx-auto max-w-5xl">
+    <div class="text-center text-white">
+      <StationMark n={station.n} label={station.label} onDark />
+      <p class="mb-2 text-sm font-bold uppercase tracking-[0.18em] text-[#ffb300]">{content.tagline}</p>
+      <h2 class="mx-auto mb-4 max-w-2xl font-heading text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+        {content.title}
+      </h2>
+      <p class="mx-auto max-w-xl text-lg leading-relaxed text-white/80">{content.subtitle}</p>
+      <p class="mx-auto mt-3 max-w-xl text-base font-bold text-[#ffb300]">{content.pilot}</p>
+    </div>
+
+    <ul class="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {
+        content.benefits.map((b) => (
+          <li class="rounded-2xl border border-white/15 bg-white/5 p-4 text-white">
+            <Icon name={b.icon} class="mb-2 h-7 w-7 text-[#ff8a50]" />
+            <h3 class="mb-1 font-heading text-base font-bold leading-tight text-white">{b.title}</h3>
+            <p class="text-sm leading-snug text-white/70">{b.text}</p>
+          </li>
+        ))
+      }
+    </ul>
+
+    <form
+      class="rp-day mt-10 grid overflow-hidden rounded-3xl bg-page text-default shadow-2xl lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]"
+      novalidate
+      data-api={API_ORIGIN}
+      data-language={language}
+      data-prefix={content.messagePrefix}
+      data-company={content.companyLabel}
+      data-size={content.sizeLabel}
+      data-place={content.placeLabel}
+      data-when={content.whenLabel}
+      data-phone={content.phoneLabel}
+      data-notes={content.notesLabel}
+      data-success={content.success}
+      data-invalid={form.errorInvalid}
+      data-ratelimited={form.errorRateLimited}
+      data-offline={form.errorOffline}
+      data-unknown={form.errorUnknown}
+    >
+      <div class="p-5 sm:p-8">
+        <h3 class="font-heading text-2xl font-extrabold text-heading">{content.builderTitle}</h3>
+        <p class="mb-5 text-muted">{content.builderHint}</p>
+
+        {
+          groups.map((group) => (
+            <fieldset class="mb-5">
+              <legend class="mb-2 text-sm font-bold text-heading">{group.label}</legend>
+              <div class="flex flex-wrap gap-2">
+                {group.options.map((option, i) => (
+                  <label class="rp-chip">
+                    <input class="sr-only" type="radio" name={group.name} value={option} checked={i === group.preset} />
+                    <span class="inline-flex min-h-11 items-center rounded-full border-2 border-line px-4 text-sm font-bold">
+                      {option}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))
+        }
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="block text-sm font-semibold">
+            <span class="mb-1 block">{content.companyLabel}</span>
+            <input class={field} name="company" type="text" maxlength="120" autocomplete="organization" />
+          </label>
+          <label class="block text-sm font-semibold">
+            <span class="mb-1 block">{form.nameLabel}</span>
+            <input class={field} name="name" type="text" maxlength="120" required autocomplete="name" />
+          </label>
+          <label class="block text-sm font-semibold">
+            <span class="mb-1 block">{form.emailLabel}</span>
+            <input class={field} name="email" type="email" maxlength="200" required autocomplete="email" dir="ltr" />
+          </label>
+          <label class="block text-sm font-semibold">
+            <span class="mb-1 block">{content.phoneLabel}</span>
+            <input class={field} name="phone" type="tel" maxlength="30" autocomplete="tel" dir="ltr" />
+          </label>
+          <label class="block text-sm font-semibold sm:col-span-2">
+            <span class="mb-1 block">{content.notesLabel}</span>
+            <textarea class={field} name="notes" rows="2" maxlength="1500"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="rp-ticket flex flex-col justify-between gap-6 p-5 sm:p-8">
+        <div>
+          <p class="mb-4 flex items-center gap-2 font-heading text-sm font-extrabold uppercase tracking-[0.2em]">
+            <Icon name="tabler:ticket" class="h-6 w-6" />
+            <span>{content.ticketTitle}</span>
+          </p>
+          <dl class="grid grid-cols-3 gap-2 lg:grid-cols-1 lg:gap-3">
+            {
+              groups.map((group) => (
+                <div class="border-b-2 border-dashed border-current/30 pb-2">
+                  <dt class="text-xs font-bold uppercase tracking-wider opacity-80">{group.label}</dt>
+                  <dd class="font-heading text-lg font-extrabold leading-tight lg:text-3xl" data-ticket={group.name}>
+                    {group.options[group.preset]}
+                  </dd>
+                </div>
+              ))
+            }
+          </dl>
+        </div>
+        <div>
+          <button
+            class="rp-day-send inline-flex min-h-16 w-full items-center justify-center rounded-full px-6 text-xl font-extrabold transition hover:scale-[1.02] focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-white"
+            type="submit"
+            data-label={content.submit}
+            data-sending={form.sending}
+          >
+            {content.submit}
+          </button>
+          <p class="rp-day-status mt-2 min-h-6 rounded-lg text-center text-sm font-bold" role="status" aria-live="polite">
+          </p>
+          <p class="mt-2 text-center text-sm">
+            <span>{content.direct}</span>{' '}
+            <a class="font-bold underline underline-offset-2" dir="ltr" href={`mailto:${CONTACT_FALLBACK_EMAIL}`}>
+              {CONTACT_FALLBACK_EMAIL}
+            </a>
+          </p>
+        </div>
+      </div>
+    </form>
+  </div>
+</section>
+
+<style>
+  .rp-companies {
+    background:
+      radial-gradient(50% 45% at 15% 0%, rgb(255 87 34 / 30%), transparent 70%),
+      radial-gradient(45% 40% at 90% 100%, rgb(255 179 0 / 18%), transparent 70%), #14110d;
+  }
+  .rp-chip span {
+    cursor: pointer;
+    transition:
+      background 0.15s,
+      border-color 0.15s;
+  }
+  .rp-chip input:checked + span {
+    border-color: var(--aw-color-primary);
+    background: var(--aw-color-primary);
+    color: #14110d;
+  }
+  .rp-chip input:focus-visible + span {
+    outline: 3px solid var(--aw-color-primary);
+    outline-offset: 2px;
+  }
+  /* Ink on brand orange: 6:1, where white on it would be 3:1. */
+  .rp-ticket {
+    background: linear-gradient(160deg, #ff7a3d, #ff5722);
+    color: #14110d;
+  }
+  .rp-day-send {
+    background: #14110d;
+    color: #fff;
+  }
+  .rp-day-status:not(:empty) {
+    background: #fff;
+    color: #14110d;
+    padding: 0.5rem;
+  }
+</style>
+
+<script>
+  import { sendContact, looksComplete } from '~/utils/sendContact';
+
+  document.querySelectorAll<HTMLFormElement>('.rp-day').forEach((form) => {
+    const status = form.querySelector<HTMLElement>('.rp-day-status')!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const words = form.dataset;
+
+    form.addEventListener('change', () => {
+      const data = new FormData(form);
+      form.querySelectorAll<HTMLElement>('[data-ticket]').forEach((slot) => {
+        slot.textContent = String(data.get(slot.dataset.ticket!) ?? '');
+      });
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const value = (key: string) => String(data.get(key) ?? '').trim();
+      const lines = [words.prefix ?? ''];
+      for (const key of ['company', 'size', 'place', 'when', 'phone', 'notes']) {
+        if (value(key)) lines.push(`${words[key]}: ${value(key)}`);
+      }
+      const payload = {
+        name: value('name'),
+        email: value('email'),
+        message: lines.join('\n'),
+        language: words.language ?? 'he',
+      };
+      if (!looksComplete(payload)) {
+        status.textContent = words.invalid ?? '';
+        return;
+      }
+
+      submit.disabled = true;
+      submit.textContent = submit.dataset.sending ?? '';
+      status.textContent = '';
+      const outcome = await sendContact(words.api ?? '', payload);
+      submit.disabled = false;
+      submit.textContent = submit.dataset.label ?? '';
+
+      if (outcome === 'ok') {
+        form.reset();
+        form.dispatchEvent(new Event('change'));
+        status.textContent = words.success ?? '';
+      } else {
+        status.textContent = words[outcome === 'rateLimited' ? 'ratelimited' : outcome] ?? '';
+      }
+    });
+  });
+</script>

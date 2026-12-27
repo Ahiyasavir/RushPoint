@@ -144,8 +144,6 @@ const homePages = defineCollection({
     headline: z.string(),
     subhead: z.string(),
     primaryAction: z.string(),
-    secondaryAction: z.string(),
-    ideasAction: z.string(),
 
     // ── The conversion copy (change: marketing-home-cro-redesign) ────────────
     //
@@ -160,6 +158,94 @@ const homePages = defineCollection({
     heroTrust: z.string(),
     /** The curiosity gap beside the hero map: a challenge, not a caption. */
     heroChallenge: z.string(),
+    /**
+     * The home page's own sections (change: landing-home-1227): the code box,
+     * the three doors under it, the WhatsApp community, the company day request,
+     * the contact block, the finish line and the route bar. Required, so a
+     * language that loses one fails the build instead of shipping a hole.
+     */
+    landing: z.object({
+      /** The heading and button are `heroJoinPrompt` and `heroJoinAction`. */
+      codeEntry: z.object({ label: z.string(), hint: z.string() }),
+      paths: z.object({
+        companies: z.object({ title: z.string(), detail: z.string() }),
+        play: z.object({ title: z.string(), detail: z.string() }),
+      }),
+      /** The three missions in the hero whose summit is the community invite. */
+      climb: z.object({
+        title: z.string(),
+        intro: z.string(),
+        /** `{n}` is replaced on the page. */
+        step: z.string(),
+        wrong: z.string(),
+        direct: z.string(),
+        replay: z.string(),
+        riddle: z.object({ question: z.string(), answers: z.array(z.string()), correct: z.number() }),
+        word: z.object({ question: z.string(), letters: z.array(z.string()), answer: z.string() }),
+        together: z.object({ question: z.string(), hint: z.string(), left: z.string(), right: z.string() }),
+        summit: z.object({ title: z.string(), text: z.string(), action: z.string() }),
+      }),
+      route: z.object({
+        /** `{n}` and `{total}` are replaced on the page. */
+        progress: z.string(),
+        /** Shown once the finish line is on screen. */
+        done: z.string(),
+        code: z.string(),
+        play: z.string(),
+        community: z.string(),
+        companies: z.string(),
+        build: z.string(),
+        contact: z.string(),
+        barLabel: z.string(),
+      }),
+      community: z.object({
+        tagline: z.string(),
+        title: z.string(),
+        subtitle: z.string(),
+        messages: z.array(z.string()),
+        action: z.string(),
+        /** Shown instead of `action` until the invite link is configured. */
+        pendingAction: z.string(),
+        pendingSubject: z.string(),
+        note: z.string(),
+        climbLink: z.string(),
+      }),
+      companies: z.object({
+        tagline: z.string(),
+        title: z.string(),
+        subtitle: z.string(),
+        benefits: z.array(z.object({ icon: z.string(), title: z.string(), text: z.string() })),
+        builderTitle: z.string(),
+        builderHint: z.string(),
+        sizeLabel: z.string(),
+        sizes: z.array(z.string()),
+        placeLabel: z.string(),
+        places: z.array(z.string()),
+        whenLabel: z.string(),
+        whens: z.array(z.string()),
+        ticketTitle: z.string(),
+        companyLabel: z.string(),
+        phoneLabel: z.string(),
+        notesLabel: z.string(),
+        submit: z.string(),
+        success: z.string(),
+        messagePrefix: z.string(),
+        direct: z.string(),
+        /** For firms that run challenge days for their own clients. */
+        pilot: z.string(),
+      }),
+      build: z.object({ title: z.string(), subtitle: z.string(), plannerSummary: z.string() }),
+      contact: z.object({
+        tagline: z.string(),
+        title: z.string(),
+        subtitle: z.string(),
+        mail: z.string(),
+        instagram: z.string(),
+        tiktok: z.string(),
+        facebook: z.string(),
+      }),
+      finish: z.object({ badge: z.string() }),
+    }),
     /** The door for a visitor who came to PLAY, shown under the hero CTAs. */
     heroStartTitle: z.string(),
     heroOccasions: z.array(z.object({ id: z.string(), label: z.string() })),

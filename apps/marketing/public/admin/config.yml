@@ -62,12 +62,171 @@ collections:
           - { label: 'תגית קטנה מעל הכותרת', name: tagline, widget: string }
           - { label: 'הכותרת הגדולה', name: headline, widget: string, hint: 'אפשר להדגיש מילה עם <span class="text-accent">מילה</span>' }
           - { label: 'משפט מתחת לכותרת', name: subhead, widget: text }
+          - label: 'מקטעי דף הבית'
+            name: landing
+            widget: object
+            collapsed: true
+            fields:
+              - label: 'תיבת הקוד'
+                name: codeEntry
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תווית', name: label, widget: string }
+                  - { label: 'שורת עזרה', name: hint, widget: string }
+              - label: 'אתגר הטיפוס לקהילה'
+                name: climb
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט פתיחה', name: intro, widget: string }
+                  - { label: 'מונה המשימות (עם {n})', name: step, widget: string }
+                  - { label: 'תשובה שגויה', name: wrong, widget: string }
+                  - { label: 'קישור להצטרפות בלי לשחק', name: direct, widget: string }
+                  - { label: 'לשחק שוב', name: replay, widget: string }
+                  - label: 'משימה 1: חידה'
+                    name: riddle
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'שאלה', name: question, widget: string }
+                      - { label: 'תשובות', name: answers, widget: list }
+                      - { label: 'מספר התשובה הנכונה (מתחיל מאפס)', name: correct, widget: number }
+                  - label: 'משימה 2: מילה'
+                    name: word
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'שאלה', name: question, widget: string }
+                      - { label: 'אותיות מעורבבות', name: letters, widget: list }
+                      - { label: 'המילה', name: answer, widget: string }
+                  - label: 'משימה 3: ביחד'
+                    name: together
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'שאלה', name: question, widget: string }
+                      - { label: 'רמז אחרי דגל אחד', name: hint, widget: string }
+                      - { label: 'דגל ראשון', name: left, widget: string }
+                      - { label: 'דגל שני', name: right, widget: string }
+                  - label: 'הפסגה'
+                    name: summit
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'טקסט', name: text, widget: string }
+                      - { label: 'כפתור', name: action, widget: string }
+              - label: 'דלתות בפתיחה'
+                name: paths
+                widget: object
+                collapsed: true
+                fields:
+                  - label: 'ימי גיבוש לחברות'
+                    name: companies
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'פירוט', name: detail, widget: string }
+                  - label: 'משחקים'
+                    name: play
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'פירוט', name: detail, widget: string }
+              - label: 'פס המסלול'
+                name: route
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'טקסט ההתקדמות (עם {n} ו{total})', name: progress, widget: string }
+                  - { label: 'טקסט בקו הסיום', name: done, widget: string }
+                  - { label: 'קוד', name: code, widget: string }
+                  - { label: 'משחקים', name: play, widget: string }
+                  - { label: 'קהילת הווטסאפ', name: community, widget: string }
+                  - { label: 'ימי גיבוש לחברות', name: companies, widget: string }
+                  - { label: 'בונים משחק', name: build, widget: string }
+                  - { label: 'צרו קשר', name: contact, widget: string }
+                  - { label: 'שם הפס לקוראי מסך', name: barLabel, widget: string }
+              - label: 'קהילת הווטסאפ'
+                name: community
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תגית', name: tagline, widget: string }
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
+                  - { label: 'בועות ההודעה', name: messages, widget: list }
+                  - { label: 'כפתור', name: action, widget: string }
+                  - { label: 'כפתור לפני שיש קישור', name: pendingAction, widget: string }
+                  - { label: 'נושא המייל לבקשת קישור', name: pendingSubject, widget: string }
+                  - { label: 'הערה', name: note, widget: string }
+                  - { label: 'קישור לאתגר הטיפוס', name: climbLink, widget: string }
+              - label: 'ימי גיבוש לחברות'
+                name: companies
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תגית', name: tagline, widget: string }
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
+                  - label: 'יתרונות'
+                    name: benefits
+                    widget: list
+                    fields:
+                      - { label: 'אייקון', name: icon, widget: string }
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'טקסט', name: text, widget: string }
+                  - { label: 'כותרת בניית הכרטיס', name: builderTitle, widget: string }
+                  - { label: 'שורת עזרה לכרטיס', name: builderHint, widget: string }
+                  - { label: 'כמה אנשים', name: sizeLabel, widget: string }
+                  - { label: 'אפשרויות גודל', name: sizes, widget: list }
+                  - { label: 'איפה', name: placeLabel, widget: string }
+                  - { label: 'אפשרויות מקום', name: places, widget: list }
+                  - { label: 'מתי', name: whenLabel, widget: string }
+                  - { label: 'אפשרויות זמן', name: whens, widget: list }
+                  - { label: 'כותרת הכרטיס', name: ticketTitle, widget: string }
+                  - { label: 'שדה שם החברה', name: companyLabel, widget: string }
+                  - { label: 'שדה טלפון', name: phoneLabel, widget: string }
+                  - { label: 'שדה הערות', name: notesLabel, widget: string }
+                  - { label: 'כפתור שליחה', name: submit, widget: string }
+                  - { label: 'הודעת הצלחה', name: success, widget: string }
+                  - { label: 'פתיח ההודעה שנשלחת', name: messagePrefix, widget: string }
+                  - { label: 'לפני כתובת המייל', name: direct, widget: string }
+                  - { label: 'שורה לחברות שמארגנות גיבוש', name: pilot, widget: string }
+              - label: 'בונים משחק'
+                name: build
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: string }
+                  - { label: 'כפתור פתיחת המחשבון', name: plannerSummary, widget: string }
+              - label: 'צרו קשר'
+                name: contact
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תגית', name: tagline, widget: string }
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
+                  - { label: 'מייל', name: mail, widget: string }
+                  - { label: 'אינסטגרם', name: instagram, widget: string }
+                  - { label: 'טיקטוק', name: tiktok, widget: string }
+                  - { label: 'פייסבוק', name: facebook, widget: string }
+              - label: 'קו הסיום'
+                name: finish
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תווית קו הסיום', name: badge, widget: string }
           - { label: 'שאלת הפתיחה', name: heroStartTitle, widget: string }
           - { label: 'כפתורי אירוע', name: heroOccasions, widget: list, fields: [{ label: 'מזהה', name: id, widget: string }, { label: 'טקסט', name: label, widget: string }] }
           - { label: 'שלושה שלבים', name: heroStory, widget: list, fields: [{ label: 'אייקון', name: icon, widget: string }, { label: 'כותרת', name: title, widget: string }, { label: 'פירוט', name: detail, widget: text }] }
           - { label: 'כפתור ראשי', name: primaryAction, widget: string }
-          - { label: 'כפתור משני', name: secondaryAction, widget: string }
-          - { label: 'קישור לרעיונות', name: ideasAction, widget: string }
 
           # ── המשפטים שמשכנעים להתחיל ───────────────────────────────────────
           # חמשת השדות האלה הם הסיבה שמישהו לוחץ או לא לוחץ. הם חובה בכוונה:
@@ -347,12 +506,171 @@ collections:
           - { label: 'תגית קטנה מעל הכותרת', name: tagline, widget: string }
           - { label: 'הכותרת הגדולה', name: headline, widget: string, hint: 'אפשר להדגיש מילה עם <span class="text-accent">מילה</span>' }
           - { label: 'משפט מתחת לכותרת', name: subhead, widget: text }
+          - label: 'מקטעי דף הבית'
+            name: landing
+            widget: object
+            collapsed: true
+            fields:
+              - label: 'תיבת הקוד'
+                name: codeEntry
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תווית', name: label, widget: string }
+                  - { label: 'שורת עזרה', name: hint, widget: string }
+              - label: 'אתגר הטיפוס לקהילה'
+                name: climb
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט פתיחה', name: intro, widget: string }
+                  - { label: 'מונה המשימות (עם {n})', name: step, widget: string }
+                  - { label: 'תשובה שגויה', name: wrong, widget: string }
+                  - { label: 'קישור להצטרפות בלי לשחק', name: direct, widget: string }
+                  - { label: 'לשחק שוב', name: replay, widget: string }
+                  - label: 'משימה 1: חידה'
+                    name: riddle
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'שאלה', name: question, widget: string }
+                      - { label: 'תשובות', name: answers, widget: list }
+                      - { label: 'מספר התשובה הנכונה (מתחיל מאפס)', name: correct, widget: number }
+                  - label: 'משימה 2: מילה'
+                    name: word
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'שאלה', name: question, widget: string }
+                      - { label: 'אותיות מעורבבות', name: letters, widget: list }
+                      - { label: 'המילה', name: answer, widget: string }
+                  - label: 'משימה 3: ביחד'
+                    name: together
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'שאלה', name: question, widget: string }
+                      - { label: 'רמז אחרי דגל אחד', name: hint, widget: string }
+                      - { label: 'דגל ראשון', name: left, widget: string }
+                      - { label: 'דגל שני', name: right, widget: string }
+                  - label: 'הפסגה'
+                    name: summit
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'טקסט', name: text, widget: string }
+                      - { label: 'כפתור', name: action, widget: string }
+              - label: 'דלתות בפתיחה'
+                name: paths
+                widget: object
+                collapsed: true
+                fields:
+                  - label: 'ימי גיבוש לחברות'
+                    name: companies
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'פירוט', name: detail, widget: string }
+                  - label: 'משחקים'
+                    name: play
+                    widget: object
+                    collapsed: true
+                    fields:
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'פירוט', name: detail, widget: string }
+              - label: 'פס המסלול'
+                name: route
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'טקסט ההתקדמות (עם {n} ו{total})', name: progress, widget: string }
+                  - { label: 'טקסט בקו הסיום', name: done, widget: string }
+                  - { label: 'קוד', name: code, widget: string }
+                  - { label: 'משחקים', name: play, widget: string }
+                  - { label: 'קהילת הווטסאפ', name: community, widget: string }
+                  - { label: 'ימי גיבוש לחברות', name: companies, widget: string }
+                  - { label: 'בונים משחק', name: build, widget: string }
+                  - { label: 'צרו קשר', name: contact, widget: string }
+                  - { label: 'שם הפס לקוראי מסך', name: barLabel, widget: string }
+              - label: 'קהילת הווטסאפ'
+                name: community
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תגית', name: tagline, widget: string }
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
+                  - { label: 'בועות ההודעה', name: messages, widget: list }
+                  - { label: 'כפתור', name: action, widget: string }
+                  - { label: 'כפתור לפני שיש קישור', name: pendingAction, widget: string }
+                  - { label: 'נושא המייל לבקשת קישור', name: pendingSubject, widget: string }
+                  - { label: 'הערה', name: note, widget: string }
+                  - { label: 'קישור לאתגר הטיפוס', name: climbLink, widget: string }
+              - label: 'ימי גיבוש לחברות'
+                name: companies
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תגית', name: tagline, widget: string }
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
+                  - label: 'יתרונות'
+                    name: benefits
+                    widget: list
+                    fields:
+                      - { label: 'אייקון', name: icon, widget: string }
+                      - { label: 'כותרת', name: title, widget: string }
+                      - { label: 'טקסט', name: text, widget: string }
+                  - { label: 'כותרת בניית הכרטיס', name: builderTitle, widget: string }
+                  - { label: 'שורת עזרה לכרטיס', name: builderHint, widget: string }
+                  - { label: 'כמה אנשים', name: sizeLabel, widget: string }
+                  - { label: 'אפשרויות גודל', name: sizes, widget: list }
+                  - { label: 'איפה', name: placeLabel, widget: string }
+                  - { label: 'אפשרויות מקום', name: places, widget: list }
+                  - { label: 'מתי', name: whenLabel, widget: string }
+                  - { label: 'אפשרויות זמן', name: whens, widget: list }
+                  - { label: 'כותרת הכרטיס', name: ticketTitle, widget: string }
+                  - { label: 'שדה שם החברה', name: companyLabel, widget: string }
+                  - { label: 'שדה טלפון', name: phoneLabel, widget: string }
+                  - { label: 'שדה הערות', name: notesLabel, widget: string }
+                  - { label: 'כפתור שליחה', name: submit, widget: string }
+                  - { label: 'הודעת הצלחה', name: success, widget: string }
+                  - { label: 'פתיח ההודעה שנשלחת', name: messagePrefix, widget: string }
+                  - { label: 'לפני כתובת המייל', name: direct, widget: string }
+                  - { label: 'שורה לחברות שמארגנות גיבוש', name: pilot, widget: string }
+              - label: 'בונים משחק'
+                name: build
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: string }
+                  - { label: 'כפתור פתיחת המחשבון', name: plannerSummary, widget: string }
+              - label: 'צרו קשר'
+                name: contact
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תגית', name: tagline, widget: string }
+                  - { label: 'כותרת', name: title, widget: string }
+                  - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
+                  - { label: 'מייל', name: mail, widget: string }
+                  - { label: 'אינסטגרם', name: instagram, widget: string }
+                  - { label: 'טיקטוק', name: tiktok, widget: string }
+                  - { label: 'פייסבוק', name: facebook, widget: string }
+              - label: 'קו הסיום'
+                name: finish
+                widget: object
+                collapsed: true
+                fields:
+                  - { label: 'תווית קו הסיום', name: badge, widget: string }
           - { label: 'שאלת הפתיחה', name: heroStartTitle, widget: string }
           - { label: 'כפתורי אירוע', name: heroOccasions, widget: list, fields: [{ label: 'מזהה', name: id, widget: string }, { label: 'טקסט', name: label, widget: string }] }
           - { label: 'שלושה שלבים', name: heroStory, widget: list, fields: [{ label: 'אייקון', name: icon, widget: string }, { label: 'כותרת', name: title, widget: string }, { label: 'פירוט', name: detail, widget: text }] }
           - { label: 'כפתור ראשי', name: primaryAction, widget: string }
-          - { label: 'כפתור משני', name: secondaryAction, widget: string }
-          - { label: 'קישור לרעיונות', name: ideasAction, widget: string }
 
           # ── המשפטים שמשכנעים להתחיל ───────────────────────────────────────
           # חמשת השדות האלה הם הסיבה שמישהו לוחץ או לא לוחץ. הם חובה בכוונה:

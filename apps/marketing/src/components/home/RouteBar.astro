@@ -1,0 +1,169 @@
+---
+/**
+ * The route bar (change: landing-home-1227): once the code box has scrolled
+ * away, a slim bar keeps the four things people came for one tap away and shows
+ * how far along the route they are.
+ *
+ * It never covers the first screen, and without scripting it is simply absent:
+ * every one of its links also exists in the page. NO PROSE HERE.
+ */
+import { Icon } from 'astro-icon/components';
+
+interface Props {
+  label: string;
+  /** `{n}` and `{total}` are replaced. */
+  progress: string;
+  done: string;
+  total: number;
+  items: { href: string; icon: string; label: string }[];
+}
+
+const { label, progress, done, total, items } = Astro.props as Props;
+---
+
+<nav class="rp-route" aria-label={label} data-progress={progress} data-done={done} data-total={total} hidden>
+  <div class="rp-route-line" aria-hidden="true">
+    <span class="rp-route-fill"></span>
+    <span class="rp-route-runner"><Icon name="tabler:run" class="h-4 w-4" /></span>
+  </div>
+  <p class="rp-route-count" aria-hidden="true"></p>
+  <ul class="grid grid-cols-4">
+    {
+      items.map((item) => (
+        <li>
+          <a
+            class="flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold text-heading hover:text-secondary"
+            href={item.href}
+          >
+            <Icon name={item.icon} class="h-6 w-6 text-secondary dark:text-primary" />
+            <span>{item.label}</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+
+<style>
+  .rp-route {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 40;
+    background: var(--aw-color-bg-page);
+    border-top: 1px solid var(--aw-color-border);
+    box-shadow: 0 -10px 30px -18px rgb(20 17 13 / 45%);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .rp-route[hidden] {
+    display: none;
+  }
+  @media (min-width: 1024px) {
+    .rp-route {
+      inset-inline: auto;
+      inset-inline-start: 50%;
+      inset-block-end: 1rem;
+      width: 30rem;
+      margin-inline-start: -15rem;
+      border: 1px solid var(--aw-color-border);
+      border-radius: 1.25rem;
+    }
+  }
+  .rp-route-line {
+    position: relative;
+    height: 4px;
+    margin: 0.6rem 1rem 0;
+    border-radius: 4px;
+    background: var(--aw-color-border);
+  }
+  .rp-route-fill,
+  .rp-route-runner {
+    position: absolute;
+    inset-inline-start: 0;
+  }
+  .rp-route-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: var(--aw-color-primary);
+    width: var(--rp-at, 0%);
+  }
+  .rp-route-runner {
+    inset-inline-start: var(--rp-at, 0%);
+    top: -9px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin-inline-start: -11px;
+    border-radius: 999px;
+    background: var(--aw-color-primary);
+    color: #fff;
+  }
+  /* The runner faces the way the page reads. */
+  :global([dir='rtl']) .rp-route-runner {
+    transform: scaleX(-1);
+  }
+  .rp-route-count {
+    margin-top: 0.3rem;
+    text-align: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--aw-color-text-muted);
+  }
+  .rp-route[data-finished] .rp-route-count {
+    color: var(--aw-color-secondary);
+    font-size: 0.85rem;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rp-route-fill {
+      transition: width 0.35s ease;
+    }
+    .rp-route-runner {
+      transition: inset-inline-start 0.35s ease;
+    }
+  }
+</style>
+
+<script>
+  const bar = document.querySelector<HTMLElement>('.rp-route');
+  const code = document.getElementById('code');
+  if (bar && code) {
+    const stations = [...document.querySelectorAll<HTMLElement>('[data-station]')];
+    const total = Number(bar.dataset.total) || stations.length + 1;
+    const count = bar.querySelector<HTMLElement>('.rp-route-count')!;
+    let queued = false;
+
+    const update = () => {
+      queued = false;
+      // Station one is the code box itself; the rest are the tags down the page.
+      let at = 1;
+      for (const s of stations) {
+        if (s.getBoundingClientRect().top < window.innerHeight * 0.6) at = Math.max(at, Number(s.dataset.station));
+      }
+      bar.hidden = code.getBoundingClientRect().bottom > 0;
+      bar.style.setProperty('--rp-at', `${((at - 1) / (total - 1)) * 100}%`);
+      // Station six is the last one; past it is the finish line.
+      const finish = document.querySelector('.rp-finish');
+      const finished = !!finish && finish.getBoundingClientRect().top < window.innerHeight;
+      bar.toggleAttribute('data-finished', finished);
+      count.textContent = finished
+        ? (bar.dataset.done ?? '')
+        : (bar.dataset.progress ?? '').replace('{n}', String(at)).replace('{total}', String(total));
+      // Room for the bar, so it never sits on the footer's last line.
+      document.body.style.paddingBottom = bar.hidden ? '' : `${bar.offsetHeight}px`;
+    };
+    const schedule = () => {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(update);
+      }
+    };
+    // "Code" lands in the box with the keyboard up, not just next to it.
+    bar.querySelector('a[href="#code"]')?.addEventListener('click', () => {
+      document.getElementById('rp-code-input')?.focus({ preventScroll: true });
+    });
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    update();
+  }
+</script>

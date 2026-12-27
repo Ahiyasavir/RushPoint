@@ -1,0 +1,109 @@
+---
+/**
+ * The way in for a visitor who came to PLAY (change: landing-home-1227).
+ *
+ * A real GET form to the player app, so it works with scripting disabled: the
+ * browser builds `?code=…` itself. The script only makes it kinder: uppercase,
+ * a pasted join link reduced to its code, a Hebrew keyboard read as the keys it
+ * sits on.
+ *
+ * NO PROSE HERE: every word arrives from the page's language file.
+ */
+import { Icon } from 'astro-icon/components';
+import { PLAYER_ORIGIN } from '~/utils/i18n';
+import { MAX_JOIN_CODE_LEN } from '~/utils/joinCode';
+
+interface Props {
+  title: string;
+  label: string;
+  action: string;
+  hint: string;
+}
+
+const { title, label, action, hint } = Astro.props as Props;
+
+/** A shape, not a word: the same six characters on both language pages. */
+const EXAMPLE = 'ABC234';
+---
+
+<div class="rp-code scroll-mt-24 rounded-3xl border-2 border-primary/40 bg-page p-3 shadow-xl sm:p-5" id="code">
+  <p class="mb-2 flex items-center justify-center gap-2 font-heading text-lg font-extrabold text-heading lg:justify-start">
+    <Icon name="tabler:ticket" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+    <span>{title}</span>
+  </p>
+
+  <form class="rp-code-form flex gap-2" action={`${PLAYER_ORIGIN}/`} method="get">
+    <label class="sr-only" for="rp-code-input">{label}</label>
+    <input
+      id="rp-code-input"
+      name="code"
+      class="rp-code-input min-h-14 w-full min-w-0 flex-1 rounded-2xl border-2 border-line bg-page text-center text-2xl font-bold uppercase text-heading"
+      placeholder={EXAMPLE}
+      autocomplete="off"
+      autocapitalize="characters"
+      autocorrect="off"
+      spellcheck="false"
+      enterkeyhint="go"
+      inputmode="text"
+      dir="ltr"
+      data-max={MAX_JOIN_CODE_LEN}
+    />
+    <button
+      type="submit"
+      class="rp-code-go inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-primary px-5 text-lg font-extrabold text-white transition hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+    >
+      <span>{action}</span>
+    </button>
+  </form>
+
+  <p class="mt-2 text-center text-xs text-muted sm:text-sm lg:text-start">{hint}</p>
+</div>
+
+<style>
+  .rp-code-input {
+    font-family: var(--rp-font-mono, ui-monospace, 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace);
+    letter-spacing: 0.22em;
+    padding-inline: 0.5rem;
+  }
+  .rp-code-input::placeholder {
+    color: var(--aw-color-text-muted);
+    opacity: 0.35;
+  }
+  .rp-code-input:focus {
+    outline: none;
+    border-color: var(--aw-color-primary);
+    box-shadow: 0 0 0 4px rgb(255 87 34 / 18%);
+  }
+</style>
+
+<script>
+  import { normalizeJoinCode } from '~/utils/joinCode';
+
+  const bind = () => {
+    document.querySelectorAll<HTMLFormElement>('.rp-code-form').forEach((form) => {
+      const input = form.querySelector<HTMLInputElement>('input[name="code"]');
+      if (!input || input.dataset.bound) return;
+      input.dataset.bound = '1';
+
+      const clean = () => {
+        // A sentence still being typed or pasted keeps its spaces until it is
+        // read as a whole on submit, so words never turn into code letters.
+        if (/\s\S/.test(input.value) && !/code=/i.test(input.value)) return;
+        const next = normalizeJoinCode(input.value);
+        if (next !== input.value) input.value = next;
+      };
+      input.addEventListener('input', clean);
+
+      form.addEventListener('submit', (event) => {
+        const code = normalizeJoinCode(input.value);
+        input.value = code;
+        if (!code) {
+          event.preventDefault();
+          input.focus();
+        }
+      });
+    });
+  };
+  bind();
+  document.addEventListener('astro:page-load', bind);
+</script>

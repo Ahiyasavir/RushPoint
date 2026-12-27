@@ -72,4 +72,28 @@ const { beats } = Astro.props;
       transform: translateY(-3px);
     }
   }
+  /* On a phone the three beats sit side by side: what happens, in one glance,
+     without pushing the next thing a screen further down. */
+  @media (max-width: 639px) {
+    .rp-story {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin-block-start: 1rem;
+    }
+    .rp-story-beat {
+      flex-direction: column;
+      align-items: center;
+      padding-inline: 0.35rem;
+      text-align: center;
+    }
+    .rp-story-beat > span {
+      text-align: center;
+    }
+    .rp-story-beat strong {
+      font-size: 0.85rem;
+      line-height: 1.2;
+    }
+    .rp-story-beat strong + span {
+      display: none;
+    }
+  }
 </style>

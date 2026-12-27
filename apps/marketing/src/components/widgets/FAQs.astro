@@ -32,30 +32,44 @@ const columnsClass =
   <Headline title={title} subtitle={subtitle} tagline={tagline} />
 
   {
+    /*
+      Folded (change: landing-home-1227). Eight answers laid open were two screens
+      of a phone that nobody asked for; the questions are the index, the answer is
+      one tap, and every answer is still in the HTML for search and for find in page.
+    */
     items.length > 0 && (
-      <div class:list={['grid mx-auto gap-y-8 md:gap-y-12 gap-8', columnsClass]}>
+      <div class:list={['grid mx-auto items-start gap-3', columnsClass]}>
         {items.map(({ title: itemTitle, description, icon, callToAction }) => (
-          <div class="intersect-once motion-safe:md:opacity-0 motion-safe:md:intersect:animate-fade">
-            <div class="flex flex-row max-w-none">
-              <div class="flex justify-center">
-                <Icon
-                  name={icon || 'tabler:chevron-right'}
-                  class="flex-shrink-0 mt-1 w-6 h-6 text-primary mr-2 rtl:mr-0 rtl:ml-2"
-                />
-              </div>
-              <div class="mt-0.5">
-                {itemTitle && <h3 class="text-xl font-bold">{itemTitle}</h3>}
-                {description && <p class:list={[{ 'mt-3': itemTitle }, 'text-muted']} set:html={description} />}
-                {callToAction && (
-                  <div class:list={[{ 'mt-3': itemTitle || description }]}>
-                    <Button variant="link" {...callToAction} />
-                  </div>
-                )}
-              </div>
+          <details class="rp-faq rounded-2xl border border-line bg-page">
+            <summary class="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3">
+              <Icon name={icon || 'tabler:plus'} class="rp-faq-mark h-5 w-5 shrink-0 text-secondary dark:text-primary" />
+              {itemTitle && <h3 class="text-lg font-bold leading-snug">{itemTitle}</h3>}
+            </summary>
+            <div class="px-4 pb-4">
+              {description && <p class="leading-relaxed text-muted" set:html={description} />}
+              {callToAction && (
+                <div class="mt-3">
+                  <Button variant="link" {...callToAction} />
+                </div>
+              )}
             </div>
-          </div>
+          </details>
         ))}
       </div>
     )
   }
 </WidgetWrapper>
+
+<style>
+  .rp-faq summary::-webkit-details-marker {
+    display: none;
+  }
+  .rp-faq[open] :global(.rp-faq-mark) {
+    transform: rotate(45deg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rp-faq :global(.rp-faq-mark) {
+      transition: transform 0.2s ease;
+    }
+  }
+</style>

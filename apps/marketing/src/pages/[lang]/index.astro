@@ -18,7 +18,8 @@ import {
   pageUrl,
   pagePath,
   OG_LOCALE,
-  PLAYER_ORIGIN,
+  communityHref,
+  hasCommunityLink,
   type Language,
 } from '~/utils/i18n';
 import { landingPageUrl, mediaLabels, CREATOR_BUILD_URL } from '~/navigation';
@@ -26,6 +27,11 @@ import { pageContent } from '~/utils/pages';
 import Media from '~/components/Media.astro';
 import FounderVideo from '~/components/FounderVideo.astro';
 import TopoBackdrop from '~/components/TopoBackdrop.astro';
+import StationMark from '~/components/home/StationMark.astro';
+import CommunitySection from '~/components/home/CommunitySection.astro';
+import CompaniesSection from '~/components/home/CompaniesSection.astro';
+import ContactSection from '~/components/home/ContactSection.astro';
+import RouteBar from '~/components/home/RouteBar.astro';
 
 export function getStaticPaths() {
   return LANGUAGES.map((lang) => ({ params: { lang } }));
@@ -33,7 +39,13 @@ export function getStaticPaths() {
 
 const language = Astro.params.lang as Language;
 const t = await pageContent('homePages', 'home', language);
+const contact = await pageContent('contactPages', 'contact', language);
 const chrome = mediaLabels(language);
+const l = t.landing;
+
+/** The stations of the route, in the order they are walked. */
+const station = (n: number, label: string) => ({ n, label });
+const STATIONS = 6;
 
 /** Where the hero's second action goes. See the note on the section order below. */
 const TRY_MISSION_ID = 'try-mission';
@@ -47,24 +59,16 @@ const metadata = {
 ---
 
 {/*
-  SECTION ORDER IS THE ARGUMENT (change: marketing-home-cro-redesign).
+  SECTION ORDER IS THE ARGUMENT (change: landing-home-1227).
 
-  It used to be: hero, video, features, steps, THEN the playable mission. Which
-  is to say a visitor read six claims about what a field game feels like before
-  being allowed to feel one, and the single thing on this page that can settle
-  the question in thirty seconds was below four screens of prose.
+  The page is walked like a race route, because that is what it sells. Station
+  one is the code box: someone who came to play is served on the first screen and
+  owes the page nothing more. Then the playable mission (play before you read),
+  the two things the business needs heard (the community, team days), who built
+  it, how to build your own, and a way to talk to us. RouteBar.astro reads the
+  station tags and keeps the four destinations one tap away.
 
-  Now: hero, play it, then watch how it is built, then the claims. Someone who
-  has already solved a mission reads the feature list as confirmation; someone
-  who has not reads it as advertising. That is the whole change.
-
-  The hero's second action points AT the playable mission rather than at the
-  story page, for the same reason: the cheapest possible next step is the one
-  that costs nothing and proves the most.
-
-  Backgrounds alternate between the page surface and the warm tint, which is what
-  gives a long page a rhythm instead of a scroll. The tint is one step off the
-  page colour on purpose; see the token in CustomStyles.astro.
+  Backgrounds alternate so a long page has a rhythm instead of a scroll.
 */}
 
 <PageLayout metadata={metadata} language={language} alternates={alternatesFor('')}>
@@ -74,17 +78,16 @@ const metadata = {
     subhead={t.subhead}
     trust={t.heroTrust}
     challenge={t.heroChallenge}
-    join={{ prompt: t.heroJoinPrompt, action: t.heroJoinAction, href: `${PLAYER_ORIGIN}/` }}
+    code={{ title: t.heroJoinPrompt, action: t.heroJoinAction, label: l.codeEntry.label, hint: l.codeEntry.hint }}
+    climb={{ content: l.climb, community: l.community }}
+    paths={[
+      { href: '#companies', icon: 'tabler:briefcase', ...l.paths.companies },
+      { href: `#${TRY_MISSION_ID}`, icon: 'tabler:player-play', ...l.paths.play },
+    ]}
     clip={t.heroClip}
     taste={t.heroTaste}
-    start={{
-      title: t.heroStartTitle,
-      options: t.heroOccasions.map((o) => ({ label: o.label, href: `${CREATOR_BUILD_URL}&occasion=${o.id}` })),
-    }}
     story={t.heroStory}
-    actions={[{ text: t.secondaryAction, href: `#${TRY_MISSION_ID}` }]}
   />
-
 
   {
     /*
@@ -123,7 +126,10 @@ const metadata = {
         <div class="relative">
           {/* Friction reduction, immediately above the thing it unlocks. Everything
               a visitor is afraid this will cost, answered before they scroll into it. */}
-          <p class="mx-auto mt-16 flex w-fit items-center gap-2 rounded-full border border-line bg-page px-5 py-2.5 text-sm font-semibold text-default shadow-sm">
+          <div class="pt-12">
+            <StationMark {...station(2, l.route.play)} />
+          </div>
+          <p class="mx-auto flex w-fit items-center gap-2 rounded-full border border-line bg-page px-5 py-2.5 text-sm font-semibold text-default shadow-sm">
             <Icon name="tabler:bolt" class="h-5 w-5 shrink-0 text-secondary dark:text-primary" />
             <span>{t.lowFrictionNote}</span>
           </p>
@@ -132,6 +138,15 @@ const metadata = {
       </div>
     )
   }
+
+  <CommunitySection station={station(3, l.route.community)} content={l.community} />
+
+  <CompaniesSection
+    language={language}
+    station={station(4, l.route.companies)}
+    content={l.companies}
+    form={contact}
+  />
 
   {
     /*
@@ -156,13 +171,41 @@ const metadata = {
               {t.videoStoryAction}
             </a>
           </div>
-          <FounderVideo media={t.hero} duration={t.videoDuration} labels={chrome} />
+          <div class="mx-auto w-full max-w-[16rem] lg:max-w-none">
+            <FounderVideo media={t.hero} duration={t.videoDuration} labels={chrome} />
+          </div>
         </div>
       </section>
     )
   }
 
-  <div class="bg-surface-tint">
+  {/* The creator's half of the page: pick an occasion and start. */}
+  <section id="build" class="scroll-mt-[72px] bg-surface-tint px-4 pt-16 sm:px-6">
+    <div class="mx-auto max-w-2xl text-center">
+      <StationMark {...station(5, l.route.build)} />
+      <h2 class="mb-3 font-heading text-3xl font-extrabold tracking-tight text-heading sm:text-5xl">{l.build.title}</h2>
+      <p class="mb-6 text-lg text-muted">{l.build.subtitle}</p>
+      <p class="mb-3 font-heading text-xl font-bold text-heading">{t.heroStartTitle}</p>
+      <ul class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {
+          t.heroOccasions.map((o) => (
+            <li class="flex">
+              <a
+                class="inline-flex min-h-14 w-full items-center justify-center rounded-2xl border-2 border-primary/50 bg-page px-3 text-base font-bold text-heading transition hover:bg-primary/10"
+                href={`${CREATOR_BUILD_URL}&occasion=${o.id}`}
+                target="_blank"
+                rel="noopener"
+              >
+                {o.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <div class="rp-swipe bg-surface-tint">
     <Features
       id="what-it-is"
       tagline={t.featuresTagline}
@@ -191,7 +234,15 @@ const metadata = {
       And the question that decides whether the day works at all: how many stations. Same
       capacity model scripts/preflight-game.ts runs against a real game before an event.
     */
-    t.gamePlanner && <GamePlanner content={t.gamePlanner} />
+    t.gamePlanner && (
+      <details class="rp-planner mx-auto my-10 max-w-4xl px-4">
+        <summary class="flex min-h-14 cursor-pointer list-none items-center justify-center gap-2 rounded-2xl border-2 border-line px-4 text-center font-heading text-lg font-bold text-heading hover:border-primary">
+          <Icon name="tabler:calculator" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+          <span>{l.build.plannerSummary}</span>
+        </summary>
+        <GamePlanner content={t.gamePlanner} />
+      </details>
+    )
   }
 
   {
@@ -233,15 +284,74 @@ const metadata = {
     )
   }
 
-  <div class="bg-surface-tint">
+  <ContactSection
+    language={language}
+    station={station(STATIONS, l.route.contact)}
+    content={l.contact}
+    form={contact}
+  />
+
+  {/* The finish line. Both ways on, the community first. */}
+  <div class="rp-finish-line bg-surface-tint">
+    <p class="rp-finish scroll-mt-24 mx-auto flex w-fit items-center gap-2 pt-14 font-heading text-lg font-extrabold text-heading">
+      <Icon name="tabler:flag-3" class="h-7 w-7 text-secondary dark:text-primary" />
+      <span>{l.finish.badge}</span>
+    </p>
     <CallToAction
       actions={[
-        { variant: 'primary', text: t.primaryAction, href: CREATOR_BUILD_URL, target: '_blank' },
-        { text: t.ideasAction, href: landingPageUrl(language) },
+        {
+          variant: 'primary',
+          text: hasCommunityLink() ? l.community.action : l.community.pendingAction,
+          href: communityHref(l.community.pendingSubject),
+          icon: 'tabler:brand-whatsapp',
+          target: hasCommunityLink() ? '_blank' : undefined,
+        },
+        { text: t.primaryAction, href: CREATOR_BUILD_URL, target: '_blank' },
       ]}
     >
       <Fragment slot="title" set:html={t.ctaTitle} />
       <Fragment slot="subtitle" set:html={t.ctaSubtitle} />
     </CallToAction>
   </div>
+
+  <RouteBar
+    label={l.route.barLabel}
+    progress={l.route.progress}
+    done={l.route.done}
+    total={STATIONS}
+    items={[
+      { href: '#code', icon: 'tabler:ticket', label: l.route.code },
+      { href: '#community', icon: 'tabler:brand-whatsapp', label: l.route.community },
+      { href: '#companies', icon: 'tabler:briefcase', label: l.route.companies },
+      { href: '#contact', icon: 'tabler:message-circle', label: l.route.contact },
+    ]}
+  />
 </PageLayout>
+
+<style>
+  /* White on the brand orange is 3.16:1, which passes only as LARGE text. */
+  .rp-finish-line :global(.btn-primary) {
+    font-size: 1.2rem;
+    font-weight: 800;
+  }
+
+  /* Six cards stacked were two screens of a phone. Swiped, they are one. */
+  @media (max-width: 639px) {
+    .rp-swipe :global(div:has(> .rp-feature)) {
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      padding-bottom: 0.75rem;
+    }
+    .rp-swipe :global(.rp-feature) {
+      flex: 0 0 84%;
+      scroll-snap-align: start;
+    }
+  }
+</style>
+
+<script>
+  // A region that scrolls sideways has to be reachable by keyboard.
+  const rail = document.querySelector('.rp-swipe .rp-feature')?.parentElement;
+  if (rail && window.matchMedia('(max-width: 639px)').matches) rail.tabIndex = 0;
+</script>

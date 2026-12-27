@@ -1,0 +1,445 @@
+---
+/**
+ * The climb: three tiny missions whose summit is the community invite
+ * (change: landing-home-1227).
+ *
+ * It is the community's name ("ביחד לפסגה") turned into the thing this product
+ * does: solve, move up, arrive. The invite is never locked behind it. A direct
+ * join link sits under every step, and without scripting the card is the title
+ * and that link. No clocks and no timeouts on anything the reader has to do.
+ *
+ * NO PROSE HERE: every word arrives from the page's language file.
+ */
+import { Icon } from 'astro-icon/components';
+import { communityHref, hasCommunityLink } from '~/utils/i18n';
+import type { CollectionEntry } from 'astro:content';
+
+type Landing = CollectionEntry<'homePages'>['data']['landing'];
+
+interface Props {
+  content: Landing['climb'];
+  community: Landing['community'];
+}
+
+const { content, community } = Astro.props as Props;
+
+const linked = hasCommunityLink();
+const join = communityHref(community.pendingSubject);
+const external = linked ? { target: '_blank', rel: 'noopener' } : {};
+
+const step = (n: number) => content.step.replace('{n}', String(n));
+const letters = [...content.word.answer];
+
+/** The trail up the mountain: where the climber stands before each mission. */
+const STOPS = [
+  [18, 74],
+  [98, 56],
+  [196, 46],
+  [266, 16],
+] as const;
+---
+
+<div
+  class="rp-climb scroll-mt-24 relative flex flex-col overflow-hidden rounded-3xl p-4 text-white shadow-xl sm:p-5"
+  id="climb"
+  data-step="0"
+>
+  <p class="flex items-center justify-center gap-2 font-heading text-2xl font-extrabold leading-tight">
+    <Icon name="tabler:mountain" class="h-7 w-7 shrink-0 text-[#8ef0b4]" />
+    <span>{content.title}</span>
+  </p>
+  <p class="mt-1 text-center text-sm font-semibold text-white/80">
+    <span class="text-[#8ef0b4]">{community.title}</span>
+    <span aria-hidden="true"> · </span>
+    <span>{content.intro}</span>
+  </p>
+
+  <svg class="rp-climb-hill mx-auto mt-1 w-full max-w-[17rem]" viewBox="0 0 300 84" aria-hidden="true" focusable="false">
+    <path class="rp-climb-back" d="M0 84 L62 34 L104 62 L150 24 L214 84 Z"></path>
+    <path class="rp-climb-front" d="M8 84 L98 52 L150 66 L266 12 L300 84 Z"></path>
+    <polyline class="rp-climb-trail" points={STOPS.map((p) => p.join(',')).join(' ')}></polyline>
+    {STOPS.slice(1, 3).map(([x, y], i) => <circle class="rp-climb-stop" data-stop={i + 1} cx={x} cy={y} r="4.5" />)}
+    <g class="rp-climb-flag">
+      <path d="M266 16 V1"></path>
+      <path class="rp-climb-cloth" d="M266 1 L283 5.5 L266 10 Z"></path>
+    </g>
+    <g class="rp-climber">
+      <circle cx="0" cy="0" r="7.5"></circle>
+      <circle class="rp-climber-core" cx="0" cy="0" r="3"></circle>
+    </g>
+  </svg>
+
+  {/* `is:inline`, or the build would lift this rule out and hide the game for everybody. */}
+  <noscript><style is:inline>
+    .rp-climb-game {
+      display: none;
+    }
+  </style></noscript>
+
+  <div class="rp-climb-game mt-1 flex min-h-[10.5rem] flex-col justify-center">
+    {/* 1 · a riddle */}
+    <div data-panel="0">
+      <p class="rp-climb-count">{step(1)}</p>
+      <p class="rp-climb-q" tabindex="-1">{content.riddle.question}</p>
+      <div class="grid grid-cols-3 gap-2">
+        {
+          content.riddle.answers.map((answer, i) => (
+            <button type="button" class="rp-climb-btn" data-answer={i === content.riddle.correct ? 'yes' : 'no'}>
+              {answer}
+            </button>
+          ))
+        }
+      </div>
+    </div>
+
+    {/* 2 · spell where we are going */}
+    <div data-panel="1" hidden>
+      <p class="rp-climb-count">{step(2)}</p>
+      <p class="rp-climb-q" tabindex="-1">{content.word.question}</p>
+      <p class="mb-2 flex justify-center gap-1.5" data-word={content.word.answer}>
+        {letters.map(() => <span class="rp-climb-slot" />)}
+      </p>
+      <div class="flex justify-center gap-2">
+        {
+          content.word.letters.map((letter) => (
+            <button type="button" class="rp-climb-btn rp-climb-letter" data-letter={letter}>
+              {letter}
+            </button>
+          ))
+        }
+      </div>
+    </div>
+
+    {/* 3 · two flags, because nobody does this one alone */}
+    <div data-panel="2" hidden>
+      <p class="rp-climb-count">{step(3)}</p>
+      <p class="rp-climb-q" tabindex="-1">{content.together.question}</p>
+      <div class="flex justify-center gap-6">
+        {
+          [content.together.left, content.together.right].map((name) => (
+            <button type="button" class="rp-climb-torch" aria-pressed="false">
+              <Icon name="tabler:flag-3" class="h-7 w-7" />
+              <span>{name}</span>
+            </button>
+          ))
+        }
+      </div>
+    </div>
+
+    {/* The summit */}
+    <div data-panel="3" hidden class="text-center">
+      <p class="rp-climb-q !mb-1 !text-2xl" tabindex="-1">{content.summit.title}</p>
+      <p class="mb-3 text-sm text-white/80">{content.summit.text}</p>
+      <a class="rp-climb-join" href={join} {...external}>
+        <Icon name="tabler:brand-whatsapp" class="h-7 w-7 shrink-0" />
+        <span>{linked ? content.summit.action : community.pendingAction}</span>
+      </a>
+      <button type="button" class="rp-climb-replay mt-1 min-h-11 px-3 text-sm font-semibold underline underline-offset-2">
+        {content.replay}
+      </button>
+    </div>
+
+    <p class="rp-climb-status min-h-5 text-center text-sm font-bold text-[#ffd166]" role="status" aria-live="polite"
+      data-wrong={content.wrong}
+      data-hint={content.together.hint}
+    >
+    </p>
+  </div>
+
+  <a class="rp-climb-direct" href={join} {...external}>
+    <Icon name="tabler:brand-whatsapp" class="h-5 w-5 shrink-0" />
+    <span>{linked ? content.direct : community.pendingAction}</span>
+  </a>
+
+  <span class="rp-climb-confetti" aria-hidden="true">
+    {Array.from({ length: 14 }, (_, i) => <i style={`--i:${i}`} />)}
+  </span>
+</div>
+
+<style>
+  .rp-climb {
+    background:
+      radial-gradient(70% 55% at 85% 0%, rgb(37 211 102 / 34%), transparent 70%),
+      linear-gradient(165deg, #0c4a39, #062b22);
+  }
+  /* The mountain climbs the way the page reads. */
+  :global([dir='rtl']) .rp-climb-hill {
+    transform: scaleX(-1);
+  }
+  .rp-climb-back {
+    fill: rgb(255 255 255 / 8%);
+  }
+  .rp-climb-front {
+    fill: rgb(255 255 255 / 15%);
+  }
+  .rp-climb-trail {
+    fill: none;
+    stroke: #8ef0b4;
+    stroke-width: 2;
+    stroke-dasharray: 3 5;
+    stroke-linecap: round;
+  }
+  .rp-climb-stop {
+    fill: #062b22;
+    stroke: #8ef0b4;
+    stroke-width: 2;
+  }
+  .rp-climb-stop[data-done] {
+    fill: #8ef0b4;
+  }
+  .rp-climb-flag path {
+    stroke: #fff;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .rp-climb-flag .rp-climb-cloth {
+    fill: #ff5722;
+    stroke: none;
+  }
+  .rp-climber {
+    fill: #ffb300;
+    transform: translate(18px, 74px);
+  }
+  .rp-climber-core {
+    fill: #14110d;
+  }
+  .rp-climb[data-step='1'] .rp-climber {
+    transform: translate(98px, 56px);
+  }
+  .rp-climb[data-step='2'] .rp-climber {
+    transform: translate(196px, 46px);
+  }
+  .rp-climb[data-step='3'] .rp-climber {
+    transform: translate(266px, 16px);
+  }
+  .rp-climb-count {
+    text-align: center;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #8ef0b4;
+  }
+  .rp-climb-q {
+    margin-bottom: 0.6rem;
+    text-align: center;
+    font-size: 1.05rem;
+    font-weight: 800;
+    line-height: 1.35;
+  }
+  .rp-climb-q:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .rp-climb-btn {
+    min-height: 3rem;
+    border-radius: 0.9rem;
+    background: #fff;
+    padding-inline: 0.5rem;
+    font-weight: 800;
+    color: #0b2b21;
+    box-shadow: 0 4px 0 rgb(0 0 0 / 30%);
+  }
+  .rp-climb-btn:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 rgb(0 0 0 / 30%);
+  }
+  .rp-climb-letter {
+    width: 3.25rem;
+    font-size: 1.5rem;
+  }
+  .rp-climb-letter:disabled {
+    opacity: 0.25;
+    box-shadow: none;
+  }
+  .rp-climb-slot {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-bottom: 3px solid rgb(255 255 255 / 55%);
+    font-size: 1.35rem;
+    font-weight: 800;
+  }
+  .rp-climb-torch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 4.75rem;
+    height: 4.75rem;
+    border-radius: 999px;
+    border: 3px dashed rgb(255 255 255 / 55%);
+    font-weight: 800;
+  }
+  .rp-climb-torch[aria-pressed='true'] {
+    border-style: solid;
+    border-color: #ffb300;
+    background: #ffb300;
+    color: #14110d;
+    box-shadow: 0 0 28px rgb(255 179 0 / 65%);
+  }
+  .rp-climb-join {
+    display: flex;
+    min-height: 3.5rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    border-radius: 999px;
+    background: #25d366;
+    padding-inline: 1.25rem;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #052a1b;
+    box-shadow: 0 14px 34px -12px rgb(37 211 102 / 90%);
+  }
+  .rp-climb-direct {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+    border: 1px solid rgb(255 255 255 / 30%);
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+  .rp-climb-direct:hover {
+    border-color: #25d366;
+  }
+  /* At the summit the big button is the way in; two of them would be noise. The
+     room stays, so the card does not shrink under the reader's thumb. */
+  .rp-climb[data-step='3'] .rp-climb-direct {
+    visibility: hidden;
+  }
+  .rp-climb :is(button, a):focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+  .rp-climb-confetti {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .rp-climber {
+      transition: transform 0.6s cubic-bezier(0.3, 0.8, 0.3, 1.25);
+    }
+    .rp-climb[data-step='0'] .rp-climber circle:first-child {
+      animation: rp-breathe 1.8s ease-in-out infinite;
+    }
+    .rp-climb-shake {
+      animation: rp-shake 0.35s;
+    }
+    .rp-climb[data-step='3'] .rp-climb-confetti {
+      display: block;
+    }
+    .rp-climb-confetti i {
+      position: absolute;
+      top: -0.75rem;
+      left: calc(var(--i) * 7% + 2%);
+      width: 0.45rem;
+      height: 0.75rem;
+      border-radius: 2px;
+      background: #ffb300;
+      pointer-events: none;
+      animation: rp-fall 1.5s ease-in calc(var(--i) * 45ms) both;
+    }
+    .rp-climb-confetti i:nth-child(3n) {
+      background: #ff5722;
+    }
+    .rp-climb-confetti i:nth-child(3n + 1) {
+      background: #8ef0b4;
+    }
+    @keyframes rp-breathe {
+      50% {
+        r: 9.5px;
+      }
+    }
+    @keyframes rp-shake {
+      25% {
+        translate: -6px 0;
+      }
+      75% {
+        translate: 6px 0;
+      }
+    }
+    @keyframes rp-fall {
+      to {
+        transform: translateY(24rem) rotate(540deg);
+        opacity: 0;
+      }
+    }
+  }
+</style>
+
+<script>
+  const bind = () => {
+    document.querySelectorAll<HTMLElement>('.rp-climb').forEach((root) => {
+      if (root.dataset.bound) return;
+      root.dataset.bound = '1';
+
+      const panels = [...root.querySelectorAll<HTMLElement>('[data-panel]')];
+      const status = root.querySelector<HTMLElement>('.rp-climb-status')!;
+      const slots = [...root.querySelectorAll<HTMLElement>('.rp-climb-slot')];
+      const letters = [...root.querySelectorAll<HTMLButtonElement>('.rp-climb-letter')];
+      const torches = [...root.querySelectorAll<HTMLButtonElement>('.rp-climb-torch')];
+      const answer = [...(root.querySelector<HTMLElement>('[data-word]')!.dataset.word ?? '')];
+      let typed = 0;
+
+      const clearWord = () => {
+        typed = 0;
+        slots.forEach((slot) => (slot.textContent = ''));
+        letters.forEach((letter) => (letter.disabled = false));
+      };
+
+      const go = (to: number) => {
+        root.dataset.step = String(to);
+        status.textContent = '';
+        panels.forEach((panel) => (panel.hidden = Number(panel.dataset.panel) !== to));
+        root.querySelectorAll<SVGElement>('[data-stop]').forEach((stop) => {
+          stop.toggleAttribute('data-done', Number(stop.dataset.stop) <= to);
+        });
+        // Keyboard and screen reader users follow the climb to the next question.
+        panels[to]?.querySelector<HTMLElement>('.rp-climb-q')?.focus({ preventScroll: true });
+      };
+
+      const wrong = (el: HTMLElement) => {
+        status.textContent = status.dataset.wrong ?? '';
+        el.classList.remove('rp-climb-shake');
+        void el.offsetWidth;
+        el.classList.add('rp-climb-shake');
+      };
+
+      root.addEventListener('click', (event) => {
+        const button = (event.target as HTMLElement).closest('button');
+        if (!button) return;
+
+        if (button.dataset.answer) {
+          if (button.dataset.answer === 'yes') go(1);
+          else wrong(button);
+        } else if (button.dataset.letter) {
+          if (button.dataset.letter !== answer[typed]) {
+            clearWord();
+            wrong(button);
+            return;
+          }
+          slots[typed]!.textContent = button.dataset.letter;
+          button.disabled = true;
+          status.textContent = '';
+          typed += 1;
+          if (typed === answer.length) go(2);
+          else letters.find((letter) => !letter.disabled)?.focus({ preventScroll: true });
+        } else if (button.classList.contains('rp-climb-torch')) {
+          button.setAttribute('aria-pressed', 'true');
+          if (torches.every((torch) => torch.getAttribute('aria-pressed') === 'true')) go(3);
+          else status.textContent = status.dataset.hint ?? '';
+        } else if (button.classList.contains('rp-climb-replay')) {
+          clearWord();
+          torches.forEach((torch) => torch.setAttribute('aria-pressed', 'false'));
+          go(0);
+        }
+      });
+    });
+  };
+  bind();
+  document.addEventListener('astro:page-load', bind);
+</script>

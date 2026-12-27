@@ -1,0 +1,61 @@
+---
+/**
+ * "Talk to us", on the home page itself (change: landing-home-1227). Only the
+ * channels the site already publishes. NO PROSE HERE.
+ */
+import { Icon } from 'astro-icon/components';
+import type { CollectionEntry } from 'astro:content';
+import ContactForm from '~/components/home/ContactForm.astro';
+import StationMark from '~/components/home/StationMark.astro';
+import { CONTACT_FALLBACK_EMAIL, FACEBOOK_URL, INSTAGRAM_URL, TIKTOK_URL, type Language } from '~/utils/i18n';
+
+interface Props {
+  language: Language;
+  station: { n: number; label: string };
+  content: CollectionEntry<'homePages'>['data']['landing']['contact'];
+  form: CollectionEntry<'contactPages'>['data'];
+}
+
+const { language, station, content, form } = Astro.props as Props;
+
+const channels = [
+  { label: content.mail, icon: 'tabler:mail', href: `mailto:${CONTACT_FALLBACK_EMAIL}` },
+  { label: content.instagram, icon: 'tabler:brand-instagram', href: INSTAGRAM_URL },
+  { label: content.tiktok, icon: 'tabler:brand-tiktok', href: TIKTOK_URL },
+  { label: content.facebook, icon: 'tabler:brand-facebook', href: FACEBOOK_URL },
+];
+---
+
+<section id="contact" class="scroll-mt-[72px] px-4 py-16 sm:px-6 lg:py-20">
+  <div class="mx-auto grid max-w-5xl items-start gap-10 lg:grid-cols-2 lg:gap-16">
+    <div class="text-center lg:text-start">
+      <div class="lg:[&>p]:justify-start"><StationMark n={station.n} label={station.label} /></div>
+      <p class="mb-2 text-sm font-bold uppercase tracking-[0.18em] text-secondary dark:text-primary">
+        {content.tagline}
+      </p>
+      <h2 class="mb-4 font-heading text-4xl font-extrabold tracking-tight text-heading sm:text-5xl">{content.title}</h2>
+      <p class="mx-auto mb-7 max-w-md text-lg leading-relaxed text-muted lg:mx-0">{content.subtitle}</p>
+
+      <ul class="mx-auto grid max-w-md grid-cols-2 gap-2 lg:mx-0">
+        {
+          channels.map((channel) => (
+            <li>
+              <a
+                class="flex min-h-14 items-center justify-center gap-2 rounded-2xl border-2 border-line bg-page px-3 font-bold text-heading transition hover:border-primary hover:shadow-md"
+                href={channel.href}
+                {...channel.href.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {}}
+              >
+                <Icon name={channel.icon} class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+                <span>{channel.label}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+
+    <div class="rounded-3xl border border-line bg-surface-tint p-5 sm:p-7">
+      <ContactForm language={language} t={form} idPrefix="home-contact" rows={4} />
+    </div>
+  </div>
+</section>

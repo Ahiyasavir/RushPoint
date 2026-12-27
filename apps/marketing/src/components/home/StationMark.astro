@@ -1,0 +1,29 @@
+---
+/**
+ * The "station N" tag above each section (change: landing-home-1227). The page
+ * is walked like a route; RouteBar.astro reads `data-station` to know where the
+ * reader is. NO PROSE HERE.
+ */
+interface Props {
+  n: number;
+  label: string;
+  /** For a section whose surface is dark in both colour modes. */
+  onDark?: boolean;
+}
+
+const { n, label, onDark = false } = Astro.props as Props;
+---
+
+<p class="mb-4 flex justify-center" data-station={n}>
+  <span
+    class:list={[
+      'inline-flex items-center gap-2 rounded-full border px-1.5 py-1 pe-4 text-sm font-bold',
+      onDark ? 'border-white/25 bg-white/10 text-white' : 'border-line bg-page text-heading',
+    ]}
+  >
+    <span class="rp-station-n grid h-7 w-7 place-items-center rounded-full bg-primary text-sm font-extrabold text-white">
+      {n}
+    </span>
+    <span>{label}</span>
+  </span>
+</p>

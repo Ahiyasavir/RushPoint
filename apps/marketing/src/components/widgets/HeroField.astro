@@ -38,30 +38,31 @@
  */
 import { Icon } from 'astro-icon/components';
 
-import Button from '~/components/ui/Button.astro';
+import CodeEntry from '~/components/home/CodeEntry.astro';
+import SummitClimb from '~/components/home/SummitClimb.astro';
 import PhoneFrame from '~/components/PhoneFrame.astro';
 import HeroStory from '~/components/HeroStory.astro';
 import HeroMissionTaste, { type Props as HeroMissionTasteProps } from '~/components/HeroMissionTaste.astro';
 import TopoBackdrop from '~/components/TopoBackdrop.astro';
 import type { MediaItem } from '~/components/Media.astro';
-import type { CallToAction } from '~/types';
 
 export interface Props {
   tagline?: string;
   /** May carry markup, e.g. a highlighted word. */
   headline: string;
   subhead: string;
-  /** The generator's first question: answering it is starting. */
-  start?: { title: string; options: { label: string; href: string }[] };
   /** The game in three beats, on every screen size. */
   story?: { icon: string; title: string; detail: string }[];
-  actions?: CallToAction[];
   /** Social proof, framed on engagement depth. */
   trust: string;
   /** The question under the phone. */
   challenge: string;
-  /** The door for a visitor who came to PLAY. `prompt` + a link. */
-  join?: { prompt: string; action: string; href: string };
+  /** The box for a visitor who came to PLAY (change: landing-home-1227). */
+  code: { title: string; label: string; action: string; hint: string };
+  /** The community, as three missions on the first screen. */
+  climb: Parameters<typeof SummitClimb>[0];
+  /** The other reasons to be here, each a jump down the page. */
+  paths: { href: string; icon: string; title: string; detail: string }[];
   /** A real screen capture, if one exists. Absent means the drawn mission taste. */
   clip?: MediaItem;
   /** The drawn mission-taste screen, shown whenever `clip` is absent. Required
@@ -71,7 +72,7 @@ export interface Props {
   id?: string;
 }
 
-const { tagline, headline, subhead, start, story, actions = [], trust, challenge, join, clip, taste, id } = Astro.props;
+const { tagline, headline, subhead, story, trust, challenge, code, climb, paths, clip, taste, id } = Astro.props;
 ---
 
 <section class="rp-hero relative overflow-hidden md:-mt-[76px]" {...id ? { id } : {}}>
@@ -83,7 +84,7 @@ const { tagline, headline, subhead, start, story, actions = [], trust, challenge
     <div class="pt-0 md:pt-[76px] pointer-events-none"></div>
 
     <div
-      class="grid items-center gap-10 py-10 md:py-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,18rem)] lg:gap-16 lg:py-14"
+      class="grid items-center gap-10 py-4 md:py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:gap-10 lg:py-10"
     >
       <div class="text-center lg:text-start">
         {
@@ -95,57 +96,40 @@ const { tagline, headline, subhead, start, story, actions = [], trust, challenge
         }
 
         <h1
-          class="mb-5 font-heading text-[2.6rem] font-extrabold leading-[1.05] tracking-tight text-heading sm:text-6xl lg:text-[4rem]"
+          class="mb-3 text-balance font-heading text-[2.35rem] font-extrabold leading-[1.05] tracking-tight text-heading sm:text-6xl lg:text-[3.75rem]"
           set:html={headline}
         />
 
-        <p class="mx-auto mb-8 max-w-xl text-lg leading-relaxed text-muted lg:mx-0 lg:text-xl" set:html={subhead} />
+        <p class="mx-auto mb-4 max-w-xl leading-relaxed text-muted sm:text-lg lg:mx-0 lg:max-w-2xl lg:text-xl" set:html={subhead} />
 
-        {
-          start && (
-            <div class="mb-5">
-              <p class="mb-3 font-heading text-2xl font-extrabold text-heading">{start.title}</p>
-              <div class="mx-auto grid max-w-md grid-cols-2 gap-2 lg:mx-0">
-                {start.options.map((o) => (
+        {/*
+          Code first, because someone holding one is in a hurry. The climb next to
+          it (under it on a phone) is the loudest thing on the screen.
+        */}
+        <div class="mx-auto grid max-w-md gap-3 md:max-w-none md:grid-cols-2 md:grid-rows-[auto_1fr] md:items-start">
+          <CodeEntry {...code} />
+
+          <div class="md:col-start-2 md:row-span-2 md:row-start-1">
+            <SummitClimb {...climb} />
+          </div>
+
+          <ul class="grid grid-cols-2 gap-2 md:col-start-1">
+            {
+              paths.map((path) => (
+                <li class="flex">
                   <a
-                    class="rp-hero-chip inline-flex min-h-14 items-center justify-center rounded-2xl border-2 border-primary/50 px-3 text-base font-bold text-heading hover:bg-primary/10"
-                    href={o.href}
-                    target="_blank"
-                    rel="noopener"
+                    class="rp-path flex min-h-24 w-full flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-page px-1.5 py-3 text-center transition hover:border-primary hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary"
+                    href={path.href}
                   >
-                    {o.label}
+                    <Icon name={path.icon} class="h-7 w-7 text-secondary dark:text-primary" />
+                    <span class="font-heading text-[0.95rem] font-bold leading-tight text-heading">{path.title}</span>
+                    <span class="text-xs leading-tight text-muted">{path.detail}</span>
                   </a>
-                ))}
-              </div>
-            </div>
-          )
-        }
-
-        {
-          actions.length > 0 && (
-            <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center lg:justify-start">
-              {actions.map((action) => (
-                <Button {...action} class="rp-hero-cta w-full sm:w-auto" />
-              ))}
-            </div>
-          )
-        }
-
-        {
-          join && (
-            <p class="mt-5 text-sm text-muted lg:text-start">
-              {join.prompt}{' '}
-              <a
-                class="rp-hero-join inline-flex items-center min-h-11 -my-2 px-1 font-semibold text-secondary underline decoration-2 underline-offset-2 hover:text-primary dark:text-primary"
-                href={join.href}
-                target="_blank"
-                rel="noopener"
-              >
-                {join.action}
-              </a>
-            </p>
-          )
-        }
+                </li>
+              ))
+            }
+          </ul>
+        </div>
 
         {story && <HeroStory beats={story} />}
 
@@ -227,33 +211,10 @@ const { tagline, headline, subhead, start, story, actions = [], trust, challenge
       radial-gradient(34% 38% at 72% 30%, rgb(255 179 0 / 10%) 0%, transparent 72%);
   }
 
-  /* The primary action is the most important object on the page, so it is given
-     the weight of one. */
-  .rp-hero :global(.rp-hero-cta) {
-    font-size: 1.05rem;
-    padding-block: 1rem;
-  }
-  .rp-hero :global(.btn-primary.rp-hero-cta) {
-    box-shadow: 0 10px 30px -10px rgb(255 87 34 / 65%);
-  }
-
   .rp-hero-clip {
     width: 100%;
     height: 100%;
     object-fit: cover;
-  }
-
-  /* A directional cue that points the way the language reads: `border-inline-start`
-     is the left edge in English (triangle points right) and the right edge in
-     Hebrew (points left), so one rule is correct in both. Drawn with borders so
-     it needs no glyph a font might not carry. */
-  .rp-hero-join::after {
-    content: '';
-    display: inline-block;
-    margin-inline-start: 0.35rem;
-    border: 0.3rem solid transparent;
-    border-inline-start-color: currentColor;
-    vertical-align: 0.08em;
   }
 </style>
 

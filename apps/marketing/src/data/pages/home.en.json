@@ -4,16 +4,170 @@
   "tagline": "A live race for any group",
   "headline": "Give any group their own <span class=\"text-primary\">Amazing Race</span>",
   "subhead": "Teams head out, solve missions on their phones and race for first place.",
+  "landing": {
+    "codeEntry": {
+      "label": "Game code",
+      "hint": "You can also paste the link you were sent"
+    },
+    "climb": {
+      "title": "Climb to the summit?",
+      "intro": "3 quick missions, invite on top",
+      "step": "Mission {n} of 3",
+      "wrong": "Almost. Try again",
+      "direct": "Join without climbing",
+      "replay": "Climb again",
+      "riddle": {
+        "question": "What always goes up and never comes down?",
+        "answers": [
+          "Prices",
+          "Your age",
+          "The lift"
+        ],
+        "correct": 1
+      },
+      "word": {
+        "question": "Where are we heading? Tap in order",
+        "letters": [
+          "A",
+          "P",
+          "K",
+          "E"
+        ],
+        "answer": "PEAK"
+      },
+      "together": {
+        "question": "Nobody summits alone. Light both",
+        "hint": "One is nice. Now the other",
+        "left": "Me",
+        "right": "You"
+      },
+      "summit": {
+        "title": "You made the summit!",
+        "text": "Your invite is ready. See you inside.",
+        "action": "Step into the community"
+      }
+    },
+    "paths": {
+      "companies": {
+        "title": "Team day",
+        "detail": "For companies"
+      },
+      "play": {
+        "title": "Try a mission",
+        "detail": "No signup"
+      }
+    },
+    "route": {
+      "progress": "Station {n} of {total}",
+      "done": "You reached the finish line",
+      "code": "Code",
+      "play": "Play",
+      "community": "Community",
+      "companies": "Team day",
+      "build": "Build",
+      "contact": "Contact",
+      "barLabel": "Shortcuts"
+    },
+    "community": {
+      "tagline": "The WhatsApp community",
+      "title": "Together to the summit",
+      "subtitle": "The RushPoint community on WhatsApp. Join and pick the group you want.",
+      "messages": [
+        "RushPoint updates, straight to WhatsApp",
+        "Like building things? There is a development group",
+        "Into marketing? There is a group for that too",
+        "Running team days? There is a group for companies"
+      ],
+      "action": "Join the community",
+      "pendingAction": "Ask for an invite link",
+      "pendingSubject": "I want to join the Together to the summit community",
+      "note": "Free, and you can leave whenever you like",
+      "climbLink": "Or climb your way in: three quick missions"
+    },
+    "companies": {
+      "tagline": "For companies and teams",
+      "title": "A team day where nobody sits on the side",
+      "subtitle": "Split into teams, head out, and every team plays from a phone. The score updates itself and at the end there are winners.",
+      "benefits": [
+        {
+          "icon": "tabler:qrcode",
+          "title": "Nothing to download",
+          "text": "Open a link, type a code, start playing."
+        },
+        {
+          "icon": "tabler:route",
+          "title": "Everyone keeps moving",
+          "text": "Each team gets a free station, so no queue forms."
+        },
+        {
+          "icon": "tabler:device-desktop-analytics",
+          "title": "You see it all",
+          "text": "One screen with a live map and leaderboard."
+        },
+        {
+          "icon": "tabler:puzzle",
+          "title": "Your own missions",
+          "text": "Questions about your team, your product or the place."
+        }
+      ],
+      "builderTitle": "Build your day's ticket",
+      "builderHint": "Three picks, a name and an email. We will get back to you.",
+      "sizeLabel": "How many people",
+      "sizes": [
+        "Up to 20",
+        "20 to 50",
+        "50 to 100",
+        "Over 100"
+      ],
+      "placeLabel": "Where",
+      "places": [
+        "At the office",
+        "In a park",
+        "In the city",
+        "Not sure yet"
+      ],
+      "whenLabel": "When",
+      "whens": [
+        "Within a month",
+        "Later this year",
+        "Just looking"
+      ],
+      "ticketTitle": "Team day ticket",
+      "companyLabel": "Company name",
+      "phoneLabel": "Phone (optional)",
+      "notesLabel": "Anything important to you (optional)",
+      "submit": "Send the ticket",
+      "success": "Got it. We will reply by email.",
+      "messagePrefix": "Team day request",
+      "direct": "Rather write directly?",
+      "pilot": "Running team challenge days for clients? Write to us and we will run a first pilot together."
+    },
+    "build": {
+      "title": "Want to build your own race?",
+      "subtitle": "Pick what you are celebrating and start. It takes a few minutes.",
+      "plannerSummary": "Calculator: how many stations you need"
+    },
+    "contact": {
+      "tagline": "Get in touch",
+      "title": "Talk to us",
+      "subtitle": "A question, an idea, something broken, or just checking whether it fits. We read everything.",
+      "mail": "Email",
+      "instagram": "Instagram",
+      "tiktok": "TikTok",
+      "facebook": "Facebook"
+    },
+    "finish": {
+      "badge": "Finish line"
+    }
+  },
   "heroStartTitle": "What are you celebrating?",
   "heroOccasions": [{"id": "birthday", "label": "Birthday"}, {"id": "mitzvah", "label": "Bar or bat mitzvah"}, {"id": "wedding", "label": "Wedding"}, {"id": "teamBuilding", "label": "Team building"}, {"id": "youthGroup", "label": "Youth group"}, {"id": "other", "label": "Something else"}],
   "heroStory": [{"icon": "tabler:brand-whatsapp", "title": "Send a code on WhatsApp", "detail": "Everyone joins from their phone, nothing to download"}, {"icon": "tabler:run", "title": "The teams head out", "detail": "Mission after mission, out in the field"}, {"icon": "tabler:trophy", "title": "The scoring runs itself", "detail": "At the end you see who won"}],
   "primaryAction": "Build your first race in 5 minutes",
-  "secondaryAction": "Play a real mission now",
-  "ideasAction": "Ideas by occasion",
   "heroTrust": "100% of players stayed active across the first games. Nobody sat it out.",
   "heroChallenge": "Would your team have found this station in 60 seconds?",
   "heroJoinPrompt": "Here to join a game?",
-  "heroJoinAction": "Enter with a code",
+  "heroJoinAction": "Join",
   "lowFrictionNote": "No signup, no card. A live try in 30 seconds.",
   "videoLabel": "Who built this, and why",
   "videoBody": "I am Ahiya, 17, from Jerusalem. I built RushPoint after trying to run a real mission race and watching how fast it fell apart. Ninety seconds and you will get the idea.",

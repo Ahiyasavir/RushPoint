@@ -36,18 +36,18 @@ const { title, doors } = Astro.props as Props;
     {title}
   </h2>
 
-  <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+  <ul class="grid grid-cols-2 gap-3 lg:grid-cols-4">
     {
       doors.map((door) => (
         <li>
           <a
-            class="group flex h-full flex-col gap-1.5 rounded-2xl border border-line bg-page p-5 text-start transition hover:border-secondary hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary dark:hover:border-primary dark:focus-visible:outline-primary"
+            class="group flex h-full flex-col gap-1.5 rounded-2xl border border-line bg-page p-3.5 text-start sm:p-5 transition hover:border-secondary hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary dark:hover:border-primary dark:focus-visible:outline-primary"
             href={door.href}
           >
-            <span class="font-heading text-lg font-bold text-heading group-hover:text-secondary dark:group-hover:text-primary">
+            <span class="font-heading text-base font-bold leading-snug text-heading sm:text-lg group-hover:text-secondary dark:group-hover:text-primary">
               {door.title}
             </span>
-            <span class="text-sm leading-relaxed text-muted">{door.examples}</span>
+            <span class="text-xs leading-snug text-muted sm:text-sm sm:leading-relaxed">{door.examples}</span>
           </a>
         </li>
       ))

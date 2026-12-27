@@ -19,6 +19,21 @@ the contact callable on the API.
 | `src/config.yaml` | Astro's own view of the same origin, plus default metadata. |
 | `public/admin/` | The Decap CMS admin surface. Disallowed in `robots.txt`, `noindex`, and absent from the sitemap. |
 
+## The home page
+
+`src/pages/[lang]/index.astro` composes it; its own sections live in
+`src/components/home/`. Two things to know before editing:
+
+- **The WhatsApp community link** is `WHATSAPP_COMMUNITY_URL` in
+  `src/utils/i18n.ts`, and nowhere else. If it stops being a real
+  `https://chat.whatsapp.com/` invite, the buttons ask for the link by mail.
+- **The climb** (`SummitClimb.astro`) is the three missions on the first screen.
+  Its riddle, letters and words are in `landing.climb` of each language file and
+  editable in the CMS.
+- **The code box** sends the reader to the player app with `?code=`.
+  `src/utils/joinCode.ts` mirrors play-web's normalizer, and
+  `scripts/test-marketing-join-code.ts` fails if the two disagree.
+
 ## Running it
 
 ```bash
