@@ -352,16 +352,8 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
           ) : rankState === 'reserve' ? (
             <div aria-hidden className="min-h-[40px]" />
           ) : null}
-        </Card>
-
-        {/* Race recap */}
-        <Card className="p-4 w-full">
-          <div className="text-sm font-semibold text-zinc-300 mb-3 text-start flex items-center gap-1.5"><Icon name="image" className="w-4 h-4 shrink-0" />{t.final.recapTitle}</div>
-          <div className={`grid gap-2.5 ${stats.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {stats.map((s, i) => s.kind === 'missions'
-              ? <Stat key="missions" index={i} label={t.final.statMissions} value={String(s.count)} accent={accent} />
-              : <Stat key="time" index={i} label={t.final.statTotalTime} value={totalSec != null ? fmtDuration(totalSec) : t.final.statNotFinished} accent={accent} />)}
-          </div>
+          {/* player-ux-night-1227: the share sits with the result it shares, above the fold on a small
+              phone; it used to be under the recap card. */}
           {/* ONE share button (player-simplify). With a team photo or a podium to offer, the same
               button opens a short choice, result first; otherwise it shares the result at once. */}
           <Button className="mt-4" disabled={busy} data-testid="final-share"
@@ -393,6 +385,16 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
           {shareNote === 'copied' && (
             <p role="status" className="mt-2 text-center text-sm font-semibold text-zinc-400">{t.final.shareFailed}</p>
           )}
+        </Card>
+
+        {/* Race recap */}
+        <Card className="p-4 w-full">
+          <div className="text-sm font-semibold text-zinc-300 mb-3 text-start flex items-center gap-1.5"><Icon name="image" className="w-4 h-4 shrink-0" />{t.final.recapTitle}</div>
+          <div className={`grid gap-2.5 ${stats.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {stats.map((s, i) => s.kind === 'missions'
+              ? <Stat key="missions" index={i} label={t.final.statMissions} value={String(s.count)} accent={accent} />
+              : <Stat key="time" index={i} label={t.final.statTotalTime} value={totalSec != null ? fmtDuration(totalSec) : t.final.statNotFinished} accent={accent} />)}
+          </div>
         </Card>
 
         <BadgesCard finalized={!!run.leaderboard} />

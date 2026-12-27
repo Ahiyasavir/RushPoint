@@ -2620,7 +2620,8 @@ function CodeEntry({ busy, label, prefill, verdict = null, wrongNonce = 0, onSub
           aria-label={label} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
           enterKeyHint="go"
           onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
-          className={`text-center font-mono tracking-widest placeholder:font-sans placeholder:tracking-normal${right ? FIELD_RIGHT : shaking ? FIELD_WRONG : ''}`}
+          // A Hebrew word in the code font came out as a thin serif, so only Latin codes use it.
+          className={`text-center ${/[\u0590-\u05FF]/.test(code) ? 'text-lg font-bold' : 'font-mono tracking-widest'} placeholder:font-sans placeholder:tracking-normal${right ? FIELD_RIGHT : shaking ? FIELD_WRONG : ''}`}
           data-testid="task-code-input" data-verdict={verdict ?? undefined} />
         {right && <VerdictCheck label={t.task.answerRight} />}
       </div>

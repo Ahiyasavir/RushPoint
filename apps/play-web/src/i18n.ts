@@ -969,7 +969,7 @@ const HE = {
     sosSend: 'שליחת התראה למארגנים',
     sosSent: 'המארגנים קיבלו את ההתראה. הישארו במקום.\nבמצב חירום התקשרו 101.',
     sosFailed: 'ההתראה לא נשלחה. נסו שוב, או צרו קשר ישיר עם המארגן.\nבמצב חירום התקשרו 101.',
-    youreIn: ({ name }: { name: string }) => `נכנסתם, ${name}!`,
+    youreIn: ({ name }: { name: string }) => `נכנסתם, ${name}!`, warmupTitle: 'חימום בזמן שמחכים', warmupHint: 'לחצו ברגע שהכפתור נהיה ירוק, והעבירו את הטלפון בקבוצה.', warmupStart: 'התחילו', warmupWait: 'חכו לירוק…', warmupGo: 'עכשיו!', warmupEarly: 'מוקדם מדי, נסו שוב', warmupResult: ({ ms }: { ms: number }) => `${ms} אלפיות שנייה. עוד פעם?`, warmupBest: ({ ms }: { ms: number }) => `השיא בטלפון הזה: ${ms}`,
     teamNumber: ({ n }: { n: number }) => `קבוצה ${n}`,
     waitingStart: 'ממתינים שהמארגן יתחיל את המירוץ…',
     /** overnight-ux P7: the lobby checklist, already started. */
@@ -2248,7 +2248,7 @@ const EN: typeof HE = {
     sosSend: 'Alert the organizers',
     sosSent: 'The organizers got your alert. Stay where you are.\nIn an emergency, call 101.',
     sosFailed: "The alert wasn't sent. Try again, or contact the host directly.\nIn an emergency, call 101.",
-    youreIn: ({ name }: { name: string }) => `You're in, ${name}!`,
+    youreIn: ({ name }: { name: string }) => `You're in, ${name}!`, warmupTitle: 'Warm up while you wait', warmupHint: 'Tap the moment the button turns green, then pass the phone on.', warmupStart: 'Start', warmupWait: 'Wait for green…', warmupGo: 'Now!', warmupEarly: 'Too early, try again', warmupResult: ({ ms }: { ms: number }) => `${ms} ms. Again?`, warmupBest: ({ ms }: { ms: number }) => `Best on this phone: ${ms}`,
     teamNumber: ({ n }: { n: number }) => `Team ${n}`,
     waitingStart: 'Waiting for the host to start the race…',
     lobbyStepJoined: 'You are in',

@@ -41,6 +41,7 @@ import TeamDevicesPanel from '../components/TeamDevicesPanel';
 import AddFriendsCard from '../components/AddFriendsCard';
 import { phonesChipInvites } from '../lib/addFriends';
 import GpsCheckCard from '../components/GpsCheckCard';
+import WarmupGame from '../components/WarmupGame';
 import InRunAlerts from '../components/InRunAlerts';
 // Shared top overlay stack (change: play-top-overlay-stack) — see components/TopOverlays.tsx.
 import { TopOverlay } from '../components/TopOverlays';
@@ -1084,6 +1085,8 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     const addFriends = game.mode === 'team' && myUid ? <AddFriendsCard team={team} ctx={session} /> : null;
     // gps-preflight (debrief #7): only when the game will need location; the server says so (no mission is handed out yet).
     const gpsCheck = game.usesLocation === true ? <GpsCheckCard runId={session.runId} /> : null;
+    // player-ux-night-1227: the wait had nothing to do in it. Not for a held team: it has a task (ask the host).
+    const warmup = hold.held ? null : <WarmupGame />;
     // jaffa-race-screens: "we are ready" stays at the bottom while the rest scrolls. A team the server
     // is holding back is not asked: its card says what is missing.
     const readyChecks = <ReadyChecks runId={session.runId} />;
@@ -1132,6 +1135,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
               {addFriends}
               {gpsCheck}
               {readyChecks}
+              {warmup}
               <div className="flex flex-col items-center text-center gap-3 rounded-2xl border border-glass-border bg-app-card px-5 py-6">
                 {waitStatus}
               </div>
@@ -1151,6 +1155,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         {addFriends}
         {gpsCheck}
         {readyChecks}
+        {warmup}
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
           {waitStatus}
           <HowToPlayCard instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />
