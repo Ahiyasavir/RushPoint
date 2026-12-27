@@ -102,7 +102,7 @@ const STOPS = [
     <div data-panel="1" hidden>
       <p class="rp-climb-count">{step(2)}</p>
       <p class="rp-climb-q" tabindex="-1">{content.word.question}</p>
-      <p class="mb-2 flex justify-center gap-1.5" data-word={content.word.answer}>
+      <p class="mb-2 flex justify-center gap-1.5" data-word={content.word.answer} aria-live="polite">
         {letters.map(() => <span class="rp-climb-slot" />)}
       </p>
       <div class="flex justify-center gap-2">

@@ -2,7 +2,9 @@
 /**
  * The contact form (change: landing-home-1227), shared by the contact page and
  * the home page. A real <form> with real labels: the page says what it is for
- * with scripting disabled.
+ * with scripting disabled. The button starts disabled and the script enables
+ * it: an unscripted submit is a GET that writes the name and email into the
+ * address and loses the message.
  *
  * NO PROSE HERE: every word arrives from the contact page's language file.
  */
@@ -55,7 +57,7 @@ const field =
     <label class="mb-1 block text-sm font-semibold" for={`${idPrefix}-message`}>{t.messageLabel}</label>
     <textarea class={field} id={`${idPrefix}-message`} name="message" rows={rows} maxlength="4000" required></textarea>
   </div>
-  <button class="btn-primary self-start text-xl font-extrabold" type="submit" data-label={t.submit} data-sending={t.sending}>
+  <button class="btn-primary self-start text-xl font-extrabold" type="submit" disabled data-label={t.submit} data-sending={t.sending}>
     {t.submit}
   </button>
   {/* Starts empty rather than hidden, so the live region already exists when the first message lands. */}
@@ -77,6 +79,7 @@ const field =
         status.className = `rp-form-status min-h-6 text-sm ${ok ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`;
       };
 
+      submit.disabled = false;
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const data = new FormData(form);

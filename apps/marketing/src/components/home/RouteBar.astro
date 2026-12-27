@@ -164,7 +164,10 @@ const { label, progress, done, total, items } = Astro.props as Props;
       }
     };
     // "Code" lands in the box with the keyboard up, not just next to it.
-    bar.querySelector('a[href="#code"]')?.addEventListener('click', () => {
+    // The link's own jump would blur the input again, so the scroll is done here.
+    bar.querySelector('a[href="#code"]')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      code.scrollIntoView();
       document.getElementById('rp-code-input')?.focus({ preventScroll: true });
     });
     window.addEventListener('scroll', schedule, { passive: true });

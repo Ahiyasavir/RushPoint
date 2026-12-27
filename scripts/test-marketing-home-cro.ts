@@ -594,6 +594,19 @@ if (liveSource === null) {
   check('I · it counts down to nothing', !/EventCountdown|liveCopy|liveEvent['"\/]/.test(liveSource), 'no event');
 }
 
+// J · found by reviewing the built page (change: landing-home-1227). Behaviour was proved in a
+// browser; these keep the three fixes from being edited away.
+for (const file of ['src/components/home/ContactForm.astro', 'src/components/home/CompaniesSection.astro']) {
+  const source = read(file) ?? '';
+  // Without the script a form submits as a GET: the name and the email land in the address
+  // and the message is lost. A disabled button blocks that, Enter included.
+  check(`J · ${file} cannot submit before its script`, /<button[^>]*?type="submit"[^>]*?\sdisabled[\s>]/s.test(source), 'disabled');
+  check(`J · ${file} then lets the person send`, /submit\.disabled = false;\s*\n\s*(\/\/[^\n]*\n\s*)*form\.addEventListener/.test(source), 'enabled on bind');
+}
+// Following the #code fragment would blur the input the click had just focused.
+check('J · the route bar keeps focus in the code box', /a\[href="#code"\][\s\S]{0,200}preventDefault\(\)/.test(read('src/components/home/RouteBar.astro') ?? ''), 'preventDefault');
+check('J · cleaning the code keeps the caret', /setSelectionRange\(/.test(read('src/components/home/CodeEntry.astro') ?? ''), 'setSelectionRange');
+
 console.log('');
 if (failures > 0) {
   console.log(`MARKETING HOME CRO TESTS FAILED :: ${failures} of ${checks}`);

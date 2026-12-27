@@ -90,7 +90,12 @@ const EXAMPLE = 'ABC234';
         // read as a whole on submit, so words never turn into code letters.
         if (/\s\S/.test(input.value) && !/code=/i.test(input.value)) return;
         const next = normalizeJoinCode(input.value);
-        if (next !== input.value) input.value = next;
+        if (next === input.value) return;
+        // Same length means each key was only re-read (case, Hebrew layout), so
+        // the caret stays where the person is typing.
+        const caret = next.length === input.value.length ? input.selectionStart : null;
+        input.value = next;
+        if (caret !== null) input.setSelectionRange(caret, caret);
       };
       input.addEventListener('input', clean);
 
