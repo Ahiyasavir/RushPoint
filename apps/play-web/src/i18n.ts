@@ -7,6 +7,8 @@
 // Namespaces are added per screen as screens are migrated to t.*. Keep HE free of
 // Latin script except the brand/units whitelist (RushPoint, Pro, QR, SOS, ₪).
 
+import type { StaffCopy } from './i18n.staff';
+
 export type Lang = 'he' | 'en';
 
 const HE = {
@@ -598,7 +600,7 @@ const HE = {
     cardPodium: 'פודיום',
   },
   // Filled by ./i18n.staff, which the staff console imports: players never load it.
-  staff: {} as import('./i18n.staff').StaffCopy,
+  staff: {} as StaffCopy,
   // The one drawer that replaced six always-mounted panels below the mission
   // (change: play-card-simplification): standings, photos, chat, collectibles,
   // territory, devices. Tabs appear only for features actually in play.
@@ -1651,7 +1653,7 @@ const EN: typeof HE = {
     cardCta: 'Build your own field game',
     cardPodium: 'Podium',
   },
-  staff: {} as import('./i18n.staff').StaffCopy,
+  staff: {} as StaffCopy,
   more: {
     toggle: 'More',
     toggleWithChat: 'Chat with HQ and more',
