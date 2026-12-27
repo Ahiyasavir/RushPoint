@@ -91,7 +91,8 @@ const { progress, clock, score, missions, class: className = '' } = Astro.props;
             <span class="rp-taste-place">{mission.place}</span>
           </p>
 
-          <h3 class="rp-taste-title">{mission.title}</h3>
+          {/* Sample screen, not a section of the page: a heading here skips a level. */}
+          <p class="rp-taste-title">{mission.title}</p>
           <p class="rp-taste-prompt">{mission.prompt}</p>
 
           {
