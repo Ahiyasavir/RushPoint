@@ -4551,6 +4551,8 @@ async function main() {
     const xs0 = await pX.call('getMyTeamState', { code: cX });
     for (const t of xs0?.activeStageTasks ?? []) assertTaskPayloadAllowlisted('exclusive: task payload', t);
 
+    // All three tie, so which one routing hands out is not fixed (routing-spread).
+    await handTo(creator, CX, pX.auth.currentUser.uid, 'x-a');
     await pX.call('completeTask', { ...CX, taskId: 'x-a' });
 
     // The losing sibling is SKIPPED (never failed), so it counts as terminal.
@@ -4570,6 +4572,7 @@ async function main() {
       lateThrew === null, lateThrew ? `${lateThrew.code}: ${lateThrew.message}` : 'no-op');
 
     // The team can still finish: 1 completed + 1 skipped + C reaches the ceiling.
+    await handTo(creator, CX, pX.auth.currentUser.uid, 'x-c');
     await pX.call('completeTask', { ...CX, taskId: 'x-c' });
     const xs2 = await pX.call('getMyTeamState', { code: cX });
     check('exclusive: team finishes despite the retired sibling (not stranded)',
