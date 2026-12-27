@@ -22,15 +22,19 @@
 //
 // Dependency-free (no React, no Firebase, no `window`) so the whole flow is
 // assertable without a DOM — scripts/test-quick-setup-flow.ts.
-import type { Game } from '@rushpoint/shared';
+import type { Game, Task } from '@rushpoint/shared';
 import {
   type TemplateWizardStep,
   type WizardTarget,
   orderQuickSetupSteps,
   isWizardStepConfigured,
   resolveWizardTarget,
+  readWizardFieldValue,
+  isSampleStep,
+  confirmSampleStep,
 } from '@rushpoint/shared';
 import { fieldIgnoredByPreset, type SettingsRowKey } from './missionSettingsRows';
+import { hasOpenSlots } from './sentenceForm';
 
 /** Just enough of a game to drive the flow, so tests and callers stay light. */
 type QuickSetupGame = Pick<Game, 'stages'> & Partial<Pick<Game, 'title' | 'description' | 'instructions' | 'wizardSteps' | 'scoringPreset'>>;
@@ -168,6 +172,63 @@ function syntheticLocationSteps(
   return out;
 }
 
+/** The field that holds what a team must enter to complete this mission, if the creator supplies it. */
+export function completionFieldOf(task: Task | null | undefined): string | null {
+  if (!task) return null;
+  if (Array.isArray(task.answerOutcomes) && task.answerOutcomes.length > 0) return null;
+  if (task.type === 'smart_station' && task.smart?.verificationType !== 'photo_upload') return 'smart.secretCode';
+  // An ordering quiz is answered by its order; a survey has no right answer to supply.
+  if (task.type === 'quiz') return Array.isArray(task.orderItems) && task.orderItems.length > 0 ? 'orderItems' : 'answers';
+  if (task.type === 'numeric') return 'numericAnswer';
+  return null;
+}
+
+/** The mission texts the walk completes as a sentence when they carry blanks. */
+export const SENTENCE_FIELDS = ['title', 'description', 'hint', 'locationClue'] as const;
+
+/** The id a synthesized "what do the teams enter" step gets. */
+export function syntheticCompletionStepId(stageId: string, taskId: string): string {
+  return `qs-synthetic-completion:${stageId}:${taskId}`;
+}
+
+/**
+ * The steps the full-screen setup walk shows (change: setup-flow-full-screen). Quick Setup's own list
+ * plus two things it leaves out:
+ *
+ * - It runs for EVERY game, not only one carrying template notes: a composed game has none, and the
+ *   walk is how it gets placed at all.
+ * - A card for what the teams must ENTER to complete each mission (the station's code, the quiz's
+ *   answer, the number), even when the bank already filled it. Ahiya, 22.10: the creator has to see
+ *   the code to put it at the spot, and a code nobody was shown is a mission nobody can finish.
+ */
+const SENTENCE_STEP_PREFIX = 'qs-synthetic-sentence:';
+
+export function setupFlowSteps(game: QuickSetupGame | null | undefined): TemplateWizardStep[] {
+  if (!game) return [];
+  const authored = (Array.isArray(game.wizardSteps) ? game.wizardSteps : []).filter((s) => {
+    const target = resolveWizardTarget(game, s);
+    return !(target && target.scope === 'task' && fieldIgnoredByPreset(target.fieldPath, game.scoringPreset));
+  });
+  const has = new Set(authored.map((s) => `${s.stageId ?? ''}|${s.taskId ?? ''}|${s.targetFieldPath ?? ''}`));
+  const completion: TemplateWizardStep[] = [];
+  for (const stage of game.stages ?? []) {
+    for (const task of stage?.tasks ?? []) {
+      if (!stage?.id || !task?.id) continue;
+      const field = completionFieldOf(task);
+      if (field && !has.has(`${stage.id}|${task.id}|${field}`)) {
+        completion.push({ id: syntheticCompletionStepId(stage.id, task.id), stageId: stage.id, taskId: task.id, targetFieldPath: field, instructionPrompt: '', isRequired: true });
+      }
+      // A text with blanks left for the creator ("[הוראות ליוצר: ...]") is a sentence to complete,
+      // whether or not the bank wrote a note about it (Ahiya, 22.10).
+      for (const text of SENTENCE_FIELDS) {
+        if (!hasOpenSlots((task as unknown as Record<string, unknown>)[text]) || has.has(`${stage.id}|${task.id}|${text}`)) continue;
+        completion.push({ id: `${SENTENCE_STEP_PREFIX}${stage.id}:${task.id}:${text}`, stageId: stage.id, taskId: task.id, targetFieldPath: text, instructionPrompt: '', isRequired: true });
+      }
+    }
+  }
+  return orderQuickSetupSteps(game, [...authored, ...syntheticLocationSteps(game, authored), ...completion]);
+}
+
 /** The ids of the steps whose target field is still unconfigured. */
 export function outstandingQuickSetupIds(game: QuickSetupGame | null | undefined): string[] {
   if (!game) return [];
@@ -188,7 +249,115 @@ export function quickSetupRemainingCount(game: QuickSetupGame | null | undefined
  */
 export function quickSetupLaunchBlockers(game: QuickSetupGame | null | undefined): TemplateWizardStep[] {
   if (!game) return [];
-  return quickSetupSteps(game).filter((s) => s.isRequired && !isWizardStepConfigured(game, s));
+  const steps = quickSetupSteps(game).filter((s) => s.isRequired && !isWizardStepConfigured(game, s));
+  // A blank left for the creator ("[הוראות ליוצר: ...]") would reach the players verbatim, so it
+  // blocks a launch too, whether or not any authored step points at it (bug hunt 27.10). The walk's
+  // sentence steps exist exactly while such a blank is open.
+  const seen = new Set(steps.map((s) => `${s.taskId ?? ''}|${s.targetFieldPath ?? ''}`));
+  for (const s of setupFlowSteps(game)) {
+    if (!s.id.startsWith(SENTENCE_STEP_PREFIX) || seen.has(`${s.taskId ?? ''}|${s.targetFieldPath ?? ''}`)) continue;
+    steps.push(s);
+  }
+  return steps;
+}
+
+/**
+ * The walk's list must not shrink under the creator's fingers (bug hunt 27.10): a sentence step
+ * exists only while its text has an open blank, so the first letter typed into the LAST blank used
+ * to delete the very screen being typed on and jump the walk forward. Every sentence step seen once
+ * stays (as long as its mission still exists); a filled one simply reads as configured.
+ */
+export function keepSeenSentenceSteps(
+  game: QuickSetupGame | null | undefined,
+  next: readonly TemplateWizardStep[],
+  seen: readonly TemplateWizardStep[],
+): TemplateWizardStep[] {
+  if (!game) return [...next];
+  const ids = new Set(next.map((s) => s.id));
+  const taskIds = new Set((game.stages ?? []).flatMap((st) => (st?.tasks ?? []).map((t) => t?.id)));
+  const kept = seen.filter((s) => s.id.startsWith(SENTENCE_STEP_PREFIX) && !ids.has(s.id) && taskIds.has(s.taskId));
+  return kept.length === 0 ? [...next] : orderQuickSetupSteps(game, [...next, ...kept]);
+}
+
+/**
+ * Where a creator who left the walk stands, for the dashboard's "shall we continue?" card (research
+ * 27.10: an interrupted task is remembered, and a resume one press away brings people back). Counted
+ * over the REQUIRED steps, with the build counted as done, exactly like the walk's own %. Null when
+ * nothing required is open.
+ */
+export function setupResume(game: QuickSetupGame | null | undefined): { pct: number; left: number } | null {
+  if (!game) return null;
+  const steps = setupFlowSteps(game).filter((s) => s.isRequired);
+  if (steps.length === 0) return null;
+  const done = steps.filter((s) => isWizardStepConfigured(game, s)).length;
+  const left = steps.length - done;
+  const missions = (game.stages ?? []).reduce((n, s) => n + (s.tasks?.length ?? 0), 0);
+  return left === 0 ? null : { pct: setupReadinessPct({ missions, done, required: steps.length }), left };
+}
+
+/**
+ * How ready a game reads, in the walk and on the dashboard (research 29.10). Every mission already
+ * in the game is a step done, because building it WAS the work: a composed game with 16 missions and
+ * 4 open pins is 80%, not the 20% it read when the whole build counted as one step. An empty game
+ * still counts its build as one. Never 100 while anything is open. Total: junk reads as zero.
+ */
+export function setupReadinessPct({ missions, done, required }: { missions: number; done: number; required: number }): number {
+  const n = (v: number) => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const total = n(required);
+  const finished = Math.min(n(done), total);
+  if (finished >= total) return 100;
+  const built = Math.max(1, n(missions));
+  return Math.min(99, Math.round((100 * (built + finished)) / (built + total)));
+}
+
+/** The one game the dashboard offers to resume: the most recently touched with setup still open. */
+export function gameToResume<G extends QuickSetupGame & { id?: string; updatedAt?: string; createdAt?: string }>(
+  games: readonly G[] | null | undefined, nowMs: number, maxAgeDays = 21,
+): { game: G; pct: number; left: number } | null {
+  const fresh = (games ?? []).filter((g) => {
+    const t = Date.parse(g.updatedAt ?? g.createdAt ?? '');
+    return Number.isFinite(t) && nowMs - t < maxAgeDays * 86_400_000;
+  }).sort((a, b) => Date.parse(b.updatedAt ?? b.createdAt ?? '') - Date.parse(a.updatedAt ?? a.createdAt ?? ''));
+  for (const g of fresh.slice(0, 5)) {
+    const r = setupResume(g);
+    if (r) return { game: g, ...r };
+  }
+  return null;
+}
+
+/** A game with every authored step on one mission dropped: what a SWAPPED mission must shed. */
+export function withoutStepsForTask<G extends QuickSetupGame>(game: G, taskId: string): G {
+  const steps = Array.isArray(game.wizardSteps) ? game.wizardSteps : [];
+  return steps.some((s) => s.taskId === taskId) ? { ...game, wizardSteps: steps.filter((s) => s.taskId !== taskId) } : game;
+}
+
+/**
+ * `next` with the sample mark dropped from every step whose field the edit changed (28.10): the
+ * creator wrote their own value over a bank sample. Judged against `prev`, so it does not matter
+ * which screen made the edit. Returns `next` itself when nothing changed.
+ */
+export function confirmEditedSamples<G extends QuickSetupGame>(prev: QuickSetupGame | null | undefined, next: G): G {
+  if (!prev || !Array.isArray(next.wizardSteps)) return next;
+  let out = next;
+  for (const step of next.wizardSteps) {
+    if (!isSampleStep(step)) continue;
+    const before = JSON.stringify(readWizardFieldValue(prev, step) ?? null);
+    const after = JSON.stringify(readWizardFieldValue(next, step) ?? null);
+    if (before !== after) out = confirmSampleStep(out, step.id);
+  }
+  return out;
+}
+
+/**
+ * A swapped mission's steps: every step of the OLD mission in that slot goes (the slot keeps its id),
+ * and the new mission's own steps come in (28.10). Dropping without adding left the new mission
+ * with nothing asked of it; one path dropped nothing and asked a stone-tower mission what the key
+ * of the previous one opens.
+ */
+export function withSwappedSteps<G extends QuickSetupGame>(game: G, taskId: string, steps: readonly TemplateWizardStep[]): G {
+  const cleared = withoutStepsForTask(game, taskId);
+  if (steps.length === 0) return cleared;
+  return { ...cleared, wizardSteps: [...(Array.isArray(cleared.wizardSteps) ? cleared.wizardSteps : []), ...steps] };
 }
 
 /** The one blocker a caller with no modal should name. `null` ⇔ the launch may proceed. */
@@ -474,6 +643,18 @@ export const JUST_CREATED_NAV_STATE = { rpJustCreated: true } as const;
  * page's state shape), and every unreadable value must mean "an ordinary open"
  * — the behaviour this app had before the stamp existed.
  */
+/**
+ * The composer's hop into the Builder also asks for the full-screen setup walk (change:
+ * setup-flow-full-screen): Ahiya, 22.10, "after building, Quick Setup opens by itself, without even
+ * showing the ordinary builder". Same router-state carrier as JUST_CREATED_NAV_STATE, same one
+ * navigation lifetime (the Builder replaces the state once read).
+ */
+export const OPEN_SETUP_NAV_STATE = { ...JUST_CREATED_NAV_STATE, rpOpenSetup: true } as const;
+
+export function wantsSetupFlow(state: unknown): boolean {
+  return !!state && typeof state === 'object' && (state as { rpOpenSetup?: unknown }).rpOpenSetup === true;
+}
+
 export function isJustCreatedNavState(state: unknown): boolean {
   if (typeof state !== 'object' || state === null) return false;
   return (state as { rpJustCreated?: unknown }).rpJustCreated === true;

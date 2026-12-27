@@ -9,6 +9,7 @@ import MapModeToggle from './MapModeToggle';
 import { useT } from './LanguageContext';
 import { mapLocale } from '../lib/mapLocale';
 import { routeStops } from '../lib/routeStops';
+import { keepAttributionFolded } from '../lib/mapAttribution';
 
 // Hebrew labels must not render backwards on the satellite style. See lib/mapRtl.
 ensureRtlTextPlugin(maplibregl);
@@ -29,7 +30,7 @@ export interface RouteStage {
   }[];
 }
 
-export default function RoutePreviewMap({ stages, className = '' }: { stages: RouteStage[]; className?: string }) {
+export default function RoutePreviewMap({ stages, className = '', fill = false }: { stages: RouteStage[]; className?: string; fill?: boolean }) {
   const mapUi = useT().mapUi;
   const b = useT().builder;
   const ref = useRef<HTMLDivElement>(null);
@@ -74,6 +75,7 @@ export default function RoutePreviewMap({ stages, className = '' }: { stages: Ro
       attributionControl: { compact: true },
     });
     map.current.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    keepAttributionFolded(map.current);
     map.current.on('load', () => drawRouteRef.current());
     map.current.on('styledata', () => drawRouteRef.current()); // re-add the line after a tile-style swap
     return () => { map.current?.remove(); map.current = null; };
@@ -111,7 +113,7 @@ export default function RoutePreviewMap({ stages, className = '' }: { stages: Ro
   }, [JSON.stringify(stops)]);
 
   return (
-    <div className="relative">
+    <div className={fill ? 'relative h-full' : 'relative'}>
       <div ref={ref} className={`rounded-xl overflow-hidden border border-glass-border ${className}`} />
       <MapModeToggle mode={mode} onChange={setMode} />
       {stops.length === 0 && (

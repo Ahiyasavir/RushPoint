@@ -9,6 +9,7 @@
 //   TransitNorm  = walking distance, normalised to 30-min cap
 //   Ω            = adaptive difficulty match (team strength ↔ task difficulty)
 
+import { stickToPlaceTrack } from '@rushpoint/shared';
 import { FieldValue } from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import { db } from '../firebase';
@@ -252,6 +253,8 @@ export async function buildRecommendations(
   gameId: string,
   runId: string,
   limit = 5,
+  stageTasks: Task[] = tasks,
+  teamId = '',
 ): Promise<TaskRecommendation[]> {
   const { taskCounts, launchedAt, hotZone, taskStatusOverrides } = await getRunRouting(ownerUid, gameId, runId);
   const nowMs = Date.now();
@@ -272,7 +275,7 @@ export async function buildRecommendations(
     return true;
   });
 
-  return candidates
+  return stickToPlaceTrack(candidates, stageTasks, completedTaskIds, { taskCounts, spreadKey: teamId })
     .map((task) => ({
       task,
       priority: priorityScore(task, teamLocation, skillRatio, taskCounts, hotZone, nowMs),
@@ -408,7 +411,8 @@ export async function assignTask(
   gameId: string,
   runId: string,
   // routing-spread: the team being routed, for the stable per-team tie break. Trailing and
-  // optional so every existing call keeps its arity; absent = one shared tie break.
+  // optional; absent = one shared tie break.
+  stageTasks: Task[] = tasks,
   teamId = '',
 ): Promise<{ taskId?: string; taskIndex?: number; reason?: NoAssignmentReason }> {
   const runRef = db.doc(runPath(ownerUid, gameId, runId));
@@ -457,7 +461,7 @@ export async function assignTask(
       return { reason: reason === 'expired' ? 'none' : reason };
     }
 
-    const chosen = chooseTask(candidates, {
+    const chosen = chooseTask(stickToPlaceTrack(candidates, stageTasks, completedTaskIds, { taskCounts, spreadKey: teamId }), {
       teamId, teamLocation, skillRatio, taskCounts, assignTotals, hotZone, nowMs,
     });
 

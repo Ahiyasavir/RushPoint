@@ -35,6 +35,7 @@ import {
 // submission, any review status — reuses the same flatten the review queue uses
 // so the two views can never disagree about what counts as "this team's media".
 import { buildRunMediaGallery } from '../lib/runMediaGallery';
+import MomentsFeed from '../components/MomentsFeed';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 import { Badge, Button, Card, Input, Label, Spinner } from '../components/ui';
@@ -96,6 +97,7 @@ import { resolveTeamLabel, resolveTaskLabel, resolveEnumLabel, shortId } from '.
 // right now, and the copy contract every panel renders through. Both pure.
 import { pendingArrivalPhotos } from '../lib/arrivalPhotoRequests';
 import { buildRunSignals, type RunSignal } from '../lib/runConsoleSignals';
+import { endRunCall } from '../lib/endRunCall';
 // Live-stream freshness (change: run-console-live-stream-resilience): the pure,
 // total "is the teams board stale" verdict, so a failed poll surfaces instead of
 // freezing the board silently.
@@ -431,6 +433,12 @@ export default function RunConsolePage() {
   // the browser's back button closes it.
   const [searchParams, setSearchParams] = useSearchParams();
   const openTeamId = searchParams.get('team');
+  // The moments feed lives in the URL too (?moments=1), so the "finished" notification can open it and
+  // the back button closes it (change: creator-engagement-loop).
+  const momentsOpen = searchParams.get('moments') === '1';
+  const setMoments = useCallback((on: boolean) => {
+    setSearchParams((prev) => { const n = new URLSearchParams(prev); if (on) n.set('moments', '1'); else n.delete('moments'); return n; });
+  }, [setSearchParams]);
   const openTeamPage = useCallback((id: string) => {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.set('team', id); return n; });
   }, [setSearchParams]);
@@ -949,7 +957,12 @@ export default function RunConsolePage() {
       : t.runConsole.finalizeConfirmMessage;
     if (!(await dialog.confirm(message, t.runConsole.finalizeConfirmTitle, true))) return;
     setBusy(true);
-    try { await finalizeRun({ gameId: gameId!, runId: runId! }); toast.success(t.runConsole.finalizedRun); }
+    try {
+      await finalizeRun({ gameId: gameId!, runId: runId! });
+      toast.success(t.runConsole.finalizedRun);
+      // The end is the peak: open the run's moments straight away when there are any.
+      if (mediaGalleryRows.length > 0) setMoments(true);
+    }
     catch { await dialog.alert(t.runConsole.finalizeFailed); }
     finally { setBusy(false); }
   }
@@ -1226,6 +1239,9 @@ export default function RunConsolePage() {
   // Pure verdict, rendered as one chip row under the header so it is visible
   // whatever section the rail is showing. A quiet run produces [] and this
   // renders nothing at all.
+  const startedCount = teams.filter((tm) => tm.launched).length;
+  const finishedCount = teams.filter((tm) => tm.launched && tm.finished).length;
+  const endCall = endRunCall({ status: run.status, started: startedCount, finished: finishedCount });
   const signals = buildRunSignals({
     status: runStatus,
     alertCount: alerts.length,
@@ -2235,7 +2251,7 @@ export default function RunConsolePage() {
           />
         );
       case 'feed': return <FeedConsole ownerUid={ownerUid} gameId={gameId!} runId={runId!} items={feedItems} />;
-      case 'mediaGallery': return <RunMediaGalleryConsole rows={mediaGalleryRows} taskTitles={taskTitles} />;
+      case 'mediaGallery': return <RunMediaGalleryConsole rows={mediaGalleryRows} taskTitles={taskTitles} onOpenMoments={() => setMoments(true)} />;
       case 'chat':
         return (
           <ChatConsole
@@ -2361,6 +2377,28 @@ export default function RunConsolePage() {
       {/* Signals, shortcuts and the sound line sit in the run's own column, beside the hero
           on a computer, so the top of the console is one band instead of five rows. */}
       <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-2">
+        {/* ── THE CALL TO END ────────────────────────────────────────────────────
+            Ahiya, 30.10: hosts do not end their runs. Once the teams are done, ending is the reveal,
+            not a risk, so it moves to the top and says what it gives (lib/endRunCall.ts). */}
+        {endCall !== 'none' && (
+          <div data-testid="end-run-call" className={`rounded-2xl p-4 sm:p-5 flex flex-wrap items-center gap-4 ${endCall === 'ready'
+            ? 'bg-gradient-to-l from-rp-fire to-rp-amber text-white shadow-lg shadow-rp-fire/30'
+            : 'border-2 border-rp-fire/40 bg-rp-fire/8'}`}>
+            <Icon name="trophy" className={`w-9 h-9 shrink-0 ${endCall === 'ready' ? 'text-white' : 'text-ink-fire'}`} aria-hidden />
+            <div className="flex-1 min-w-[14rem]">
+              <div className={`text-[17px] font-extrabold leading-snug ${endCall === 'ready' ? 'text-white' : 'text-[--ink-1]'}`}>
+                {endCall === 'ready' ? rc.endCallReady : rc.endCallMostly({ n: finishedCount, total: startedCount })}
+              </div>
+              <p className={`text-[14px] mt-1 leading-snug ${endCall === 'ready' ? 'text-white/90' : 'text-[--ink-2]'}`}>{rc.endCallSub}</p>
+            </div>
+            <button type="button" disabled={busy} onClick={finalize}
+              className={`min-h-[48px] px-6 rounded-2xl text-[16px] font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${endCall === 'ready'
+                ? 'bg-white text-ink-fire shadow-md'
+                : 'bg-gradient-to-l from-rp-fire to-rp-amber text-white shadow-md shadow-rp-fire/30'}`}>
+              {rc.endCallCta}
+            </button>
+          </div>
+        )}
         {signals.length > 0 && (
           <nav aria-label={rc.signalsTitle} className="flex flex-wrap items-center gap-2">
             {/* A raised SOS already gets an audio cue + a tab title flash, but the
@@ -2578,6 +2616,12 @@ export default function RunConsolePage() {
             <PanelLanes layout={sectionLayout} render={renderPanel} />
           </section>
         </div>
+      )}
+
+      {momentsOpen && (
+        <MomentsFeed runId={runId ?? ''} gameTitle={gameTitle} rows={mediaGalleryRows}
+          taskLabel={(id) => resolveTaskLabel(id, taskTitles, (x) => rc.unknownTask({ id: x }))}
+          onClose={() => setMoments(false)} onNextGame={() => nav('/')} />
       )}
 
       {openTeamId && (() => {
@@ -3295,7 +3339,7 @@ function HotZonePanel({ ctx, hotZone, gameAnchors }: { ctx: { ownerUid: string; 
       ) : (
         <div className="space-y-2">
           <Label>{t.runConsole.hotZoneCenter}</Label>
-          <LocationStep coordinates={{ lat, lng }} onChange={(la, ln) => { setLat(la); setLng(ln); }} mapClassName="h-52" anchors={gameAnchors} />
+          <LocationStep coordinates={{ lat, lng }} onChange={(la, ln) => { setLat(la); setLng(ln); }} mapClassName="h-[min(48dvh,360px)] min-h-[260px]" anchors={gameAnchors} />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div><Label>{t.runConsole.hotZoneRadius}</Label><Input type="number" value={radius} onChange={(e) => setRadius(Math.max(1, Number(e.target.value)))} /></div>
             <div><Label>{t.runConsole.hotZoneMultiplier}</Label><Input type="number" value={mult} min={2} max={5} onChange={(e) => setMult(Math.min(5, Math.max(2, Number(e.target.value))))} /></div>
@@ -3520,7 +3564,7 @@ function ZonesConsole({ ownerUid, gameId, runId, gameAnchors }: { ownerUid: stri
         <Button variant={runActionVariant('createZone')} disabled={busy || !title.trim()} onClick={create}>{rc.zonesAdd}</Button>
       </div>
       <div className="mb-3">
-        <LocationStep coordinates={{ lat, lng }} onChange={(la, ln) => { setLat(la); setLng(ln); }} mapClassName="h-52" anchors={gameAnchors} />
+        <LocationStep coordinates={{ lat, lng }} onChange={(la, ln) => { setLat(la); setLng(ln); }} mapClassName="h-[min(48dvh,360px)] min-h-[260px]" anchors={gameAnchors} />
       </div>
       {zones.length === 0 ? (
         <PanelEmpty panel="zones" />
@@ -4048,8 +4092,9 @@ function FeedConsole({ ownerUid, gameId, runId, items }: { ownerUid: string; gam
 // downloaded.
 const MEDIA_DOWNLOAD_DELAY_MS = 250;
 
-function RunMediaGalleryConsole({ rows, taskTitles }: { rows: SubmissionRow[]; taskTitles: ReadonlyMap<string, string> }) {
+function RunMediaGalleryConsole({ rows, taskTitles, onOpenMoments }: { rows: SubmissionRow[]; taskTitles: ReadonlyMap<string, string>; onOpenMoments: () => void }) {
   const rc = useT().runConsole;
+  const tm = useT().moments;
   const [downloading, setDownloading] = useState(false);
   const taskLabel = (taskId: string) => resolveTaskLabel(taskId, taskTitles, (id) => rc.unknownTask({ id }));
 
@@ -4114,14 +4159,19 @@ function RunMediaGalleryConsole({ rows, taskTitles }: { rows: SubmissionRow[]; t
       panel="mediaGallery"
       badge={rows.length > 0 ? <Badge>{rc.mediaGalleryCount({ n: rows.length })}</Badge> : undefined}
       actions={readyCount > 0 ? (
-        <Button
-          variant="subtle"
-          className="min-h-0 px-3 py-1.5 text-xs rounded-lg"
-          disabled={downloading}
-          onClick={() => void downloadAll()}
-        >
-          {rc.mediaGalleryDownloadAll({ n: readyCount })}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button className="min-h-0 px-3 py-1.5 text-xs rounded-lg" onClick={onOpenMoments}>
+            <Icon name="play" className="w-3.5 h-3.5 me-1" />{tm.open}
+          </Button>
+          <Button
+            variant="subtle"
+            className="min-h-0 px-3 py-1.5 text-xs rounded-lg"
+            disabled={downloading}
+            onClick={() => void downloadAll()}
+          >
+            {rc.mediaGalleryDownloadAll({ n: readyCount })}
+          </Button>
+        </div>
       ) : undefined}
     >
       {rows.length === 0

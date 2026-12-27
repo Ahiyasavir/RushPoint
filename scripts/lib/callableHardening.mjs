@@ -93,6 +93,7 @@ export const PRIVILEGED_CALLABLES = {
   exportRunEvents:
     'Downloads a run\'s whole event log, which holds what players typed and where their phones '
     + 'were. Who took a copy of that, and when, must stay answerable (run-event-log).',
+  setCreatorPlan: 'Opens launches or lifts the limits of a creator: who was given what must stay answerable.',
   setRunContacts:
     'Publishes phone numbers to every player and marshal of a live run. A wrong or swapped number '
     + 'sends a player in trouble to a stranger, so "who set which numbers, when" must stay answerable.',

@@ -48,13 +48,15 @@
 // from that slot's point of view it was simply the best fit. The finale slot then
 // finds an empty pool and the game ends on filler. Reserving both ends first
 // costs nothing and makes the guarantee structural.
-import type { GameMode, ScoringPreset, Stage, Task, TemplateWizardStep } from '@rushpoint/shared';
+import type { Game, GameMode, ScoringPreset, Stage, Task, TemplateWizardStep } from '@rushpoint/shared';
+import { applyPlaceLines, type PlaceWords } from './placeSpots';
 import {
   AGE_BANDS,
   MAX_TAGS,
   effectiveExpectedDurationMinutes,
   normalizeTags,
   planDurationFit,
+  SAMPLE_STEP_PREFIX,
   type PersonalizationStage,
 } from '@rushpoint/shared';
 import {
@@ -68,6 +70,7 @@ import {
   type BankTagId,
   type BookendTagId,
   type SettingTagId,
+  AREA_KIND_TAG_IDS,
   AREA_TAG_IDS,
   type AreaTagId,
   prepTierOf,
@@ -78,6 +81,7 @@ import {
 import { SPOT_KINDS, type BankSiting, type SpotKind, type TaskBankEntry } from '../taskBank';
 export { SPOT_KINDS, type BankSiting, type SpotKind };
 import { isOccasionId, occasionProfile, type OccasionId } from './occasions';
+import { scaleMissionTime } from './missionTime';
 import { uuid } from '../taskShorthands';
 import { TASTE_WEIGHT, decodeTaste, tasteAffinity } from './tasteCodec';
 import { qualityBonus, qualityOf, type MissionStats } from './missionQuality';
@@ -191,12 +195,22 @@ export interface ComposerDescriptionCopy extends NewGameDescriptionCopy {
    * property of the DECISION this composition made.
    */
   placeMissionPrompt(): string;
+  /** The words of the go-to line, the interface language first (see lib/placeSpots). None: no lines. */
+  placeWords?(): readonly PlaceWords[];
+  /** The Quick Setup question for a mission bound to a place: "this one is at the beach, pick the spot". */
+  placeMissionAt?(area: AreaTagId): string;
   /**
    * A short line naming the kind of spot a station wants ("a bench works"),
    * appended to the place prompt (change: composer-siting-by-station). Optional:
    * absent or empty leaves the prompt as it was.
    */
   placeSpotHint?(spot: SpotKind): string;
+  /**
+   * The Quick Setup prompt for the clue of the game's hidden mission (change: composer-variety).
+   * Optional: absent or empty means the composer hides nothing, because a hidden mission with no
+   * way to ask for its clue would send teams looking for a spot nobody described.
+   */
+  hiddenCluePrompt?(): string;
 }
 
 /** Where a stage sits in the arc. Drives which name list it draws from. */
@@ -211,6 +225,11 @@ export interface RecentPickState {
 
 export interface ComposerResult {
   stages: Stage[];
+  /**
+   * The missions a middle stage holds BEYOND what a team must do (change: composer-variety), in
+   * the order they were added. `usedBankKeys.length - extraTaskIds.length` is what one team plays.
+   */
+  extraTaskIds: string[];
   description: string;
   tags: string[];
   wizardSteps: TemplateWizardStep[];
@@ -309,6 +328,12 @@ export interface FitContext {
    */
   placedPreference: boolean;
   /**
+   * A placed game from prep level 2 ("I'll put the missions on real spots"): a mission a pin can
+   * host is preferred, so the promise is kept. Without it an older group, whose pool lost the
+   * children's missions (3.11), often drew a game with no pin at all. A PREFERENCE, not a filter.
+   */
+  siteablePreference?: boolean;
+  /**
    * May a chosen mission carry a REQUIRED Quick Setup step?
    *
    * False only at prep level 1, whose answer is literally "I prepare nothing at
@@ -363,6 +388,7 @@ export const TERM_WEIGHTS = {
  */
 export const OCCASION_BONUS = 0.10;
 export const PLACED_PREFERENCE_BONUS = 0.08;
+export const SITEABLE_PREFERENCE_BONUS = 0.08;
 
 /**
  * Diversity (change: composer-v2-diversity). The share of a candidate's mechanic tags already in
@@ -628,6 +654,7 @@ export function buildFitContext(answers: unknown, recent: unknown): FitContext {
     // but only level 4 says the creator is going there beforehand, which is what
     // makes a located mission worth preferring rather than merely tolerable.
     placedPreference: prepWantsPlacedMissions(a.prepEffort) && (num(a.prepEffort) ?? 0) >= 4,
+    siteablePreference: prepWantsPlacedMissions(a.prepEffort) && wantsPlacedMissions(safeSetting(a.setting), a.locationMissions === true),
     // Level 2 ("I'll put the missions on real spots") is already an agreement to
     // fill something in, so only level 1 refuses. An ABSENT answer resolves via
     // `prepToleranceOf`'s fallback (level 3) and therefore allows it — a creator
@@ -709,6 +736,10 @@ export function fitScore(entry: TaskBankEntry, ctx: FitContext): number {
     return -Infinity;
   }
 
+  // A mission written for children only never reaches an older group (Ahiya, 3.11: "how does this fit
+  // 14 to 17?" about a spy code name opener tagged kids). Soft weighting let it win a thin opener pool.
+  if (kidsOnlyForOlder(tags, ctx.audience, num(ctx.ageFrom) ?? 0)) return -Infinity;
+
   // ── Soft terms ────────────────────────────────────────────────────────────
   const audienceMatch = tags.includes(ctx.audience) ? 1
     : tags.includes('mixed') ? MIXED_AUDIENCE_MATCH
@@ -769,6 +800,7 @@ export function fitScore(entry: TaskBankEntry, ctx: FitContext): number {
     + (ctx.qualityOf ? qualityBonus(ctx.qualityOf(entry.key)) : 0)
     + occasionBonus(tags, ctx.favouredTags)
     + (ctx.placedPreference === true && tags.includes('locationBased') ? PLACED_PREFERENCE_BONUS : 0)
+    + (ctx.siteablePreference === true && bankSiting(entry) === 'possible' ? SITEABLE_PREFERENCE_BONUS : 0)
     - recencyPenalty(entry.key, ctx.recentIndex);
 }
 
@@ -991,6 +1023,21 @@ function stationPrompt(placePrompt: string, spot: SpotKind | null, copy: Compose
   return hint ? `${placePrompt} ${hint}` : placePrompt;
 }
 
+/** The minutes a team spends finding a hidden mission's spot from its search area and clue. */
+export const HIDDEN_SEARCH_MINUTES = 4;
+/** A game of this many minutes or more counts as long. */
+export const LONG_GAME_MINUTES = 120;
+
+/**
+ * How many hidden missions the composer itself aims to hide: one, plus one for a hard game, plus one
+ * for a long one (a hidden mission the bank brought counts as the first). Total and never negative;
+ * unknown input reads as the default game.
+ */
+export function hiddenMissionTarget(preference: unknown, minutes: unknown): number {
+  const m = typeof minutes === 'number' && Number.isFinite(minutes) ? minutes : 0;
+  return 1 + (preference === 'hard' ? 1 : 0) + (m >= LONG_GAME_MINUTES ? 1 : 0);
+}
+
 function wantsPlacedMissions(setting: SettingTagId, locationMissions: boolean): boolean {
   return setting !== 'fromAnywhere' && locationMissions === true;
 }
@@ -1006,6 +1053,67 @@ function wantsPlacedMissions(setting: SettingTagId, locationMissions: boolean): 
  *
  * A mission already tied to a place is not "siteable" — it is simply sited.
  */
+const isPlaceKind = (t: string) => (AREA_KIND_TAG_IDS as readonly string[]).includes(t);
+
+/**
+ * Which of the game's places a mission must be played in (Ahiya, 2.11: a sand wall in a game that is not
+ * only on the beach has to say so). Null when the game has one place, or when the mission fits all of them
+ * or carries no place of its own. A mission that fits several goes to its stage's place. Total.
+ */
+export function goToAreaFor(
+  tags: readonly string[] | undefined,
+  areas: readonly string[] | undefined,
+  stagePlace?: string | null,
+): AreaTagId | null {
+  const wanted = (areas ?? []).filter(isPlaceKind);
+  if (wanted.length < 2) return null;
+  const fit = wanted.filter((a) => (tags ?? []).includes(a));
+  if (fit.length === 0 || fit.length === wanted.length) return null;
+  return (stagePlace && fit.includes(stagePlace) ? stagePlace : fit[0]) as AreaTagId;
+}
+
+/**
+ * The place each stage is played in. Missions inside a stage come in any order, so a stage split between
+ * two places walks a team back and forth; one place per stage is what makes "go to the beach" a route and
+ * not a zigzag. Null for every stage when the creator named no place. Total.
+ */
+export function stagePlaces(areas: readonly string[] | undefined, stageCount: number): (AreaTagId | null)[] {
+  const wanted = (areas ?? []).filter(isPlaceKind);
+  return Array.from({ length: Math.max(0, stageCount) }, (_, s) =>
+    wanted.length > 0 ? (wanted[s % wanted.length] as AreaTagId) : null);
+}
+
+/** Can this mission be played at this place? One with no place of its own can be played anywhere. */
+export function missionFitsPlace(tags: readonly string[] | undefined, place: string | null | undefined): boolean {
+  if (!place) return true;
+  const own = (tags ?? []).filter(isPlaceKind);
+  return own.length === 0 || own.includes(place);
+}
+
+/**
+ * A mission written for children, in a game for teens (14 and up) or adults: tagged `kids` and not
+ * tagged for this audience. `mixed` does not save it (Ahiya, 3.11: "no more babyish missions for
+ * teens, teens = 14 to 17"): a family mission is tagged mixed AND kids, and that is a children's game
+ * to a 15 year old. Preteens (11 to 13) still get the kids pool. A workplace group is adults, so a
+ * mission also tagged `adults` suits it (the corporate openers were all tagged that way). Total.
+ */
+export function kidsOnlyForOlder(tags: readonly string[] | undefined, audience: string | undefined, ageFrom: number): boolean {
+  const own = (tags ?? []).filter((t) => (AUDIENCE_TAG_IDS as readonly string[]).includes(t));
+  if (!own.includes('kids') || (audience && own.includes(audience))) return false;
+  if (audience === 'corporate' && own.includes('adults')) return false;
+  if (audience === 'youth') return ageFrom >= 14;
+  return audience === 'adults' || audience === 'corporate';
+}
+
+/** The place a mission's text sends the team to, read back from the line the composer wrote. */
+export function placeLineOf(description: string | undefined, lines: Record<string, string>): AreaTagId | null {
+  const text = (description ?? '').trimStart();
+  for (const [area, line] of Object.entries(lines)) {
+    if (line && text.startsWith(line)) return area as AreaTagId;
+  }
+  return null;
+}
+
 export function siteableInPlacedGame(entry: TaskBankEntry): boolean {
   return bankSiting(entry) === 'possible';
 }
@@ -1364,6 +1472,8 @@ interface Slot {
   stage: number;
   index: number;
   requiredTag?: BookendTagId;
+  /** A second set's place, when it is not the stage's own. Such a slot stays empty rather than leave it. */
+  place?: AreaTagId;
 }
 
 /**
@@ -1564,6 +1674,40 @@ export function previewShape(
   };
 }
 
+/** A stage never grows past this many missions: more is setup work, not variety. */
+const MAX_STAGE_TASKS = 6;
+/** A stage with two full sets holds twice what a team plays. */
+const MAX_TRACK_STAGE_TASKS = 10;
+/** From here one place at a time is a crowd: at the size where `choiceExtras` gives its second extra. */
+const PLACE_TRACK_PEOPLE = 24;
+
+/**
+ * The second place a big game's middle stage also runs in, or null. A small group stays in one place per
+ * stage; a big one is split across two so nobody queues (Ahiya, 2.11). Total.
+ */
+export function secondPlaceFor(
+  people: unknown,
+  areas: readonly string[] | undefined,
+  stagePlace: string | null | undefined,
+): AreaTagId | null {
+  const n = typeof people === 'number' && Number.isFinite(people) ? people : 0;
+  const wanted = (areas ?? []).filter(isPlaceKind);
+  if (n < PLACE_TRACK_PEOPLE || wanted.length < 2 || !stagePlace) return null;
+  const at = wanted.indexOf(stagePlace);
+  return (at < 0 ? null : wanted[(at + 1) % wanted.length]) as AreaTagId | null;
+}
+
+/**
+ * How many missions a middle stage holds beyond what a team must do (change: composer-variety).
+ * One team gains nothing from a choice it never sees, so small groups get none; from two teams up
+ * one extra spreads them out, and from about six teams two extras keep queues short.
+ */
+export function choiceExtras(people: unknown): number {
+  const n = typeof people === 'number' && Number.isFinite(people) ? Math.floor(people) : 0;
+  if (n < 6) return 0;
+  return n >= 24 ? 2 : 1;
+}
+
 export function composeGame(
   bank: readonly TaskBankEntry[],
   answers: ComposerAnswers,
@@ -1634,7 +1778,11 @@ export function composeGame(
   const stageMechanics = Array.from({ length: stageCount }, () => new Map<string, number>());
   const gameMechanics = new Map<string, number>();
 
-  for (const slot of slots) {
+  // One place per stage. The soft area score above cannot do this: it is one term of a sum, so a strong
+  // mission from somewhere the game never goes could still win.
+  const stagePlaceOf = stagePlaces(ctx.areas, stageCount);
+
+  const fillSlot = (slot: Slot): TaskBankEntry | null => {
     const slotCtx: FitContext = {
       ...ctx,
       stageTarget: stageTargets[slot.stage],
@@ -1651,16 +1799,23 @@ export function composeGame(
       }
       return out;
     };
-    let candidates = scoreAll(slotCtx);
+    const stagePlace = slot.place ?? stagePlaceOf[slot.stage] ?? null;
+    const atStagePlace = (list: BandCandidate[]) => list.filter((c) =>
+      missionFitsPlace(usable.find((e) => e.key === c.key)?.tags, stagePlace));
+    let candidates = atStagePlace(scoreAll(slotCtx));
     // A cap that would empty the slot is lifted for it: a shorter game is worse than a repeat.
-    if (candidates.length === 0 && diversity) candidates = scoreAll({ ...slotCtx, mechanicCaps: false });
+    if (candidates.length === 0 && diversity) candidates = atStagePlace(scoreAll({ ...slotCtx, mechanicCaps: false }));
+    // A closing mission that belongs elsewhere would walk the team out of the place for its last act: the
+    // place outranks the bookend. Only a bank with nothing at all for the place leaves it, and then it says where.
+    if (candidates.length === 0 && slot.place) return null;
+    if (candidates.length === 0 && slot.requiredTag) candidates = atStagePlace(scoreAll({ ...slotCtx, mechanicCaps: false, requiredTag: undefined }));
+    if (candidates.length === 0) candidates = scoreAll({ ...slotCtx, mechanicCaps: false });
 
     const picked = pickFromBand(candidates, rng);
-    if (!picked) continue; // pool exhausted — the slot is dropped, never faked
+    if (!picked) return null; // pool exhausted — the slot is dropped, never faked
 
     const entry = usable.find((e) => e.key === picked.key);
-    if (!entry) continue;
-    chosen[slot.stage][slot.index] = entry;
+    if (!entry) return null;
     ctx.usedKeys.add(entry.key);
     if (entry.family) ctx.usedFamilies.add(entry.family);
     for (const t of entry.tags) {
@@ -1668,6 +1823,11 @@ export function composeGame(
       stageMechanics[slot.stage].set(t, (stageMechanics[slot.stage].get(t) ?? 0) + 1);
       gameMechanics.set(t, (gameMechanics.get(t) ?? 0) + 1);
     }
+    return entry;
+  };
+  for (const slot of slots) {
+    const entry = fillSlot(slot);
+    if (entry) chosen[slot.stage][slot.index] = entry;
   }
 
   // ── 8. Build the stages ───────────────────────────────────────────────────
@@ -1676,23 +1836,25 @@ export function composeGame(
   const wizardSteps: TemplateWizardStep[] = [];
   let slotCounter = 0;
 
-  for (let s = 0; s < stageCount; s++) {
-    const tasks: Task[] = [];
-    const stageId = uuid();
+  // Each stage's entries, for the honest time total (a team plays only `requiredTaskCount` of them).
+  const stageEntries = new Map<string, TaskBankEntry[]>();
+  const sitedTaskIds = new Set<string>();
+  // Missions this build hid, so the time total can pay for the search.
+  const hiddenTaskIds = new Set<string>();
+  const keyOfTask = new Map<string, string>();
+  const extraTaskIds: string[] = [];
 
-    // A pin for every mission a place can help (change: composer-pins-follow-prep):
-    // choosing a location level on the prep scale IS choosing to place locations,
-    // so the composer does not second-guess it with one station per stage.
-    for (const entry of chosen[s]) {
-      if (!entry) continue;
+  const emit = (entry: TaskBankEntry, stageId: string, tasks: Task[], stagePlace: AreaTagId | null): boolean => {
       let task: Task;
       try {
         task = entry.build();
       } catch {
         // A broken mission is skipped, never allowed to take the game down.
-        continue;
+        return false;
       }
-      if (!task || typeof task !== 'object' || typeof task.id !== 'string') continue;
+      if (!task || typeof task !== 'object' || typeof task.id !== 'string') return false;
+      // The countdown follows the difficulty asked for (change: composer-time-by-difficulty).
+      task = scaleMissionTime(task, preference);
 
       // A play-from-anywhere mission in a game that HAS places gets pinned: the
       // creator picks the spot, and Quick Setup below asks them for it. Without
@@ -1701,7 +1863,14 @@ export function composeGame(
       // actually ask for that pin. With no prompt to show, the creator would meet
       // a mandatory blank field with no explanation — leave the mission playable
       // from anywhere instead.
-      const siteIt = placedGame && placePrompt !== '' && bankSiting(entry) === 'possible';
+      // A mission that belongs to one of several places says so, and a creator who came to prepare
+      // can pin it there too, whatever its siting says.
+      // A `must` mission has its own pin and its own directions; a second "go to" in front of them is noise.
+      const goToArea = bankSiting(entry) === 'must' ? null : goToAreaFor(entry.tags, ctx.areas, stagePlace);
+      // The place is DATA on the mission; the words that send a team there are written once per stage
+      // at the end (applyPlaceLines, change: place-setup-named-spots), not repeated on every mission.
+      if (stagePlace) task.placeTrack = stagePlace;
+      const siteIt = placedGame && placePrompt !== '' && (bankSiting(entry) === 'possible' || (goToArea !== null && bankSiting(entry) === 'never'));
       if (siteIt) {
         task.locationless = false;
         task.triggerMode = 'radius';
@@ -1709,6 +1878,9 @@ export function composeGame(
 
       tasks.push(task);
       usedEntries.push(entry);
+      stageEntries.set(stageId, [...(stageEntries.get(stageId) ?? []), entry]);
+      if (siteIt) sitedTaskIds.add(task.id);
+      keyOfTask.set(task.id, entry.key);
 
       // Quick Setup, bound to the id just minted — no positional resolution step
       // that could ever go stale.
@@ -1718,7 +1890,7 @@ export function composeGame(
           stageId,
           taskId: task.id,
           targetFieldPath: 'coordinates',
-          instructionPrompt: stationPrompt(placePrompt, spotOf(entry), copy),
+          instructionPrompt: stationPrompt((goToArea && oneParagraph(copy?.placeMissionAt?.(goToArea) ?? '')) || placePrompt, spotOf(entry), copy),
           // Required: the mission was just made location-gated, so an unplaced
           // one would strand a team at a pin that is not there.
           isRequired: true,
@@ -1727,7 +1899,7 @@ export function composeGame(
       for (const setup of entry.setup ?? []) {
         if (!setup || typeof setup.field !== 'string' || setup.field === '') continue;
         wizardSteps.push({
-          id: `qs-${slotCounter}-${setup.field}`,
+          id: `${setup.sample ? SAMPLE_STEP_PREFIX : ''}qs-${slotCounter}-${setup.field}`,
           stageId,
           taskId: task.id,
           targetFieldPath: setup.field,
@@ -1736,6 +1908,17 @@ export function composeGame(
         });
       }
       slotCounter++;
+      return true;
+  };
+
+  for (let s = 0; s < stageCount; s++) {
+    const tasks: Task[] = [];
+    const stageId = uuid();
+    // A pin for every mission a place can help (change: composer-pins-follow-prep):
+    // choosing a location level on the prep scale IS choosing to place locations,
+    // so the composer does not second-guess it with one station per stage.
+    for (const entry of chosen[s]) {
+      if (entry) emit(entry, stageId, tasks, stagePlaceOf[s] ?? null);
     }
 
     // A stage with nothing in it is dropped rather than emitted empty — that is
@@ -1775,13 +1958,112 @@ export function composeGame(
   // names at all (see nameStages).
   nameStages(stages, copy, rng, isOccasionId(a.occasion) ? a.occasion : undefined);
 
+  // ── 11. Variety (change: composer-variety) ───────────────────────────────
+  // Ahiya, 23.10: "more missions in a stage, so not every team does the same missions". A middle
+  // stage gets missions beyond what a team must do; routing then sends each team the subset that
+  // suits it and skips the rest, so teams spread out, queue less, and compare different stories at
+  // the end. The opener and the finale stay shared: everyone starts and ends together. Its draws
+  // come after every existing one, so seeds made before this change keep their first ten steps.
+  const extras = choiceExtras(people);
+  if (extras > 0 && stages.length >= 3) {
+    for (let si = 1; si < stages.length - 1; si++) {
+      const stage = stages[si];
+      const stageSlot = counts.findIndex((_, k) => k === si);
+      // A big game with two places: a whole second set elsewhere does what the extras do, and more.
+      const ownPlace = stagePlaceOf[stageSlot >= 0 ? stageSlot : si] ?? null;
+      const second = secondPlaceFor(people, ctx.areas, ownPlace);
+      if (second) {
+        const size = stage.tasks.length;
+        const marks = { used: usedEntries.length, steps: wizardSteps.length, extra: extraTaskIds.length };
+        const ownEntries = stageEntries.get(stage.id) ?? [];
+        while (stage.tasks.length < size * 2 && stage.tasks.length < MAX_TRACK_STAGE_TASKS) {
+          const entry = fillSlot({ stage: stageSlot >= 0 ? stageSlot : si, index: stage.tasks.length, place: second });
+          if (!entry || !emit(entry, stage.id, stage.tasks, second)) break;
+          const added = stage.tasks[stage.tasks.length - 1];
+          added.placeTrack = second;
+          extraTaskIds.push(added.id);
+        }
+        if (stage.tasks.length === size * 2) {
+          for (const task of stage.tasks.slice(0, size)) task.placeTrack = ownPlace as string;
+          continue;
+        }
+        // A set a team cannot finish would walk it to the other place mid stage: no second set at all.
+        for (const task of stage.tasks.splice(size)) sitedTaskIds.delete(task.id);
+        usedEntries.length = marks.used;
+        wizardSteps.length = marks.steps;
+        extraTaskIds.length = marks.extra;
+        stageEntries.set(stage.id, ownEntries);
+      }
+      for (let k = 0; k < extras && stage.tasks.length < MAX_STAGE_TASKS; k++) {
+        const slotStage = stageSlot >= 0 ? stageSlot : Math.min(si, stageCount - 1);
+        const entry = fillSlot({ stage: slotStage, index: stage.tasks.length });
+        if (!entry || !emit(entry, stage.id, stage.tasks, stagePlaceOf[slotStage] ?? null)) break;
+        extraTaskIds.push(stage.tasks[stage.tasks.length - 1].id);
+      }
+    }
+  }
+
+  // Hidden missions in a placed game: no pin on the players' map, only a search area and the
+  // creator's clue, and the spot reveals itself when a team gets there. Only a mission the composer
+  // pinned itself (it fits any spot, so any clue works), only in the middle of the game, at most one
+  // per stage, and only when the creator accepts authoring work, because each clue is theirs to write.
+  // One by default, unless the bank already brought a hidden mission of its own (a navigation riddle
+  // is hidden by nature), which then stands as the game's surprise. A HARD game and a LONG game each
+  // hide one more on top (Ahiya, 28.10: hiding a located mission is how a game gets longer and harder
+  // without adding missions).
+  const cluePrompt = oneParagraph(copyCall(copy?.hiddenCluePrompt));
+  const bankHidden = stages.some((st) => st.tasks.some((t) => t.hideLocation === true));
+  const hiddenTarget = hiddenMissionTarget(preference, minutes) - (bankHidden ? 1 : 0);
+  let hiddenCount = 0;
+  if (placedGame && cluePrompt !== '' && ctx.prepTolerance >= 1 && stages.length >= 3 && hiddenTarget > 0) {
+    // A mission can be hidden when it has a real spot and reaching that spot is not the mission
+    // itself: a check-in or arrival mission (the start, the finish, a navigation riddle) turned into
+    // a search would hide the very thing it asks the team to find. One with a clue already has its
+    // own search. A choice-stage extra is skipped so every team meets the same surprise.
+    const hideable = (t: Task) => t.locationless !== true && t.hideLocation !== true
+      && t.type !== 'field' && t.type !== 'geofence' && !extraTaskIds.includes(t.id)
+      && !wizardSteps.some((w) => w.taskId === t.id && w.targetFieldPath === 'locationClue');
+    // The middle stages, nearest the centre of the game first.
+    const centre = (stages.length - 1) / 2;
+    const middles = stages.slice(1, -1).sort((x, y) => Math.abs(x.order - centre) - Math.abs(y.order - centre));
+    for (const st of middles) {
+      if (hiddenCount >= hiddenTarget) break;
+      if (st.tasks.some((t) => t.hideLocation === true)) continue;
+      const target = st.tasks.find((t) => sitedTaskIds.has(t.id) && hideable(t))
+        ?? st.tasks.find((t) => hideable(t));
+      if (!target) continue;
+      target.hideLocation = true;
+      hiddenTaskIds.add(target.id);
+      hiddenCount++;
+      wizardSteps.push({
+        id: `qs-hidden-${target.id}-locationClue`,
+        stageId: st.id,
+        taskId: target.id,
+        targetFieldPath: 'locationClue',
+        instructionPrompt: cluePrompt,
+        isRequired: true,
+      });
+    }
+  }
+
   const activities = namedActivities(usedEntries);
 
   // The honest total: what the chosen missions actually cost, walking included.
   // `planDurationFit` cannot see transit — it only knows interaction time — so
   // reporting its figure told a creator a sited two-hour game was a thirty-minute
   // one. Its verdict still drives the trim above; this is the number we publish.
-  const realMinutes = usedEntries.reduce((sum, e) => sum + missionCostMinutes(e, walk), 0);
+  const realMinutes = stages.reduce((sum, st) => {
+    const entries = stageEntries.get(st.id) ?? [];
+    if (entries.length === 0) return sum;
+    const all = entries.reduce((m, e) => m + missionCostMinutes(e, walk), 0);
+    const share = Math.min(1, (st.requiredTaskCount ?? entries.length) / entries.length);
+    const searching = st.tasks.filter((t) => hiddenTaskIds.has(t.id)).length * HIDDEN_SEARCH_MINUTES;
+    return sum + all * share + searching;
+  }, 0);
+
+  // ── 12. Where to go, said once per stage where the place changes (change: place-setup-named-spots).
+  const lined = applyPlaceLines({ stages } as unknown as Game, copy?.placeWords?.() ?? [], []).stages ?? stages;
+  stages.splice(0, stages.length, ...lined);
 
   const descriptionAnswers = {
     people,
@@ -1797,7 +2079,9 @@ export function composeGame(
     scoringPreset: COMPOSED_SCORING_PRESET,
     mode: COMPOSED_MODE,
     estimatedMinutes: realMinutes > 0 ? Math.round(realMinutes) : Math.max(1, plan.estimatedMinutes),
-    usedBankKeys: usedEntries.map((e) => e.key),
+    // Reading order (stage by stage), extras included where they sit.
+    usedBankKeys: stages.flatMap((st) => st.tasks.map((t) => keyOfTask.get(t.id) ?? '')).filter((k) => k !== ''),
+    extraTaskIds,
     blueprintKey: blueprint.key,
     ...(minutes !== null && minutes > 0 && realMinutes < minutes * SHORTFALL_RATIO
       ? {

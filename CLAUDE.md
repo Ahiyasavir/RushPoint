@@ -363,6 +363,9 @@ gameShareLinks/{token}                                       read-only SHARE lin
                                                              written to publicGames/publicTasks: not publishing
                                                              is the whole point.
 auditLogs/{id}                                               immutable admin trail (CF only)
+creatorPlans/{uid}                                           community plan: launches used/opened (CF only, change:
+                                                             community-plan). No document = 3 launches, 3 teams,
+                                                             15 people; the admin is never limited.
 ```
 
 **Run / team / score / leaderboard docs are SERVER-WRITE-ONLY.** `firestore.rules` deny client
@@ -387,7 +390,7 @@ helpers are **internal** (not triggers) — never re-export them.
 | `runs/index.ts` | launchRun · joinRun · getJoinInfo · startTeams · skipStage · **skipTaskForTeam (skips ONE mission for ONE team, stays in the stage)** · finalizeRun · refreshLeaderboard · getPublicLeaderboard · getRunRecap · getRunReplay · getRunAnalytics · getRunSummary · getRunHeatmap · listRunTeams · completeTask · requestNextTask · requestTaskHint · reportArrival · submitTaskAnswer · submitSequenceStep · getRecommendedTasks · checkOutTask · getMyTeamState · listLiveRuns · getMyProfile · createTrackable · getRunTrackables · pickUpTrackable · dropTrackable · startInstantPlay · createZone · deleteZone · getRunZones · captureZone · joinTeamAsDevice · transferController · claimController · submitRunFeedback · getRunFeedbackSummary · getRunSurveyResults · requestGuardianConsent · grantGuardianConsent · activateHotZone · deactivateHotZone · getRunDiscoveryPois · claimDiscoveryPoi · **onRunFinalized (Firestore trigger, not a callable)** |
 | `gallery/index.ts` | searchGallery · searchTaskLibrary · incrementTaskCopyCount · **setPublicLike** |
 | `payments/index.ts` | getWallet · getWalletStatus · purchaseCredits · subscribePro · claimReferral · stripeWebhook (onRequest) |
-| `users/index.ts` | updateMyProfile · exportMyData · deleteMyAccount |
+| `users/index.ts` | updateMyProfile · exportMyData · deleteMyAccount · **createGuestClaim** · **claimGuestGames** (users/guestClaim.ts: a guest game follows its creator into an account they already had) |
 | `maintenance/index.ts` | pruneExpiredRunDataNow · purgeDeletedGamesNow · **backfillPublicTaskCoordinatesNow** · pruneRunNow · pruneExpiredRunData (pubsub schedule, not a callable) |
 | `admin/index.ts` | **listPlatformUsers** (admin-only creator activity rollup: games created, runs launched, derived last-active, time on site, activation stage — see `apps/creator-web` `/admin/users`) · **recordEngagement** (NOT admin-only: every creator flushes their OWN engaged time; uid from the token, value clamped by `clampEngagementDelta`, stored in the server-only `userEngagement/{uid}`) · **setUserNote** (admin-only private note ABOUT a creator, server-only `userNotes/{uid}`; empty CLEARS the doc. Both collections are deleted by `deleteMyAccount` — they live OUTSIDE `users/{uid}` so the recursiveDelete does not reach them) |
 | `contact/index.ts` | **submitContactMessage** (the marketing site's contact form. The ONLY write endpoint an
@@ -1114,7 +1117,9 @@ uses `dir="auto"` so Hebrew renders RTL without full chrome i18n.
   changing the brand in one place and not the other fails.
 - **Which host serves which app is NOT guessable from the app names** (change: marketing-to-apex,
   2026-09-01). `rush-point.com` is the **marketing site**; the participant app is
-  `player.rush-point.com`; `www.` 301s to the apex. It was the other way round until this change,
+  `player.rush-point.com`; `www.` serves the same site directly (checked live 2026-10-26: 200, every
+  page's canonical names the apex, so search engines index the apex; a real 301 would be a Firebase
+  Hosting console setting, not a repo change). It was the other way round until this change,
   so any doc, memory or habit that says "the apex is play-web" is stale. The origins are declared
   ONCE each — `CANONICAL_PLAY_URL` / `CANONICAL_MARKETING_URL`
   (`packages/shared/src/canonicalHosts.ts`) for the apps, `PLAYER_ORIGIN` / `SITE_ORIGIN`

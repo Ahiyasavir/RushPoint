@@ -1,4 +1,8 @@
+import { usePlanGate } from '../components/PlanSheet';
+import { translations } from '../i18n';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { askToSaveAccount } from '../components/SaveAccountSheet';
+import { accountGateFor, isGuest, guestSaveMoment, readGuestEdits, bumpGuestEdits, softAskSeen, markSoftAskSeen } from '../lib/guestCreator';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
 import { isPlacedCoord } from '../lib/mapAnchor';
 // Keeping a popover inside the viewport (change: popover-stays-on-screen) — the
@@ -37,7 +41,7 @@ import { useLanguage } from '../components/LanguageContext';
 // parser the server runs, so the Builder can refuse a bad file instantly.
 import { parseGameFile, gameFileFilename, type GameFile } from '@rushpoint/shared';
 import { downloadJson } from '../lib/downloadFile';
-import { resolveWizardTarget, type TemplateWizardStep } from '@rushpoint/shared';
+import { resolveWizardTarget, SAMPLE_STEP_PREFIX, type TemplateWizardStep } from '@rushpoint/shared';
 import { Advanced, Badge, Button, Card, EmptyState, Input, Label, Select, TagChips, Textarea } from '../components/ui';
 import { LoadingState } from '../components/LoadingState';
 import { OverflowMenu } from '../components/OverflowMenu';
@@ -99,10 +103,10 @@ import { buildSavePayload } from '../lib/savePayload';
 import { loadMissionBank, missionBankNow, loadMissionStats, missionStatsNow } from '../lib/missionBank';
 import {
   missionTagProfile, missionRoleAt, regenerateContext, chooseRegeneratedMission,
-  applyRegeneratedMission, seedFor,
+  applyRegeneratedMission, seedFor, swapPlace, withPlaceLine,
 } from '../lib/regenerateMission';
 import { readOfferedKeys, recordOfferedKey } from '../lib/regenerateHistory';
-import { readTaste, writeTaste, recordTaste, tasteTagsForTask, recordLaunchTaste, bankKeyForTask } from '../lib/tasteProfile';
+import { readTaste, writeTaste, recordTaste, tasteTagsForTask, recordLaunchTaste, bankKeyForTask, swapGameFit } from '../lib/tasteProfile';
 import { normalizeBrandColor, normalizeHttpsUrl, hasBrandingValue } from '../lib/gamePresentation';
 import { PREVIEWED_STORAGE_KEY, readPreviewedGames, writePreviewedGames } from '../lib/creatorOnboarding';
 // Builder header stage/mission breadcrumb (change: builder-clarity-mission-hierarchy).
@@ -122,6 +126,14 @@ import { builderHeaderPlan, type BuilderHeaderAction } from '../lib/builderHeade
 import { visibleTagSuggestions } from '../lib/tagSuggestions';
 import { routeStops } from '../lib/routeStops';
 import { Icon, type IconName } from '../components/Icon';
+import SetupFlow from '../components/SetupFlow';
+import { EventDateRow } from '../components/EventDateRow';
+import { returnsToReady } from '../lib/walkEnding';
+import MissionFeed from '../components/MissionFeed';
+import { wantsMissionFeed } from '../lib/quickStart';
+import BuildingMoment from '../components/BuildingMoment';
+import { track } from '../lib/track';
+import { OPEN_SETUP_NAV_STATE, wantsSetupFlow, setupFlowSteps, keepSeenSentenceSteps, withSwappedSteps, confirmEditedSamples } from '../lib/quickSetup';
 
 // MapLibre is heavy (~500KB). The located-task map lives in lazy LocationStep
 // (fetched only when a located task editor opens); the preview route map is split
@@ -320,6 +332,68 @@ function markGamePreviewed(gameId: string) {
   } catch { /* storage unavailable — the step simply stays unticked */ }
 }
 
+/** The mission swap, outside any component so the setup walk and the stage canvas share it. */
+function regenerateMissionIn(game: Game, source: Task | undefined, uid: string | undefined, onNothingLeft: () => void): { task: Task; steps: TemplateWizardStep[] } | null {
+  if (!source) return null;
+
+  // The SLOT's role, not the task's: whatever mission ends up first has to be
+  // one a group can walk up to and begin with, and the bank tags its openers
+  // and finales for exactly that reason. Found in the browser — the first real
+  // press replaced this game's opening mission with a mid-game one.
+  const si = game.stages.findIndex((st) => st.tasks.some((t) => t.id === source.id));
+  const ti = si < 0 ? -1 : game.stages[si].tasks.findIndex((t) => t.id === source.id);
+  const role = missionRoleAt(si, ti, game.stages.length, si < 0 ? 0 : game.stages[si].tasks.length);
+
+  void loadMissionBank();
+  void loadMissionStats();
+  const offeredKeys = readOfferedKeys(uid, game.id, source.id);
+  const fit = swapGameFit(game, source.id, missionBankNow());
+  const spot = swapPlace(game, source.id, [translations.he.dashboard.wizard.goToPlace, translations.en.dashboard.wizard.goToPlace]);
+  const picked = chooseRegeneratedMission({
+    bank: missionBankNow(),
+    profile: missionTagProfile(source, role),
+    context: regenerateContext(game, source),
+    place: source.placeTrack ?? spot.place,
+    drift: offeredKeys.length,
+    offeredKeys,
+    seed: seedFor(source.id, offeredKeys.length),
+    taste: readTaste(uid),
+    missionStats: missionStatsNow(),
+    inGameKeys: fit.inGameKeys,
+    audiences: fit.audiences,
+  });
+  if (!picked) { onNothingLeft(); return null; }
+
+  let built: Task;
+  try {
+    built = picked.build();
+  } catch {
+    // A bank entry that cannot build is a content defect, not a reason to take
+    // the Builder down with it.
+    onNothingLeft();
+    return null;
+  }
+
+  recordOfferedKey(uid, game.id, source.id, picked.key);
+  // composer-v2-taste: swapping a mission away says "not this kind".
+  writeTaste(uid, recordTaste(readTaste(uid), tasteTagsForTask(source, missionBankNow()), -1));
+  // composer-v2-learning: a bank mission swapped away teaches the bank. Fire-and-forget.
+  const swappedKey = bankKeyForTask(source, missionBankNow());
+  if (swappedKey) void recordMissionSignals({ swapped: [swappedKey] }).catch(() => undefined);
+  const task = withPlaceLine(applyRegeneratedMission(source, built), picked.tags, { ...spot, place: source.placeTrack ?? spot.place });
+  // The swapped-in mission's OWN setup steps (28.10, found live: they were never added, while one
+  // swap path kept the old mission's, so a stone-tower mission asked "what does the key open?").
+  // Marked the way the composer marks them, so a sample answer still blocks the launch.
+  const stageId = si < 0 ? '' : game.stages[si].id;
+  const steps = (picked.setup ?? [])
+    .filter((st) => st && typeof st.field === 'string' && st.field !== '' && !(st.field === 'coordinates' && task.locationless === true))
+    .map((st, i) => ({
+      id: `${st.sample ? SAMPLE_STEP_PREFIX : ''}qs-swap-${task.id}-${offeredKeys.length}-${i}-${st.field}`,
+      stageId, taskId: task.id, targetFieldPath: st.field, instructionPrompt: st.prompt, isRequired: st.required === true,
+    }));
+  return { task, steps };
+}
+
 export default function BuilderPage() {
   const { gameId } = useParams();
   const nav = useNavigate();
@@ -329,6 +403,19 @@ export default function BuilderPage() {
   // navigation that opened this page, and the Quick Setup effect below must give
   // the same answer whether it runs on mount or after a later re-render.
   const justCreated = useRef(isJustCreatedNavState(location.state));
+  // The composer asks for the setup walk itself (change: setup-flow-full-screen): Ahiya wanted it to
+  // open by itself, before the ordinary builder is ever shown. Read in the same breath as the stamp
+  // above, because that stamp is consumed (replaced) right after.
+  const openSetupOnArrival = useRef(wantsSetupFlow(location.state));
+  // Fresh from the composer the mission feed comes first, once: the stamp is spent below, because
+  // React Router state survives a reload.
+  const openFeedOnArrival = useRef(wantsMissionFeed(location.state));
+  const arrivedWithPlan = useRef(justCreated.current || openSetupOnArrival.current || openFeedOnArrival.current);
+  const readyChecked = useRef(false);
+  const [feedOpen, setFeedOpen] = useState(() => wantsMissionFeed(location.state));
+  const buildStartedAt = useRef((location.state as { rpBuildStartedAt?: unknown } | null)?.rpBuildStartedAt);
+  const feedOpenRef = useRef(false);
+  feedOpenRef.current = feedOpen;
   // Consume the stamp once read (change: quick-setup-reachable). Router state lives
   // in history.state, which SURVIVES a reload, so leaving it in place deferred the
   // invitation on every refresh too. The ref above keeps this mount's answer.
@@ -339,6 +426,7 @@ export default function BuilderPage() {
   // creator-activation-funnel: one funnel step per game opened, so "launched, then went back to
   // editing" can be told apart from an autosave flush in the log.
   useEffect(() => { if (gameId) trackFunnel('builder_opened', { gameId }); }, [gameId]);
+  const planGate = usePlanGate();
   const { user } = useAuth();
   const t = useT();
   const b = t.builder;
@@ -353,7 +441,9 @@ export default function BuilderPage() {
   // persists them just like any other change.
   const history = useHistory<Game | null>(null);
   const game = history.state;
-  const setGame = history.set as (g: Game) => void;
+  // Every edit passes through `confirmEditedSamples`: a creator who writes their own answer over a
+  // bank sample, in the setup walk or the mission editor alike, owns that field from then on (28.10).
+  const setGame = (g: Game) => (history.set as (g: Game) => void)(confirmEditedSamples(history.state, g));
   const { undo, redo, canUndo, canRedo } = history;
   const [tab, setTab] = useState<BuilderTab>('build');
   const [activeStageId, setActiveStageId] = useState<string | null>(null);
@@ -425,6 +515,7 @@ export default function BuilderPage() {
   );
   const saveLevel = saveHealthState.level;
   const [error, setError] = useState<string | null>(null);
+  const [gameMissing, setGameMissing] = useState(false);
   const [loadKey, setLoadKey] = useState(0);
   // Share this game by link, published or not (change: game-share-link).
   const [shareOpen, setShareOpen] = useState(false);
@@ -472,6 +563,9 @@ export default function BuilderPage() {
         setStatus(repaired === game ? 'saved' : 'unsaved');
       })
       .catch((e) => {
+        // A game that is not in this account stays missing however often we retry, and the server's
+        // words are English: this person needs the way out, not the reason.
+        setGameMissing((e as { code?: string })?.code === 'functions/not-found');
         setError(e instanceof Error ? e.message.replace('Firebase: ', '') : b.cannotLoad);
       });
   }, [gameId, loadKey]);
@@ -496,6 +590,14 @@ export default function BuilderPage() {
       if (seq === saveSeq.current) {
         savedSnapshot.current = snap;
         setSaveError(null);
+        // A guest's free edits (lib/guestCreator): after GUEST_FREE_EDITS saved edits, keeping on
+        // building needs an account, so a guest who declines loses at most a few minutes of work.
+        // Swapping in the feed is tasting, not building: it never spends them.
+        if (guestRef.current && !feedOpenRef.current) {
+          const edits = bumpGuestEdits(g.id);
+          const missionOpen = new URLSearchParams(window.location.search).has('task');
+          if (guestSaveMoment({ guest: true, edits, softSeen: true, missionOpen }) === 'required') askRequiredSave();
+        }
         // If the user kept editing during the round-trip, stay 'unsaved'.
         const latest = gameRef.current;
         setStatus(latest && serializeGame(latest) !== snap ? 'unsaved' : 'saved');
@@ -523,6 +625,25 @@ export default function BuilderPage() {
       return false;
     }
   }, []);
+
+  // ── Guest creators (change: creator-acquisition-and-return) ──────────────────
+  // Asked softly once when the composed game first opens, then required after the free edits.
+  const guest = isGuest(user);
+  const guestRef = useRef(guest);
+  guestRef.current = guest;
+  const requiredAsking = useRef(false);
+  function askRequiredSave() {
+    if (requiredAsking.current) return;
+    requiredAsking.current = true;
+    void askToSaveAccount('continue', { required: true }).finally(() => { requiredAsking.current = false; });
+  }
+  // Closing the tab as a guest: the browser's own "leave site?" prompt, the last safety net.
+  useEffect(() => {
+    if (!guest) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [guest]);
 
   // Debounced auto-save: mark dirty immediately, persist after a short pause.
   useEffect(() => {
@@ -633,6 +754,7 @@ export default function BuilderPage() {
   // one autosave behind what is on screen.
   async function exportToFile() {
     if (!game) return;
+    if (planGate.blocked('export', game.title)) return;
     window.clearTimeout(saveTimer.current);
     if (!(await save())) { await dialog.alert(b.saveFailed); return; }
     try {
@@ -724,7 +846,9 @@ export default function BuilderPage() {
     }
   }
 
-  async function saveAndLaunch(testDrive = false) {
+  // `fromWalk`: the setup walk has just told the creator a test run works before everything is ready,
+  // so its unfinished-game warning would only ask again what they already chose (research 29.10).
+  async function saveAndLaunch(testDrive = false, { fromWalk = false }: { fromWalk?: boolean } = {}) {
     if (!game) return;
     if (!testDrive) trackFunnel('launch_clicked', { gameId: game.id });
     // A TEST DRIVE opens the participant app, not the organizer console
@@ -754,7 +878,7 @@ export default function BuilderPage() {
         await dialog.alert(b.launchBlockedSeeReadiness);
         return;
       }
-      if (soft.length > 0 || quickSetupMissing.length > 0) {
+      if (!fromWalk && (soft.length > 0 || quickSetupMissing.length > 0)) {
         const ok = await dialog.confirm(
           b.testDriveNotReadyBody(soft.length + quickSetupMissing.length),
           b.testDriveNotReadyCta,
@@ -829,6 +953,11 @@ export default function BuilderPage() {
     // and jumped to it, while the teams joined the run launched two days earlier. A game that is
     // already running is OPENED. Only the real launch asks; a test run never does, and so never
     // needs this await before its popup opens below.
+    // A guest saves the game to an account before it goes out to real people; a test drive never asks
+    // (change: creator-acquisition-and-return). After saving, the launch simply carries on.
+    if (accountGateFor(testDrive ? 'testDrive' : 'launch', isGuest(user)) === 'needsAccount') {
+      if (!(await askToSaveAccount('launch'))) return;
+    }
     if (!testDrive) {
       const choice = await decideLaunchOverLiveRun({
         gameId: game.id,
@@ -839,6 +968,7 @@ export default function BuilderPage() {
       });
       if (choice.kind === 'open') { nav(`/run/${choice.run.gameId}/${choice.run.runId}`); return; }
       if (choice.kind === 'cancel') return;
+      if (!(await planGate.confirmLaunch(game.title))) return;
     }
     const playTab = testDrive ? openPlayTab() : null;
     // True once the tab has been sent somewhere real. Every path that ends
@@ -925,11 +1055,77 @@ export default function BuilderPage() {
   );
   const [cleanupDismissed, setCleanupDismissed] = useState(false);
   const qsSteps = useMemo(() => quickSetupSteps(game), [game]);
+  const seenSetupSteps = useRef<TemplateWizardStep[]>([]);
+  const setupSteps = useMemo(() => {
+    const steps = keepSeenSentenceSteps(game, setupFlowSteps(game), seenSetupSteps.current);
+    seenSetupSteps.current = steps;
+    return steps;
+  }, [game]);
   const qsOutstanding = useMemo(() => outstandingQuickSetupIds(game), [game]);
   const qsCtx = useMemo(() => ({ steps: qsSteps, outstanding: qsOutstanding }), [qsSteps, qsOutstanding]);
   // Mutually exclusive by status: the bar shows on `running`, the context card on
   // `intro`, so the two can never be on screen together.
   const qsStep = currentQuickSetupStep(qsState, qsSteps);
+  // The full-screen setup walk (change: setup-flow-full-screen) is how Quick Setup is done now: every
+  // entry that used to start the step card (the invitation, the menu, the launch refusal) opens it,
+  // and the composer opens it on arrival. `resume` decides where it starts (lib/setupFlow firstBeat).
+  const [setupFlow, setSetupFlow] = useState<{ resume: boolean; ready?: boolean } | null>(null);
+  const setupOpen = setupFlow !== null || qsState.status === 'running';
+  const swapMission = (stageId: string, taskId: string): boolean => {
+    if (!game) return false;
+    const src = game.stages.find((st) => st.id === stageId)?.tasks.find((x) => x.id === taskId);
+    const swap = regenerateMissionIn(game, src, user?.uid, () => { void dialog.alert(t.builder.regenerateNothingLeft); });
+    if (!swap) return false;
+    // The swapped-in mission keeps the slot's id: the old mission's steps go, its own come.
+    seenSetupSteps.current = seenSetupSteps.current.filter((s) => s.taskId !== taskId);
+    setGame(withSwappedSteps({
+      ...game,
+      stages: game.stages.map((st) => st.id !== stageId ? st : { ...st, tasks: st.tasks.map((x) => x.id === taskId ? swap.task : x) }),
+    }, taskId, swap.steps));
+    return true;
+  };
+  const guestGameId = guest ? game?.id : undefined;
+  // One thing on screen at a time: nothing floats over an open mission, or over the save sheet.
+  const missionOpen = new URLSearchParams(location.search).has('task');
+  const [saveAsking, setSaveAsking] = useState(false);
+  useEffect(() => {
+    if (!guestGameId) return;
+    const moment = guestSaveMoment({ guest: true, edits: readGuestEdits(guestGameId), softSeen: softAskSeen(guestGameId), missionOpen });
+    if (moment === 'required') { askRequiredSave(); return; }
+    // Let them read their game first: the soft ask waits until the reveal and the walk are closed.
+    if (moment !== 'soft' || setupOpen || feedOpen || missionOpen) return;
+    const timer = window.setTimeout(() => {
+      markSoftAskSeen(guestGameId);
+      setSaveAsking(true);
+      void askToSaveAccount('reveal').finally(() => setSaveAsking(false));
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [guestGameId, setupOpen, feedOpen, missionOpen]);
+  useEffect(() => {
+    if (!game || !openSetupOnArrival.current) return;
+    openSetupOnArrival.current = false;
+    if (openFeedOnArrival.current) {
+      openFeedOnArrival.current = false;
+      setFeedOpen(true);
+      nav(`${location.pathname}${location.search}`, { replace: true, state: OPEN_SETUP_NAV_STATE });
+      return;
+    }
+    // Always, even with nothing to fill: the plan and the route at the end are the point of arriving
+    // from the composer (Ahiya: "the game is ready, then it shows him the plan"), not only the fields.
+    setSetupFlow({ resume: false });
+  }, [game]);
+  // Coming back to a game that waits for its date (change: creator-stays-to-the-end): once a visit, the
+  // ready screen with its countdown, or the walk when something is still open. Then they came to edit.
+  useEffect(() => {
+    if (!game || readyChecked.current) return;
+    readyChecked.current = true;
+    const key = `rp-ready-seen:${game.id}`;
+    let seen = arrivedWithPlan.current;
+    try { seen = seen || sessionStorage.getItem(key) !== null; sessionStorage.setItem(key, '1'); } catch { /* a blocked store only means it shows again */ }
+    if (returnsToReady({ gameId, eventAt: game.eventAt, nowIso: new Date().toISOString(), path: location.pathname, search: location.search, seen })) {
+      setSetupFlow({ resume: true, ready: true });
+    }
+  }, [game]);
   // WHICH mission the flow is on, for the guided mission editor (change:
   // quick-setup-guided-editor). Resolved from the step itself so it is right the
   // moment the flow is on screen, before the navigation effect has written
@@ -965,7 +1161,7 @@ export default function BuilderPage() {
   //    declares ONLY its own eligibility; `GuidanceProvider` decides which single
   //    one may be on screen, using the order in lib/builderGuidance.ts. Declared
   //    here, above the early returns, because these are hooks (React #300).
-  const qsWantsScreen = qsState.status === 'welcome' || Boolean(qsStep) || qsCelebrating;
+  const qsWantsScreen = setupOpen || feedOpen || qsState.status === 'welcome' || Boolean(qsStep) || qsCelebrating;
   const qsVisible = useGuidanceSlot('quick-setup', qsWantsScreen);
   const nudgeVisible = useGuidanceSlot(
     'ready-nudge',
@@ -1102,6 +1298,12 @@ export default function BuilderPage() {
   const dispatchQs = useCallback((action: QuickSetupAction) => {
     setQsState((prev) => quickSetupReducer(prev, action, qsCtx));
   }, [qsCtx]);
+  // Leaving the walk is leaving Quick Setup: recorded as `closed` like the card's ✕ always was, so the
+  // invitation is not offered again on this game and the menu still resumes it.
+  const closeSetupFlow = useCallback(() => {
+    setSetupFlow(null);
+    setQsState((prev) => (prev.status === 'running' || prev.status === 'welcome' ? quickSetupReducer(prev, { type: 'close' }, qsCtx) : prev));
+  }, [qsCtx]);
 
   /**
    * What the flow needs to SAY about a step: which copy slot to speak from, and —
@@ -1142,6 +1344,14 @@ export default function BuilderPage() {
     return parts.filter(Boolean).join(' · ');
   }, [game, t, b]);
 
+  if (error && !game && gameMissing) return (
+    <Card className="p-8 text-center space-y-4">
+      <div className="text-ink-amber flex justify-center"><Icon name="alert" className="w-8 h-8" /></div>
+      <p className="font-semibold text-[--ink-1]">{b.gameMissingTitle}</p>
+      <p className="text-sm text-[--ink-3]">{b.gameMissingSub}</p>
+      <Button onClick={() => nav('/')}>{b.gameMissingCta}</Button>
+    </Card>
+  );
   if (error && !game) return (
     <Card className="p-8 text-center space-y-4">
       <div className="text-ink-amber flex justify-center"><Icon name="alert" className="w-8 h-8" /></div>
@@ -1193,7 +1403,7 @@ export default function BuilderPage() {
       case 'exportFile':
         return <button key={action} role="menuitem" onClick={() => { void exportToFile(); }} title={b.exportFileHint} className={HEADER_MENU_ITEM_CLASS}>{b.exportFile}</button>;
       case 'importFile':
-        return <button key={action} role="menuitem" onClick={() => importInput.current?.click()} title={b.importFileHint} className={HEADER_MENU_ITEM_CLASS}>{b.importFile}</button>;
+        return <button key={action} role="menuitem" onClick={() => { if (!planGate.blocked('import')) importInput.current?.click(); }} title={b.importFileHint} className={HEADER_MENU_ITEM_CLASS}>{b.importFile}</button>;
       case 'share':
         return <button key={action} role="menuitem" onClick={() => setShareOpen(true)} className={HEADER_MENU_ITEM_CLASS}>{t.share.menuLabel}</button>;
       case 'pastRuns':
@@ -1209,6 +1419,7 @@ export default function BuilderPage() {
     // Fills the fixed-height main (App sets it for /build/*): header is fixed, the
     // body flexes to the remaining height. The page itself never scrolls.
     <div className="h-full flex flex-col rounded-2xl border border-[--rp-border] bg-[--surface-1]/60 overflow-hidden shadow-soft">
+      {planGate.sheet}
       <LaunchLiftoff
         open={launching}
         title={t.launch.title}
@@ -1221,7 +1432,7 @@ export default function BuilderPage() {
           practice that makes this the SCRATCH creator's explainer. */}
       {/* The spotlight no longer needs telling what else is on screen — it declares
           candidacy and GuidanceProvider answers (change: builder-guidance-arbiter). */}
-      <BuilderSpotlight />
+      <BuilderSpotlight paused={missionOpen || saveAsking} />
       {/* הקמה מהירה: the floating step bar and the launch refusal
           (change: quick-setup-wizard). Both are fixed-position, so they stay legible
           over the mission drawer — which is exactly where the creator is while they
@@ -1229,6 +1440,43 @@ export default function BuilderPage() {
       {/* The one-time invitation. Offered on a freshly cloned template rather than
           waiting to be discovered — and it moves nothing on the canvas until the
           creator accepts, so declining costs exactly one click. */}
+      {feedOpen && !game && <BuildingMoment />}
+      {feedOpen && game && (
+        <MissionFeed
+          game={game}
+          buildStartedAt={buildStartedAt.current}
+          onSwap={swapMission}
+          onTitle={(title) => setGame({ ...game, title })}
+          onFlush={save}
+          onDone={() => { setFeedOpen(false); setSetupFlow({ resume: false }); }}
+        />
+      )}
+      {setupOpen && game && (
+        <SetupFlow
+          game={game}
+          steps={setupSteps}
+          resume={setupFlow?.resume !== false}
+          startReady={setupFlow?.ready === true}
+          onRegenerate={swapMission}
+          onTaskChange={(stageId, task) => setGame({
+            ...game,
+            stages: game.stages.map((st) => st.id !== stageId ? st : { ...st, tasks: st.tasks.map((x) => x.id === task.id ? task : x) }),
+          })}
+          onGameChange={setGame}
+          gameAnchors={(game.stages ?? []).flatMap((st) => st.tasks ?? []).map((x) => x.coordinates).filter(isPlacedCoord)}
+          onDone={closeSetupFlow}
+          onFlush={save}
+          onHome={() => { closeSetupFlow(); void Promise.resolve(save()).finally(() => nav('/')); }}
+          onSaveAccount={isGuest(user) ? () => { void askToSaveAccount('bar'); } : undefined}
+          onLaunch={() => { track('launch_pressed'); closeSetupFlow(); void saveAndLaunch(false); }}
+          onTestDrive={() => { track('test_drive_pressed'); void saveAndLaunch(true, { fromWalk: true }); }}
+          onEditMyself={(stageId, taskId) => {
+            track('walk_left');
+            closeSetupFlow();
+            if (stageId && taskId) goToQuickSetupStep({ id: 'edit-myself', stageId, taskId, targetFieldPath: 'title', instructionPrompt: '', isRequired: false });
+          }}
+        />
+      )}
       {qsVisible && qsState.status === 'welcome' && (
         <QuickSetupWelcome
           remaining={qsOutstanding.length}
@@ -1240,7 +1488,7 @@ export default function BuilderPage() {
           `qsCardInline`), so exactly ONE instruction is ever on screen — which is
           what let `reserveTop` and the 62dvh/88dvh height branch be deleted rather
           than re-tuned (change: builder-mission-editor-route, design D5). */}
-      {qsVisible && qsStep && !qsCardInline && (
+      {qsVisible && qsStep && !qsCardInline && !setupOpen && (
         <QuickSetupBar
           step={qsStep}
           index={quickSetupProgress(qsState, qsSteps).step - 1}
@@ -1559,8 +1807,8 @@ export default function BuilderPage() {
       <div className="flex-1 min-h-0 p-2 overflow-hidden">
         {/* Build tab manages its own 3-pane overflow; the other tabs scroll
             inside their own pane so the page never gains a scrollbar. */}
-        {activeTab === 'build' && <StepStages game={game} setGame={setGame} onUndo={undo} activeStageId={activeStageId} setActiveStageId={setActiveStageId} focusIssue={focusIssue} quickSetupFocus={quickSetupFocus} quickSetupFocusMode={qsFocusMode} autoOpenedGameRef={autoOpenedGameRef}
-          quickSetupInlineBar={qsVisible && qsStep && qsCardInline ? (
+        {activeTab === 'build' && <StepStages game={game} setGame={setGame} onSwapSteps={(taskId, steps) => history.set((g) => (g ? withSwappedSteps(g, taskId, steps) : g))} onUndo={undo} activeStageId={activeStageId} setActiveStageId={setActiveStageId} focusIssue={focusIssue} quickSetupFocus={quickSetupFocus} quickSetupFocusMode={qsFocusMode} autoOpenedGameRef={autoOpenedGameRef}
+          quickSetupInlineBar={qsVisible && qsStep && qsCardInline && !setupOpen ? (
             <QuickSetupBar
               inline
               /* Guided is the layout that puts this card in its own column from
@@ -1902,6 +2150,7 @@ function StepDetails({ game, patch, qsAnchor }: {
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
     <Card className="p-5 space-y-4">
       <h2 className="text-sm font-semibold text-[--ink-1]">{b.settingsGroupAbout}</h2>
+      <EventDateRow game={game} onGameChange={(g) => patch({ eventAt: g.eventAt })} />
       <div>
         <Label>{b.mode}</Label>
         <div className="flex gap-2">
@@ -2605,8 +2854,10 @@ function AddTile({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-function StepStages({ game, setGame, activeStageId, setActiveStageId, focusIssue, quickSetupFocus, quickSetupFocusMode, autoOpenedGameRef, quickSetupInlineBar, quickSetupGuided, onUndo: undo }: {
+function StepStages({ game, setGame, onSwapSteps, activeStageId, setActiveStageId, focusIssue, quickSetupFocus, quickSetupFocusMode, autoOpenedGameRef, quickSetupInlineBar, quickSetupGuided, onUndo: undo }: {
   game: Game; setGame: (g: Game) => void;
+  /** Move a swapped mission's setup steps on the LATEST game (a functional update). */
+  onSwapSteps: (taskId: string, steps: TemplateWizardStep[]) => void;
   /** The Builder's history undo, offered by the toast after a card regenerate (composer-v2-phase0). */
   onUndo: () => void;
   activeStageId: string | null; setActiveStageId: (id: string) => void;
@@ -3033,49 +3284,21 @@ function StepStages({ game, setGame, activeStageId, setActiveStageId, focusIssue
    *     a press immediately. `loadMissionBank()` is fired and NOT awaited, so an
    *     admin's edit is picked up by the next press.
    */
-  function regeneratedTaskFor(source: Task | undefined): Task | null {
-    if (!source) return null;
+  function regeneratedTaskFor(source: Task | undefined): { task: Task; steps: TemplateWizardStep[] } | null {
+    return regenerateMissionIn(game, source, user?.uid, () => { void dialog.alert(b.regenerateNothingLeft); });
+  }
 
-    // The SLOT's role, not the task's: whatever mission ends up first has to be
-    // one a group can walk up to and begin with, and the bank tags its openers
-    // and finales for exactly that reason. Found in the browser — the first real
-    // press replaced this game's opening mission with a mid-game one.
-    const si = game.stages.findIndex((st) => st.tasks.some((t) => t.id === source.id));
-    const ti = si < 0 ? -1 : game.stages[si].tasks.findIndex((t) => t.id === source.id);
-    const role = missionRoleAt(si, ti, game.stages.length, si < 0 ? 0 : game.stages[si].tasks.length);
-
-    void loadMissionBank();
-    void loadMissionStats();
-    const offeredKeys = readOfferedKeys(user?.uid, game.id, source.id);
-    const picked = chooseRegeneratedMission({
-      bank: missionBankNow(),
-      profile: missionTagProfile(source, role),
-      context: regenerateContext(game, source),
-      drift: offeredKeys.length,
-      offeredKeys,
-      seed: seedFor(source.id, offeredKeys.length),
-      taste: readTaste(user?.uid),
-      missionStats: missionStatsNow(),
-    });
-    if (!picked) { void dialog.alert(b.regenerateNothingLeft); return null; }
-
-    let built: Task;
-    try {
-      built = picked.build();
-    } catch {
-      // A bank entry that cannot build is a content defect, not a reason to take
-      // the Builder down with it.
-      void dialog.alert(b.regenerateNothingLeft);
-      return null;
-    }
-
-    recordOfferedKey(user?.uid, game.id, source.id, picked.key);
-    // composer-v2-taste: swapping a mission away says "not this kind".
-    writeTaste(user?.uid, recordTaste(readTaste(user?.uid), tasteTagsForTask(source, missionBankNow()), -1));
-    // composer-v2-learning: a bank mission swapped away teaches the bank. Fire-and-forget.
-    const swappedKey = bankKeyForTask(source, missionBankNow());
-    if (swappedKey) void recordMissionSignals({ swapped: [swappedKey] }).catch(() => undefined);
-    return applyRegeneratedMission(source, built);
+  /**
+   * The EDITOR's swap: the panel commits the mission itself (see `regenerateTask`), so only the setup
+   * steps are moved here, through a functional update that cannot write back a stale mission.
+   */
+  function regeneratedTaskForEditor(source: Task | undefined): Task | null {
+    const swap = regeneratedTaskFor(source);
+    if (!swap || !source) return null;
+    // AFTER the panel's own synchronous flush, which writes the game as this render saw it (old
+    // steps); queued behind it, the functional update lands on the game that flush produced.
+    queueMicrotask(() => onSwapSteps(source.id, swap.steps));
+    return swap.task;
   }
 
   /**
@@ -3093,9 +3316,13 @@ function StepStages({ game, setGame, activeStageId, setActiveStageId, focusIssue
     const stage = game.stages.find((s) => s.id === stageId);
     const at = stage?.tasks.findIndex((t) => t.id === taskId) ?? -1;
     if (!stage || at < 0) return;
-    const next = regeneratedTaskFor(stage.tasks[at]);
-    if (!next) return;
-    updateStage(stage.id, { tasks: stage.tasks.map((t, i) => (i === at ? next : t)) });
+    const swap = regeneratedTaskFor(stage.tasks[at]);
+    if (!swap) return;
+    // Like the setup walk's swap: the slot keeps its id, so the old mission's steps go, its own come.
+    setGame(withSwappedSteps({
+      ...game,
+      stages: game.stages.map((st) => (st.id === stage.id ? { ...st, tasks: st.tasks.map((t, i) => (i === at ? swap.task : t)) } : st)),
+    }, taskId, swap.steps));
     // composer-v2-phase0: the card spins, and the way back is one press away. Undo is the Builder's
     // own history, so it restores exactly the mission that was there.
     setRegenNonce((m) => ({ ...m, [taskId]: (m[taskId] ?? 0) + 1 }));
@@ -3646,7 +3873,7 @@ function StepStages({ game, setGame, activeStageId, setActiveStageId, focusIssue
           /* Returns the replacement rather than committing it — the panel owns the
              open mission's draft and commits through its own change handler. See
              `regenerateTask` for why the two paths are separate. */
-          onRegenerate={() => regeneratedTaskFor(editingTask)}
+          onRegenerate={() => regeneratedTaskForEditor(editingTask)}
           /* The SAME delete the mission card's ⋯ menu runs (change:
              mission-card-actions) — see `removeTask`, which owns the confirm and
              the three stage-level cleanups a delete drags behind it. */

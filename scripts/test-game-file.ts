@@ -175,6 +175,7 @@ function randomGame(rng: () => number, forceTaskType?: TaskType): Game {
         requirePresence: maybe(rng() < 0.5),
         // pause-clock-tasks: exercised by the random round trip like any other flag.
         pausesTimer: maybe(rng() < 0.5),
+        placeTrack: maybe('beach'),
         steps: type === 'sequence'
           ? [{ id: 'st1', prompt: text(), answer: maybe('שלום') }, { id: 'st2', prompt: text() }]
           : undefined,
@@ -476,6 +477,7 @@ function randomGame(rng: () => number, forceTaskType?: TaskType): Game {
     releaseAfterMinutes: true, expiresAfterMinutes: true, unlockAfterTaskIds: true, tags: true,
     // pause-clock-tasks: authored on the template, so it must round trip.
     pausesTimer: true,
+    placeTrack: 'beach',
     // mission-time-limit
     expiresAt: true, timeLimitMinutes: true,
     // game-file-full-settings (2026-09-27): authored mission fields the export used to drop.
@@ -495,6 +497,8 @@ function randomGame(rng: () => number, forceTaskType?: TaskType): Game {
     requiresGuardianConsent: true, minAge: true, safeZone: true, benchmarkOptOut: true,
     integrationWebhookUrl: true, integrationPlatform: true, allowInstantPlay: true,
     photoFeedEnabled: true, powerUpsEnabled: true, instructions: true, manualLeaderboardReveal: true,
+    // creator-engagement-loop: the date of ONE occasion, deliberately not exported.
+    eventAt: true,
     // Test mode (change: test-mode-hidden-scoring) — authored play behaviour, so
     // it is EXPORTED: an exported game that silently lost its assessment mode
     // would re-run as a scored race.
@@ -513,6 +517,8 @@ function randomGame(rng: () => number, forceTaskType?: TaskType): Game {
     templateGroupKey: true, templateHidden: true, templateLang: true, templateOrder: true,
     // Issue 42: the host sheet fill-ins (EXCLUDED: one day's paperwork, not part of the game).
     hostSheetFields: true,
+    // place-setup-named-spots (EXCLUDED: the creator's own real places, not part of a shared game).
+    placeSpots: true,
   };
 
   const classify = (

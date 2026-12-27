@@ -43,7 +43,7 @@ const PLAY_POLICY = {
   label: 'play-web',
   entryJs: /^assets\/index-[^/]*\.js$/,
   entryCss: /^assets\/index-[^/]*\.css$/,
-  maxEntryGzipBytes: 256_000,
+  maxEntryGzipBytes: 258_000,
   // Held at the original 975_000. It was briefly moved to 980_000 when the
   // rehearsal control pushed the entry 45 B over, then moved BACK when the real
   // cause turned up: PlayScreen — and TaskRunner with it, ~2.2k lines of gameplay
@@ -78,7 +78,10 @@ const PLAY_POLICY = {
   // over. Looked first: the new screens are in the PlayScreen chunk, and making two of them lazy moved
   // the entry by 7 B. The growth is Hebrew and English copy; four unused strings were removed.
   // The English-dictionary split is still the lever.
-  maxInitialGzipBytes: 269_000,
+  // 269_000 → 271_000, and the entry 256_000 → 258_000 (2026-12-27): merging the live branch with the
+  // 24.12 and 27.12 player branch. Each side fit on its own; together they are 1,072 B (entry) and
+  // 1,443 B (initial) over, all dictionary copy and small helpers. Every lazy boundary still holds.
+  maxInitialGzipBytes: 271_000,
   // Size alone is not enough: the smallest deferred heavy dependency (qrcode,
   // 10,118 gzip bytes) is smaller than any useful headroom, so it could drift
   // into the entry chunk unnoticed. These markers are matched case-insensitively

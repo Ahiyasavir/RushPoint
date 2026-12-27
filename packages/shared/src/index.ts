@@ -79,6 +79,9 @@ export * from './ordering';
 export * from './survey';
 // Per-interaction default task durations (change: task-duration-defaults).
 export * from './taskDuration';
+export * from './placeTrack';
+export * from './placeSpots';
+export * from './creatorPlan';
 export * from './taskEstimate';
 export * from './feedReactions';
 export * from './feedReports';
@@ -211,3 +214,7 @@ export * from './preparedRun';
 export * from './stationWait';
 export * from './launchChecks';
 export * from './locationUse';
+
+// Creator notifications: ids, unread math, milestones, countdown (change: creator-engagement-loop).
+export * from './creatorNotifications';
+export * from './eventReminderEmail';

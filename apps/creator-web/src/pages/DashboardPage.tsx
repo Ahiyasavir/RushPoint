@@ -1,9 +1,16 @@
+import { PlanChip, usePlanGate } from '../components/PlanSheet';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { askToSaveAccount } from '../components/SaveAccountSheet';
+import { accountGateFor, isGuest, startIntentOpensWizard } from '../lib/guestCreator';
+import { consumeStartOccasion, MISSION_FEED_NAV_STATE } from '../lib/quickStart';
+import BuildingMoment from '../components/BuildingMoment';
+import { track } from '../lib/track';
+import type { OccasionId } from '../lib/occasions';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Game, GameMode, Stage, GameFile } from '@rushpoint/shared';
 import {
-  GAME_TRASH_RETENTION_DAYS, PAYMENTS_ENABLED,
+  GAME_TRASH_RETENTION_DAYS, PAYMENTS_ENABLED, daysUntilEvent,
   DEFAULT_WRONG_ANSWER_LEVEL, parseGameFile, AGE_BANDS,
 } from '@rushpoint/shared';
 import {
@@ -17,8 +24,7 @@ import {
 import { decideLaunchOverLiveRun, formatLaunchWhen } from '../lib/liveRunGuard';
 import { peekTemplates, fetchTemplates } from '../lib/templateCache';
 import { TAP_TARGET } from '../lib/interaction';
-import { composeGame, previewShape, seededRng, type ComposerDescriptionCopy } from '../lib/composeGame';
-import SmartBuildReveal, { type RevealStage } from '../components/SmartBuildReveal';
+import { composeGame, seededRng, type ComposerDescriptionCopy } from '../lib/composeGame';
 import { readRecentPicks, recordRecentPicks } from '../lib/recentBankPicks';
 import { readTaste, recordLaunchTaste, bankKeyForTask } from '../lib/tasteProfile';
 // The bank the composer draws from is `taskBank.ts` MERGED with the admin's
@@ -33,20 +39,21 @@ import { OverflowMenu } from '../components/OverflowMenu';
 // The stamp that tells the Builder this mount is the landing from the new-game
 // wizard, so it does not stack a second guided flow on top (change:
 // creator-mobile-mechanics).
-import { JUST_CREATED_NAV_STATE } from '../lib/quickSetup';
+import { JUST_CREATED_NAV_STATE, OPEN_SETUP_NAV_STATE, gameToResume } from '../lib/quickSetup';
 import { dashboardCardActions } from '../lib/dashboardCardActions';
 import { matchesGameDeleteConfirmation } from '../lib/deleteConfirm';
 import { dialog } from '../components/dialog';
 import { toast } from '../components/toast';
 import ShareLinkDialog from '../components/ShareLinkDialog';
 import { orderTemplatesForPicker, type ResolvedTemplate } from '../lib/templatePicker';
-import { firstLaunchBlocker, splitTestDriveReadiness, computeGameReadiness, computeGameWarnings, groupReadinessIssues, type ReadinessIssue } from '../lib/gameReadiness';
+import { firstLaunchBlocker, splitTestDriveReadiness, computeGameWarnings, type ReadinessIssue } from '../lib/gameReadiness';
 import { describeCallFailure } from '../lib/callFeedback';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 import { useAuth } from '../components/AuthGate';
 import { useT } from '../components/LanguageContext';
 import { useLanguage } from '../components/LanguageContext';
+import { placeWordsOf } from '../i18n';
 import { useLiveRuns } from '../hooks/useLiveRuns';
 import { liveRunForGame } from '../lib/creatorNav';
 import { trackFunnel } from '../lib/funnelEvents';
@@ -213,6 +220,7 @@ const TASK_TYPE_ICON: Record<string, IconName> = {
 export default function DashboardPage() {
   const nav = useNavigate();
   const { user } = useAuth();
+  const planGate = usePlanGate();
   const t = useT();
   const d = t.dashboard;
   const b = t.builder;
@@ -229,18 +237,12 @@ export default function DashboardPage() {
   // (change: failed-load-is-not-an-empty-account). See the render below.
   const [loadFailed, setLoadFailed] = useState(false);
   const [picking, setPicking] = useState(false);
-  // The composed game waiting to be revealed (change: smart-build-delight).
-  // Non-null only between "the game was created" and "the creator continued", so
-  // it is never a source of truth for anything — the game is already on the
-  // server by the time this is set.
-  const [reveal, setReveal] = useState<
-    { gameId: string; title: string; stages: RevealStage[]; left: string[] } | null
-  >(null);
   // The template the creator selected but has not confirmed yet — the moment the
   // play mode and scoring style are DISCLOSED instead of silently assigned.
   const [chosen, setChosen] = useState<PickerChoice | null>(null);
   // Escape closes the template picker, matching its backdrop click. Gated on
   // `picking` because this page renders the whole dashboard behind it.
+  const [buildingAt, setBuildingAt] = useState<number | null>(null);
   useModalDismiss(() => { setPicking(false); setChosen(null); }, undefined, picking);
 
   // Arriving from the marketing CTA opens the new-game wizard straight away
@@ -252,11 +254,13 @@ export default function DashboardPage() {
   // read `false` and the intent would look like it had never arrived when
   // debugging. Guarding keeps dev and production behaving identically.
   const startIntentChecked = useRef(false);
+  const [startOccasion, setStartOccasion] = useState<OccasionId | null>(null);
   useEffect(() => {
-    if (startIntentChecked.current) return;
+    if (startIntentChecked.current || games === null) return;
     startIntentChecked.current = true;
-    if (consumeStartIntent()) setPicking(true);
-  }, []);
+    const occasion = consumeStartOccasion();
+    if (consumeStartIntent() && startIntentOpensWizard(games.length)) { setStartOccasion(occasion); setPicking(true); }
+  }, [games]);
   // Firestore-backed templates (change: admin-manage-game-templates). null = still
   // loading; [] + failed = the fetch errored. Seeded SYNCHRONOUSLY from the cache
   // (perf: template-picker-latency) so a returning creator's picker paints its menu
@@ -509,8 +513,12 @@ export default function DashboardPage() {
     occasionStageNames: (occasion, role) => d.wizard.occasionStageNames[occasion]?.[role] ?? [],
     // Asked only for a mission the composer just pinned — see siteableInPlacedGame.
     placeMissionPrompt: () => d.wizard.placeMissionPrompt,
+    placeWords: () => [placeWordsOf(lang), placeWordsOf(lang === 'he' ? 'en' : 'he')],
+    placeMissionAt: (area) => d.wizard.placeMissionAt[area] ?? '',
     // The station's spot kind, appended to the prompt (change: composer-siting-by-station).
     placeSpotHint: (spot) => d.wizard.placeSpotHint[spot] ?? '',
+    // The clue of the one hidden mission a placed game gets (change: composer-variety).
+    hiddenCluePrompt: () => d.wizard.hiddenCluePrompt,
   };
 
   /**
@@ -533,6 +541,9 @@ export default function DashboardPage() {
   async function newGame(submission: WizardSubmission) {
     const { plan } = submission;
     setPicking(false);
+    // At once: the wizard just closed over a dashboard that reads as if nothing was answered.
+    const buildStartedAt = Date.now();
+    if (plan.kind === 'smart_build') { setBuildingAt(buildStartedAt); track('build_started'); }
 
     if (plan.kind === 'blank') {
       try {
@@ -561,10 +572,6 @@ export default function DashboardPage() {
       // from this exact seed. Composing under a different stream would hand them a
       // different shape from the one they watched being built — the specific lie
       // this change exists to make impossible (change: smart-build-delight).
-      // ONE bank for this whole composition: the compose call below and the
-      // `previewShape` further down must be handed the SAME entries, or the
-      // reveal would report planned slots against a different pool than the one
-      // the game was actually built from.
       const bank = await loadMissionBank();
       // composer-v2-learning: creators' keep / swap counts update each mission's quality. Fails open.
       const missionStats = await loadMissionStats();
@@ -621,43 +628,25 @@ export default function DashboardPage() {
         // cause is that no places were named, and that is something they can fix
         // in one answer. Silence here is how someone finds out on the day.
         if (result.shortfall) {
+          setBuildingAt(null);
           const { askedMinutes, estimatedMinutes, namedPlaces } = result.shortfall;
           const say = namedPlaces ? d.wizard.shortWithPlaces : d.wizard.shortNoPlaces;
           await dialog.alert(say({ asked: askedMinutes, got: estimatedMinutes }));
         }
-        // The reveal, not a navigation (change: smart-build-delight). The game
-        // already exists at this point, so nothing here is load-bearing — the
-        // creator can continue at any moment, and closing the tab loses nothing.
-        //
-        // The PLANNED slot counts are recomputed from the same answers and the
-        // same seed the panel used, which is exactly the agreement
-        // scripts/test-preview-shape.ts pins: it returns the shape the creator
-        // watched accumulate, so the reveal can show which planned slots the
-        // composer could not fill instead of quietly shipping a shorter stage.
-        const planned = previewShape(
-          bank,
-          plan.composerAnswers,
-          plan.composerSeed,
-          readRecentPicks(user?.uid),
-        );
+        // Straight into the setup walk (change: setup-flow-full-screen). Its first screen is the
+        // "your game is ready" moment AND the plan, so a separate reveal before it was the same
+        // thing said twice.
         setPicking(false);
-        setReveal({
-          gameId,
-          title: plan.title,
-          stages: result.stages.map((s, i) => ({
-            missions: (s.tasks ?? []).map((task) => task.title ?? ''),
-            plannedSlots: planned.stages[i]?.slots ?? (s.tasks ?? []).length,
-          })),
-          // Honest about what is left (change: quick-setup-reachable): the same
-          // readiness the Builder will show, grouped into one line per kind.
-          left: groupReadinessIssues(computeGameReadiness({ stages: result.stages } as never))
-            .map((g) => d.wizard.revealLeft[g.code](g.count)),
-        });
+        track('game_composed', { occasion: plan.composerAnswers.occasion ?? 'other' });
+        // The next page loads under the moment, not after it. A failure here is the route's to handle.
+        await import('./BuilderPage').catch(() => undefined);
+        nav(`/build/${gameId}`, { state: { ...MISSION_FEED_NAV_STATE, rpBuildStartedAt: buildStartedAt } });
       } catch (e) {
         // Same rule as every other path here: the wizard already closed, so a
         // silent failure would leave the creator on an unchanged dashboard with
         // no game and no error. Re-open so the answers are not lost.
         console.error('[dashboard] compose game failed:', e);
+        setBuildingAt(null);
         await dialog.alert(d.templateFailed);
         setPicking(true);
       }
@@ -767,8 +756,9 @@ export default function DashboardPage() {
     // already passed). Shares its flag with the Builder header.
     // Ask, but burn the one-time flag only after a successful launch below — a
     // launch failure must leave the gate intact for the next attempt.
+    // The plan's own moment says it warmly, with the launch number: a community creator needs only one.
     const needFirstLaunchConfirm = !opts?.testDrive && !hasConfirmedFirstLaunch(user?.uid);
-    if (needFirstLaunchConfirm) {
+    if (needFirstLaunchConfirm && !planGate.isCommunity) {
       const ok = await dialog.confirm(t.builder.firstLaunchConfirmBody, t.builder.firstLaunchConfirmCta);
       if (!ok) return;
     }
@@ -783,6 +773,7 @@ export default function DashboardPage() {
       });
       if (choice.kind === 'open') { nav(`/run/${choice.run.gameId}/${choice.run.runId}`); return; }
       if (choice.kind === 'cancel') return;
+      if (!(await planGate.confirmLaunch(g.title))) return;
     }
     // Show the liftoff overlay for the launch wait, always cleared in `finally` so
     // an error can never leave it stuck open (change: creator-launch-liftoff). On
@@ -864,6 +855,10 @@ export default function DashboardPage() {
   }
 
   async function togglePublish(g: Game) {
+    if (g.visibility !== 'public' && planGate.blocked('publish', g.title)) return;
+    if (g.visibility !== 'public' && accountGateFor('publish', isGuest(user)) === 'needsAccount') {
+      if (!(await askToSaveAccount('publish'))) return;
+    }
     try {
       await publishGame({ gameId: g.id, visibility: g.visibility === 'public' ? 'private' : 'public' });
       void load(true);
@@ -922,6 +917,8 @@ export default function DashboardPage() {
             <h1 className="font-brand text-3xl sm:text-4xl font-extrabold tracking-tight leading-none bg-gradient-to-r from-rp-fire via-rp-amber to-rp-amber bg-clip-text text-transparent">
               {d.title}
             </h1>
+            {planGate.plan && <div className="mt-3"><PlanChip plan={planGate.plan} onOpen={planGate.showInfo} /></div>}
+            {planGate.sheet}
             {/* Desktop only (change: phone-dashboard-shows-your-games). This
                 sentence explains what RushPoint is — to someone already signed in,
                 looking at their own games, on the screen with the least room to
@@ -947,7 +944,7 @@ export default function DashboardPage() {
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => importInput.current?.click()}
+                onClick={() => { if (!planGate.blocked('import')) importInput.current?.click(); }}
                 title={d.importGameHint}
                 aria-label={d.importGameAria}
                 className="!px-4 !py-2.5 !text-sm"
@@ -988,7 +985,9 @@ export default function DashboardPage() {
             room to give. Three numbers side by side is 64px and reads the same:
             these are glanceable figures, and a phone reads them in a row the way
             it reads any other row of counters. */}
-        {games.length > 0 && (
+        {/* Hidden until something has been played (research 29.10): three zeros greet a brand new
+            creator as a scoreboard they are losing. */}
+        {games.length > 0 && games.some((g) => (g.playCount ?? 0) > 0) && (
           <div className="grid grid-cols-3 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3 mt-5 sm:mt-8">
             {/* The runs tile is a LINK (change: post-run-player-report). It counted
                 the one thing a creator most wants to look back at and did nothing
@@ -1041,6 +1040,30 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* ── Resume an unfinished setup (27.10): the most recent game whose walk was left open ── */}
+      {(() => {
+        const r = gameToResume(games, Date.now());
+        if (!r) return null;
+        const sf = t.setupFlow;
+        return (
+          <button type="button" onClick={() => nav(`/build/${r.game.id}`, { state: OPEN_SETUP_NAV_STATE })}
+            className="mb-5 w-full flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-3 rounded-2xl border-2 border-rp-fire/40 bg-gradient-to-l from-rp-fire/10 to-rp-amber/10 p-4 text-start hover:border-rp-fire transition-colors">
+            <span className="relative inline-flex w-14 h-14 shrink-0 items-center justify-center rounded-full bg-[--surface-0] text-ink-fire text-[16px] font-extrabold">
+              <svg aria-hidden viewBox="0 0 36 36" className="absolute inset-0 -rotate-90">
+                <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" strokeOpacity="0.15" strokeWidth="3" />
+                <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(r.pct / 100) * 97.4} 97.4`} />
+              </svg>
+              {r.pct}%
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-extrabold text-[--ink-1] truncate" dir="auto">{sf.resumeTitle({ title: r.game.title || '', pct: r.pct })}</span>
+              <span className="block text-[14px] text-[--ink-2]">{sf.resumeBody({ n: r.left })}</span>
+            </span>
+            <span className="w-full sm:w-auto shrink-0 inline-flex min-h-[48px] items-center justify-center rounded-xl bg-rp-fire px-4 text-[16px] font-bold text-white">{sf.resumeCta}</span>
+          </button>
+        );
+      })()}
 
       {/* ── First-run checklist (change: creator-onboarding-and-plain-language) ──
           Suppressed at zero games: the empty state below is then the single focal
@@ -1130,6 +1153,15 @@ export default function DashboardPage() {
                   <div className="p-5 flex flex-col gap-4 flex-1">
                     <div className="flex items-start justify-between gap-3">
                       <h3 className="font-brand font-bold text-[--ink-1] text-base leading-snug flex-1">{g.title}</h3>
+                      {(() => {
+                        // The countdown to the real event (change: creator-engagement-loop).
+                        const left = daysUntilEvent(g.eventAt, new Date().toISOString());
+                        return left == null ? null : (
+                          <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-rp-fire/12 px-2.5 py-1 text-[12px] font-bold text-ink-fire">
+                            <Icon name="calendar" className="w-3.5 h-3.5" />{d.eventIn(left)}
+                          </span>
+                        );
+                      })()}
                       <Badge color={g.visibility === 'public' ? 'cyan' : 'zinc'}>
                         {g.visibility === 'public' ? d.visPublic : d.visPrivate}
                       </Badge>
@@ -1316,41 +1348,9 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* ── The smart build's reveal (change: smart-build-delight) ────────────
-          Deliberately NOT dismissible by backdrop click or Escape: every other
-          modal here can be cancelled because cancelling means "do not do the
-          thing", but the game already exists. A stray click that dropped the
-          creator back on the dashboard would look exactly like the build having
-          failed. The one way out is the button, and it is live immediately. */}
-      {reveal && createPortal(
-        <div role="dialog" aria-modal="true" aria-label={d.wizard.revealTitle} className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-          <div className="relative glass-card grad-border bg-[--surface-0] dark:bg-[--surface-1]/80 border border-[--rp-border] rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-5 shadow-[0_24px_80px_rgba(0,0,0,0.4)] animate-fade-up">
-            <SmartBuildReveal
-              gameTitle={reveal.title}
-              stages={reveal.stages}
-              leftBeforeLaunch={reveal.left}
-              onContinue={() => {
-                const { gameId } = reveal;
-                setReveal(null);
-                nav(`/build/${gameId}`, { state: JUST_CREATED_NAV_STATE });
-              }}
-              labels={{
-                title: d.wizard.revealTitle,
-                subtitle: d.wizard.revealSub,
-                stage: (n) => d.wizard.shapeStage(n),
-                missions: (n) => d.wizard.revealMissions(n),
-                continue: d.wizard.revealContinue,
-                leftTitle: d.wizard.revealLeftTitle,
-                aria: d.wizard.revealAria,
-              }}
-            />
-          </div>
-        </div>,
-        document.body,
-      )}
 
       {/* ── Template picker modal ─────────────────────────────────────────── */}
+      {buildingAt !== null && <BuildingMoment />}
       {picking && createPortal(
         <div role="dialog" aria-modal="true" aria-label={d.modalTitle} className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => { setPicking(false); setChosen(null); }}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
@@ -1378,8 +1378,10 @@ export default function DashboardPage() {
             </div>
             {/* Body — bounded to the modal; the compact cards fit without scrolling
                 on a normal screen, and only this region (never the page) scrolls on
-                a very short viewport. */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 pt-3 flex flex-col">
+                a very short viewport. The scrollbar's room is kept even when it is
+                hidden: the questions are a carousel, and a body that is 6px wider on
+                a short question than on a tall one shifted every slide (3.11). */}
+            <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] p-4 pt-3 flex flex-col">
               {templateGroups === null ? (
                 <div className="flex items-center gap-2 text-sm text-[--ink-3] p-3">
                   <Skeleton className="h-10 w-10 rounded-xl shrink-0" />
@@ -1392,6 +1394,7 @@ export default function DashboardPage() {
                    never stranded by a menu that would not load. */
                 <NewGameWizard
                   templates={wizardTemplates}
+                  occasion={startOccasion}
                   busy={busy || newGameAction.busy}
                   onSubmit={(submission) => void newGameAction.run(submission)}
                   // The SAME list the composer is handed above, so the smart

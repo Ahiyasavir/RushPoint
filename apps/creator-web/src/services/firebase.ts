@@ -1,3 +1,4 @@
+import type { FirebaseError } from 'firebase/app';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator } from 'firebase/firestore';
 import {
@@ -20,6 +21,7 @@ import {
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
   signOut as fbSignOut,
+  signInAnonymously,
   onAuthStateChanged,
   type User,
 } from 'firebase/auth';
@@ -312,6 +314,50 @@ export function signUpWithEmail(
     return cred;
   });
 }
+// ── Guest creators: build first, sign up at launch (change: creator-acquisition-and-return) ──
+// A guest is an anonymous user. Upgrading LINKS a real credential onto that same user, so the uid and
+// every game built as a guest stay exactly where they are.
+
+export function startAsGuest() {
+  return signInAnonymously(auth);
+}
+
+export async function upgradeGuestWithEmail(email: string, password: string, displayName?: string) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Not signed in');
+  const cred = await linkWithCredential(user, EmailAuthProvider.credential(email, password));
+  if (displayName) await updateProfile(cred.user, { displayName });
+  await cred.user.reload();
+  return cred;
+}
+
+/**
+ * Link Google onto the guest. `credential-already-in-use` (this Google account already has a
+ * RushPoint account) is rethrown untouched: the caller takes a claim on the guest's games first, then
+ * signs in with `signInFromGoogleConflict`, so pressing Google works for an old account too (Ahiya, 2.11).
+ */
+export async function upgradeGuestWithGoogle() {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Not signed in');
+  if (emulatorBuild) {
+    const { user: identity } = await signInWithPopup(googleAuth, googleProvider);
+    const claims = JSON.stringify(buildEmulatorGoogleClaims(identity));
+    const cred = await linkWithCredential(user, GoogleAuthProvider.credential(claims));
+    await cred.user.reload();
+    return cred;
+  }
+  const cred = await linkWithPopup(user, googleProvider);
+  await cred.user.reload();
+  return cred;
+}
+
+/** The refusal carries the Google credential they just approved, so no second popup is needed. */
+export function signInFromGoogleConflict(error: unknown) {
+  const credential = GoogleAuthProvider.credentialFromError(error as FirebaseError);
+  if (!credential) throw error;
+  return signInWithCredential(auth, credential);
+}
+
 export function signInWithEmail(email: string, password: string) {
   return signInWithEmailAndPassword(auth, email, password);
 }

@@ -7,12 +7,14 @@ import { ensureRtlTextPlugin } from '../lib/mapRtl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { resolveMapStyle, type MapMode } from '@rushpoint/shared';
 import { resolveInitialView, isPlacedCoord, pinPlacementVerdict, type LatLng } from '../lib/mapAnchor';
-import { geocodePlaces, type GeoResult } from '../lib/geocode';
+import { cameraForResult, geocodePlaces, type GeoResult } from '../lib/geocode';
 import MapModeToggle from './MapModeToggle';
 import { Input } from './ui';
 import { useT } from './LanguageContext';
 import { Icon } from './Icon';
 import { mapLocale } from '../lib/mapLocale';
+import { keepAttributionFolded } from '../lib/mapAttribution';
+import { scrollChainOf, wantsCooperativeGestures } from '../lib/wheelPassThrough';
 
 // Hebrew labels must not render backwards on the satellite style. See lib/mapRtl.
 ensureRtlTextPlugin(maplibregl);
@@ -21,6 +23,7 @@ ensureRtlTextPlugin(maplibregl);
 // tiles (via resolveMapStyle) + the OpenStreetMap Nominatim geocoder. That is the
 // supported default for self-run games, so we don't nag about a missing key.
 const KEY = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
+/** A click below this zoom (a city or wider) flies in to CLICK_ZOOM_TO, a few streets around it. */
 
 // Search itself lives in lib/geocode.ts — including WHY the geocoder is chosen
 // independently of the tile key (MapTiler's Hebrew address coverage lost a real
@@ -103,6 +106,8 @@ export default function LocationPicker({
   // after every edit, so this array changes while the creator is aiming, and a
   // camera that re-fitted itself mid-aim would be worse than the bug being fixed.
   const anchorsAtMount = useRef(anchors);
+  // The last position this map reported itself, so the prop echo of it does not move the camera.
+  const ownChange = useRef<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
     if (!ref.current || map.current) return;
@@ -134,10 +139,11 @@ export default function LocationPicker({
     });
     map.current.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.current.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left');
+    keepAttributionFolded(map.current);
 
     const place = (lngLat: maplibregl.LngLat) => {
       setMarker(lngLat.lat, lngLat.lng);
-      onChangeRef.current(round(lngLat.lat), round(lngLat.lng));
+      emit(lngLat.lat, lngLat.lng);
     };
     // A click at city or country zoom used to drop a pin in the middle of it. Below
     // street level it zooms toward the click instead and says so (lib/mapAnchor).
@@ -185,12 +191,26 @@ export default function LocationPicker({
 
     // In fill mode the container is sized by flexbox; keep the GL canvas in sync
     // with the container (panel width animation, viewport changes) via ResizeObserver.
+    // Cooperative gestures only while something around the map really scrolls (lib/wheelPassThrough):
+    // on a screen that does not scroll, the wheel zooms like on any map. Re-judged on resize, since a
+    // panel that fits today may overflow on a shorter window.
+    const judge = () => {
+      const m = map.current;
+      if (!m || !cooperativeGestures) return;
+      const want = wantsCooperativeGestures(true, scrollChainOf(ref.current));
+      if (want !== m.cooperativeGestures.isEnabled()) { if (want) m.cooperativeGestures.enable(); else m.cooperativeGestures.disable(); }
+    };
     let ro: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined' && ref.current) {
-      ro = new ResizeObserver(() => map.current?.resize());
+      ro = new ResizeObserver(() => { map.current?.resize(); judge(); });
       ro.observe(ref.current);
     }
-    return () => { ro?.disconnect(); map.current?.remove(); map.current = null; marker.current = null; };
+    const settle = window.setTimeout(judge, 400);
+    window.addEventListener('resize', judge);
+    return () => {
+      window.clearTimeout(settle); window.removeEventListener('resize', judge);
+      ro?.disconnect(); map.current?.remove(); map.current = null; marker.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -199,12 +219,16 @@ export default function LocationPicker({
     map.current?.setStyle(resolveMapStyle(KEY, mode) as maplibregl.StyleSpecification | string);
   }, [mode]);
 
-  // Reflect external numeric edits onto the marker/center.
+  // Reflect external numeric edits onto the marker/center. A change this map made itself (a click, a
+  // drag, a search pick) already moved the camera: easing again here CANCELLED the search's zoom-in
+  // a few frames in, which is why picking a neighbourhood left the map on the whole country (28.10).
   useEffect(() => {
     if (!map.current) return;
     if (hasCoord) {
       setMarker(lat, lng);
-      map.current.easeTo({ center: [lng, lat], duration: 300 });
+      const own = ownChange.current;
+      ownChange.current = null;
+      if (!own || own.lat !== round(lat) || own.lng !== round(lng)) map.current.easeTo({ center: [lng, lat], duration: 300 });
     } else {
       marker.current?.remove();
       marker.current = null;
@@ -212,13 +236,18 @@ export default function LocationPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lat, lng]);
 
+  function emit(la: number, ln: number) {
+    ownChange.current = { lat: round(la), lng: round(ln) };
+    onChangeRef.current(round(la), round(ln));
+  }
+
   function setMarker(la: number, ln: number) {
     if (!map.current) return;
     if (!marker.current) {
       marker.current = new maplibregl.Marker({ color: '#22c55e', draggable: true });
       marker.current.on('dragend', () => {
         const p = marker.current!.getLngLat();
-        onChangeRef.current(round(p.lat), round(p.lng));
+        emit(p.lat, p.lng);
       });
     }
     marker.current.setLngLat([ln, la]).addTo(map.current);
@@ -248,15 +277,24 @@ export default function LocationPicker({
   function choose(r: GeoResult) {
     setResults([]); setQuery(r.label);
     setMarker(r.lat, r.lng);
-    onChangeRef.current(round(r.lat), round(r.lng));
+    emit(r.lat, r.lng);
     setZoomNotice(false);
-    map.current?.flyTo({ center: [r.lng, r.lat], zoom: 15, duration: 600 });
+    const cam = cameraForResult(r);
+    if (cam.kind === 'bounds') {
+      // The camera never goes wider than minZoom: fitBounds has no minZoom, so clamp after.
+      const fit = map.current?.cameraForBounds(cam.bounds, { padding: 48, maxZoom: cam.maxZoom });
+      if (fit && map.current) map.current.flyTo({ center: fit.center, zoom: Math.max(cam.minZoom, fit.zoom ?? cam.maxZoom), duration: 700 });
+    } else {
+      map.current?.flyTo({ center: cam.center, zoom: cam.zoom, duration: 700 });
+    }
   }
 
   return (
-    <div className={fill ? 'relative flex-1 min-h-0 flex flex-col' : 'relative'}>
-      {/* Place search */}
-      <div className={`relative mb-2 ${fill ? 'shrink-0' : ''}`}>
+    <div className={fill ? 'rp-map-search-over relative flex-1 min-h-0 flex flex-col' : 'relative'}>
+      {/* Place search. In `fill` it floats over the map's top edge (27.10: on a short laptop the row
+          above the map was a fifth of the map's height); the map's own top controls move down under
+          it (index.css .rp-map-search-over). */}
+      <div className={fill ? 'absolute top-2 inset-x-2 z-30 rounded-xl bg-[--surface-0]/95 p-1.5 shadow-md backdrop-blur' : 'relative mb-2'}>
         <div className="flex gap-2">
           <Input
             value={query}

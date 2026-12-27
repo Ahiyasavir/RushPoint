@@ -9,6 +9,7 @@
 // avoid. It does borrow the same three affordances (QR, copy, native share),
 // because a link people send from a phone needs all three.
 import { useEffect, useRef, useState } from 'react';
+import { usePlanGate } from './PlanSheet';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import type { GameShareLink, ShareLinkRefusal } from '@rushpoint/shared';
@@ -50,6 +51,9 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow,
 }) {
   const t = useT();
   const s = t.share;
+  const planGate = usePlanGate();
+  // Community games stay in their account: the two doors that move one are not offered (the server holds them too).
+  const mayMove = planGate.plan?.canMoveGames !== false;
   const [links, setLinks] = useState<LinkRow[] | null>(null);
   const [allowCopy, setAllowCopy] = useState(true);
   const [revealAnswers, setRevealAnswers] = useState(false);
@@ -91,9 +95,9 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow,
     try {
       await createGameShareLink({
         gameId,
-        allowCopy,
+        allowCopy: allowCopy && mayMove,
         revealAnswers,
-        allowLaunch,
+        allowLaunch: allowLaunch && mayMove,
         ...(expiresInDays > 0 ? { expiresInDays } : {}),
       });
       trackFunnel('share_link_created', { gameId });
@@ -205,7 +209,7 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow,
 
         {/* ── What the next link will allow ── */}
         <div className="rounded-xl border border-[--rp-border] p-3 space-y-3 mb-4">
-          <label className="flex items-start gap-2 text-sm cursor-pointer">
+          {mayMove && (<label className="flex items-start gap-2 text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={allowCopy}
@@ -216,7 +220,7 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow,
               <span className="font-medium">{s.allowCopy}</span>
               <span className="block text-xs text-[--ink-3]">{s.allowCopyHelp}</span>
             </span>
-          </label>
+          </label>)}
           <label className="flex items-start gap-2 text-sm cursor-pointer">
             <input
               type="checkbox"
@@ -226,10 +230,10 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow,
             />
             <span>
               <span className="font-medium">{s.revealAnswers}</span>
-              <span className="block text-xs text-[--ink-3]">{s.revealAnswersHelp}</span>
+              <span className="block text-xs text-[--ink-3]">{mayMove ? s.revealAnswersHelp : s.revealAnswersHelpViewOnly}</span>
             </span>
           </label>
-          <label className="flex items-start gap-2 text-sm cursor-pointer">
+          {mayMove && (<label className="flex items-start gap-2 text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={allowLaunch}
@@ -240,7 +244,9 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow,
               <span className="font-medium">{s.allowLaunch}</span>
               <span className="block text-xs text-[--ink-3]">{s.allowLaunchHelp}</span>
             </span>
-          </label>
+          </label>)}
+          {!mayMove && (<button type="button" onClick={() => planGate.blocked('share')} className="min-h-[44px] w-full rounded-lg text-start text-sm font-semibold text-ink-fire">{t.plan.shareNote}</button>)}
+          {planGate.sheet}
           <div>
             <div className="text-xs text-[--ink-3] mb-1">{s.expiry}</div>
             <div className="flex flex-wrap gap-1.5">

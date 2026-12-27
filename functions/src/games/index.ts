@@ -4,6 +4,7 @@
 // Ownership is enforced: only the creator (ownerUid === context.auth.uid)
 // may update/delete their own games.
 
+import { assertCanMoveGames } from '../plans';
 import * as functions from 'firebase-functions';
 import { loggedCallable, logBestEffort } from '../obs/log';
 import { db } from '../firebase';
@@ -45,7 +46,7 @@ import {
   // What a PUBLIC task may say about where it is (change: task-library-map-view).
   publicTaskLocation,
   stripUnsafeDisplayChars,
-  stripUnsafeMultilineText,
+  stripUnsafeProseChars,
   // THE one definition of a tag list (change: game-task-tags). The client parses
   // with the same function, so what the creator sees and what we store cannot
   // diverge — and a client that skips it (or is hostile) still cannot store an
@@ -78,6 +79,8 @@ import {
   pruneWizardSteps,
   // Benched missions (change: mission-card-actions) — never published.
   playableTasks,
+  normalizeEventAt,
+  normalizePlaceSpots,
 } from '@rushpoint/shared';
 import { assertGameNotDeleted, assertNotShareLocked, loadOwnedLiveGame, loadOwnedTrashedGame } from './lifecycle';
 // Read-only share links for an unpublished game (change: game-share-link).
@@ -222,7 +225,7 @@ function sanitizeStagesText(stages: Stage[] | undefined, gameTags?: string[]): S
     tasks: (stage.tasks ?? []).map((task) => ({
       ...task,
       title: clean(task.title) ?? task.title,
-      ...(task.description !== undefined ? { description: stripUnsafeMultilineText(task.description) } : {}),
+      ...(task.description !== undefined ? { description: stripUnsafeProseChars(task.description) } : {}),
       // Task tags (change: game-task-tags) — bounded here rather than trusted, and
       // done inside this pass on purpose: it rebuilds a NEW stages array, and this
       // repo's hard rule is never to dotted-update an element of a stored array.
@@ -340,7 +343,7 @@ export const createGame = loggedCallable('createGame', async (data, context) => 
     // (wave-j J6) so a title/description can't impersonate another name in the
     // creator, play, or staff console — mirrors requireString on the callables.
     title: stripUnsafeDisplayChars(title).trim(),
-    description: description ? stripUnsafeDisplayChars(description).trim() : description,
+    description: description ? stripUnsafeProseChars(description).trim() : description,
     mode,
     stages: [],
     scoringPreset: DEFAULT_SCORING_PRESET,
@@ -420,7 +423,7 @@ export const updateGame = loggedCallable('updateGame', async (data, context) => 
     requiresGuardianConsent, minAge, safeZone, benchmarkOptOut,
     integrationWebhookUrl, allowInstantPlay, photoFeedEnabled, powerUpsEnabled,
     autoStartLateJoiners, autoApproveAllMedia, requireAllMembersOnline,
-    instructions, pinnedFirst, wizardSteps,
+    instructions, pinnedFirst, wizardSteps, eventAt, placeSpots,
   } = data as UpdateGamePayload;
   const { staffDefaults } = data as { staffDefaults?: unknown };
   // Staged leaderboard reveal (change: manual-leaderboard-reveal). Read off the
@@ -449,8 +452,14 @@ export const updateGame = loggedCallable('updateGame', async (data, context) => 
 
   const updates: Partial<Game> & { updatedAt: string } = { updatedAt: new Date().toISOString() };
   if (title !== undefined)              updates.title = stripUnsafeDisplayChars(title).trim();
-  if (description !== undefined)        updates.description = description ? stripUnsafeDisplayChars(description).trim() : description;
+  if (description !== undefined)        updates.description = description ? stripUnsafeProseChars(description).trim() : description;
   if (mode !== undefined)               updates.mode = mode;
+  // The event date (change: creator-engagement-loop): null or '' clears it, junk is refused out loud.
+  if (eventAt !== undefined) {
+    const ev = normalizeEventAt(eventAt);
+    if (!ev) throw new functions.https.HttpsError('invalid-argument', 'eventAt must be a date');
+    updates.eventAt = ev.value ?? (admin.firestore.FieldValue.delete() as unknown as undefined);
+  }
   if (stages !== undefined) {
     // Save-time validation. Unlockable tasks (change: unlockable-tasks): the
     // per-stage prerequisite graph must be sound — no self-reference, no
@@ -528,6 +537,12 @@ export const updateGame = loggedCallable('updateGame', async (data, context) => 
   if (allowInstantPlay !== undefined)   updates.allowInstantPlay = allowInstantPlay;
   if (photoFeedEnabled !== undefined)   updates.photoFeedEnabled = photoFeedEnabled;
   if (powerUpsEnabled !== undefined)    updates.powerUpsEnabled = powerUpsEnabled;
+  // change: place-setup-named-spots. Refused loudly when malformed, [] clears.
+  if (placeSpots !== undefined && placeSpots !== null) {
+    const spots = normalizePlaceSpots(placeSpots);
+    if (!spots) throw new functions.https.HttpsError('invalid-argument', 'placeSpots must be up to 40 named points');
+    updates.placeSpots = spots;
+  }
   // change: late-joiner-autostart. `autoStartLateJoiners` starts a team playing
   // without being asked, so it is stored as a STRICT boolean: a legacy truthy value
   // must never be read as the creator having asked for that.
@@ -982,6 +997,8 @@ export const duplicateGame = loggedCallable('duplicateGame', async (data, contex
 export const publishGame = loggedCallable('publishGame', async (data, context) => {
   const uid = requireAuth(context);
   const { gameId, visibility } = data as { gameId: string; visibility: 'public' | 'private' };
+  // Taking a game OUT of the gallery stays open to everyone.
+  if (visibility === 'public') await assertCanMoveGames(uid, context.auth?.token.admin === true, 'publish');
 
   if (!gameId) throw new functions.https.HttpsError('invalid-argument', 'gameId required');
   if (visibility !== 'public' && visibility !== 'private') {
@@ -1389,6 +1406,7 @@ export const translateGame = loggedCallable('translateGame', async (data, contex
 
 export const exportGameFile = loggedCallable('exportGameFile', async (data, context) => {
   const uid = requireAuth(context);
+  await assertCanMoveGames(uid, context.auth?.token.admin === true, 'export');
   const { gameId } = (data ?? {}) as { gameId?: string };
   if (!gameId) throw new functions.https.HttpsError('invalid-argument', 'gameId required');
 
@@ -1407,6 +1425,7 @@ export const exportGameFile = loggedCallable('exportGameFile', async (data, cont
 
 export const importGameFile = loggedCallable('importGameFile', async (data, context) => {
   const uid = requireAuth(context);
+  await assertCanMoveGames(uid, context.auth?.token.admin === true, 'import');
   const { file, targetGameId } = (data ?? {}) as { file?: unknown; targetGameId?: unknown };
   if (targetGameId !== undefined && (typeof targetGameId !== 'string' || !targetGameId.trim())) {
     throw new functions.https.HttpsError('invalid-argument', 'targetGameId must be a game id');
@@ -1536,7 +1555,7 @@ export const importGameFile = loggedCallable('importGameFile', async (data, cont
     const setOrClear = (key: string, value: unknown) => {
       updates[key] = value === undefined ? del : value;
     };
-    setOrClear('description', parsed.description ? stripUnsafeDisplayChars(parsed.description).trim() : undefined);
+    setOrClear('description', parsed.description ? stripUnsafeProseChars(parsed.description).trim() : undefined);
     setOrClear('scoringOptions', parsed.scoringOptions);
     setOrClear('branding', parsed.branding);
     setOrClear('coverImage', parsed.coverImage);

@@ -1,3 +1,4 @@
+import { knownGameCountKey, readKnownGameCount } from './lib/creatorOnboarding';
 import { Suspense, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PAYMENTS_ENABLED } from '@rushpoint/shared';
@@ -19,6 +20,10 @@ import AppFooter from './components/AppFooter';
 // First-run guided tour (change: creator-guided-tour). Mounted once, renders
 // nothing unless it is running, and is replayable from here and from Settings.
 import CreatorTour, { restartCreatorTour } from './components/CreatorTour';
+import TourInviteCard from './components/TourInvite';
+import NotificationBell from './components/NotificationBell';
+import { SaveAccountHost, askToSaveAccount } from './components/SaveAccountSheet';
+import { isGuest } from './lib/guestCreator';
 import { lazyWithRetry } from './lib/lazyWithRetry';
 import { Icon } from './components/Icon';
 
@@ -62,19 +67,21 @@ const SharedGamePage = lazyWithRetry('sharedGame', () => import('./pages/SharedG
 // The printable host sheet (change: host-sheet).
 const HostSheetPage  = lazyWithRetry('hostSheet', () => import('./pages/HostSheetPage'));
 
+// Light unless the creator CHOSE dark (Ahiya, 3.11: the dark default "is not designed well, and light
+// is better anyway"). The OS preference is no longer read, and only a real toggle is remembered: the old
+// key was written on every first visit, so it holds the OS default rather than a choice, and is ignored.
+const THEME_CHOICE_KEY = 'rp-theme-choice';
 function useDarkMode() {
-  const [dark, setDark] = useState(() => {
+  const [dark, setDarkState] = useState(() => {
     if (typeof window === 'undefined') return false;
-    try {
-      const stored = localStorage.getItem('rp-theme');
-      if (stored) return stored === 'dark';
-    } catch { /* storage blocked — fall back to the OS preference */ }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    try { return localStorage.getItem(THEME_CHOICE_KEY) === 'dark'; } catch { return false; }
   });
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    try { localStorage.setItem('rp-theme', dark ? 'dark' : 'light'); } catch { /* storage blocked — no-op */ }
-  }, [dark]);
+  useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
+  const setDark = (next: (d: boolean) => boolean) => setDarkState((d) => {
+    const v = next(d);
+    try { localStorage.setItem(THEME_CHOICE_KEY, v ? 'dark' : 'light'); } catch { /* storage blocked — no-op */ }
+    return v;
+  });
   return [dark, setDark] as const;
 }
 
@@ -87,6 +94,10 @@ export default function App() {
   useEngagementTracker(!!user);
   // Decides only whether the admin dashboard appears in the menu (see useIsAdmin).
   const isAdmin = useIsAdmin(user);
+  const guest = isGuest(user);
+  // Before there is a game, a warning that it is only saved here is about nothing.
+  let guestHasGame = false;
+  try { guestHasGame = guest && (readKnownGameCount(localStorage.getItem(knownGameCountKey(user?.uid))) ?? 0) >= 1; } catch { /* storage unavailable */ }
   // The Builder is a full-width workspace (3-pane shell); every other route reads
   // best as a centred column. Widen the main container only on /build/*.
   const pathname = useLocation().pathname;
@@ -189,6 +200,7 @@ export default function App() {
           {/* The live-run pill, IN the header so it never covers a page (overnight UX 15.12). */}
           <div className="hidden sm:block min-w-0 empty:hidden"><ActiveRunBar placement="header" /></div>
           <span className="text-xs text-[--ink-3] hidden sm:block truncate max-w-[160px]">{user?.displayName ?? user?.email}</span>
+          {user?.uid && <NotificationBell uid={user.uid} />}
           {/* The help affordance: replays the guided tour from step one, for a
               creator who skipped it or wants it again. */}
           <button
@@ -207,9 +219,12 @@ export default function App() {
           >
             <Icon name={dark ? 'sun' : 'moon'} className="w-5 h-5" />
           </button>
+          {/* A guest has nothing to sign out of: signing out would throw their game away. */}
+          {!guest && (
           <button onClick={() => signOut()} className="text-xs text-[--ink-3] hover:text-ink-alert transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60">
             {t.common.signOut}
           </button>
+          )}
         </div>
         {/* On a phone the header row is full, so the live-run pill gets its own
             slim row under it: still in the flow, so it pushes content down rather
@@ -239,6 +254,20 @@ export default function App() {
         )}
       </header>
       )}
+      {/* The guest bar (change: creator-acquisition-and-return): a guest built this game as an
+          anonymous user, so it lives only in this browser until they save it to an account. */}
+      {guestHasGame && !isBuilder && (
+        <div className="relative z-20 bg-rp-fire/10 border-b border-rp-fire/25">
+          <div className="max-w-6xl mx-auto px-4 py-2 flex items-center justify-between gap-3">
+            <span className="text-[14px] font-medium text-[--ink-1]">{t.saveAccount.barText}</span>
+            <button type="button" onClick={() => void askToSaveAccount('bar')}
+              className="min-h-[40px] px-4 rounded-xl bg-gradient-to-l from-rp-fire to-rp-amber text-white text-[14px] font-bold shrink-0">
+              {t.saveAccount.barCta}
+            </button>
+          </div>
+        </div>
+      )}
+      <SaveAccountHost />
 
       <main className={`relative z-10 mx-auto w-full ${isBuilder ? 'max-w-[1680px] px-2 py-1.5 flex-1 min-h-0 overflow-hidden'
         : isRunConsole ? 'max-w-[1680px] px-4 py-5'
@@ -287,6 +316,7 @@ export default function App() {
       {/* Sibling of the hosts (outside <main>) so it survives every route change. */}
       {!isHostSheet && <ActiveRunBar placement="floating" />}
       <CreatorTour />
+      <TourInviteCard />
       <DialogHost />
       <ToastHost />
     </div>

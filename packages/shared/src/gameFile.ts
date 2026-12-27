@@ -151,6 +151,10 @@ export const EXPORTED_GAME_KEYS = [
 export const DELIBERATELY_EXCLUDED_GAME_KEYS = [
   'id', 'ownerUid', 'visibility', 'playCount', 'createdAt', 'updatedAt',
   'deletedAt', 'deletedBy', 'integrationWebhookUrl', 'integrationPlatform',
+  // The date of ONE occasion (change: creator-engagement-loop); a file is reused for another one.
+  'eventAt',
+  // The creator's own places (change: place-setup-named-spots): where they live and play, not the game.
+  'placeSpots',
   // Admin template curation: set only by setGameTemplateFlag. A file that could carry them would
   // let anyone publish a template into every creator's new-game menu.
   'isTemplate', 'pinnedFirst', 'templateEmoji', 'templateGenre', 'templateGroupKey', 'templateHidden',
@@ -183,6 +187,7 @@ export const EXPORTED_TASK_KEYS = [
   // pause-clock-tasks: pure authorship (the run-side `excludedMs` lives on the
   // team record, not here), so it round trips like any other authored flag.
   'pausesTimer',
+  'placeTrack',
   // mission-time-limit: the absolute close and the per team countdown.
   'expiresAt', 'timeLimitMinutes',
   // game-file-full-settings (2026-09-27): authored mission fields the export used to drop.
@@ -420,6 +425,7 @@ const TASK_FIELD_TYPES: Readonly<Record<string, FieldKind>> = {
   // pause-clock-tasks: a boolean or nothing. A file saying `"yes"` is REFUSED by
   // name here rather than coerced — the flag decides how a whole run is timed.
   pausesTimer: 'boolean',
+  placeTrack: 'text',
   revealOutcomePoints: 'boolean',
   requiredContributors: 'number',
   answerOutcomes: 'objectList',

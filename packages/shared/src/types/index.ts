@@ -59,9 +59,14 @@ export const COLLECTIONS = {
 } as const;
 
 export const FIRESTORE_PATHS = {
+  creatorPlan: (uid: string) => `creatorPlans/${uid}`,
   // A creator's own profile doc (owner-writable). quick-dial-and-actions keeps the
   // console's quick-actions bar here, under `consolePrefs`.
   user:       (uid: string) => `users/${uid}`,
+
+  // A creator's notifications (change: creator-engagement-loop). Server-write-only; the owner reads.
+  notifications: (uid: string) => `users/${uid}/notifications`,
+  notification:  (uid: string, id: string) => `users/${uid}/notifications/${id}`,
 
   games:      (ownerUid: string) => `users/${ownerUid}/games`,
 
@@ -424,6 +429,9 @@ export interface Task {
   // Carries no secret — the player MUST be told the clock stopped, or they hurry
   // anyway — so it is a sanitizer passthrough.
   pausesTimer?: boolean;
+  // Which parallel set of a stage this mission belongs to (a place id). Routing keeps a team on the set
+  // it started in `stickToPlaceTrack`. Not a secret: the mission's text already says where to go.
+  placeTrack?: string;
   // ── Verification config by type. Answer keys (answers/numericAnswer/
   //    steps[].answer) are SERVER-SECRET — stripped from the participant payload. ──
   // quiz: render `choices` as buttons (if present) else a text box; correct
@@ -706,6 +714,9 @@ export interface Game {
   // flat). Default false — existing games are untouched. Never rolls on the
   // time_only preset (no task points to double; a flat bonus corrupts pure-time).
   powerUpsEnabled?: boolean;
+  // The places the creator named (change: place-setup-named-spots): kind, name, point. Written by the
+  // setup walk, never sent to players. See shared/placeSpots.
+  placeSpots?: import('../placeSpots').PlaceSpot[];
   // Game-level intro/instructions primer (change: game-intro-instructions).
   // Optional: absent games render no primer. Not secret — echoed to participants
   // and, when public, denormalized into publicGames. Cosmetic; never gates play.
@@ -803,6 +814,9 @@ export interface Game {
   // no quick setup, which is every game that predates the feature.
   // See packages/shared/src/templateWizard.ts.
   wizardSteps?: import('../templateWizard').TemplateWizardStep[];
+  /** When the event is (change: creator-engagement-loop): an ISO instant. Drives the dashboard countdown
+   *  and the 3 days / tomorrow / today notifications. Absent = not told. */
+  eventAt?: string;
 }
 
 
@@ -943,6 +957,9 @@ export interface RunLeaderboard {
 }
 
 export interface Run {
+  // Head count of a run on a limited plan (change: community-plan). Absent on every other run.
+  maxPeople?: number;
+  peopleCount?: number;
   id: string;
   gameId: string;
   ownerUid: string;
@@ -1545,11 +1562,11 @@ export interface AccessCode {
 // ─── Wallet & Payments ────────────────────────────────────────────────────────
 
 // ── Event-Credits pricing model ──
-// A "free run" is a whole event capped at 5 participants; every creator gets a
+// A "free run" is a whole event capped at 50 participants; every creator gets a
 // few for life. Beyond that, runs cost 1 Event Credit (bought in packages) or
 // are unlimited under Creator Pro.
 export const FREE_RUNS_LIFETIME              = 3;
-export const FREE_PARTICIPANTS_PER_FREE_RUN  = 5;
+export const FREE_PARTICIPANTS_PER_FREE_RUN  = 50;
 export const PRO_DEFAULT_MAX_PARTICIPANTS    = 50;
 export const PRO_MONTHLY_ILS                 = 149;
 export const PRO_ANNUAL_ILS                  = 990;
@@ -1877,6 +1894,8 @@ export interface UpdateGamePayload {
   photoFeedEnabled?: boolean;
   // Power-ups toggle (change: power-ups). Default false when absent.
   powerUpsEnabled?: boolean;
+  // change: place-setup-named-spots. [] clears.
+  placeSpots?: import('../placeSpots').PlaceSpot[];
   // Late joiner auto start + run wide media approval (change: late-joiner-autostart).
   // Both default false when absent, so every existing game is untouched.
   autoStartLateJoiners?: boolean;
@@ -1901,6 +1920,8 @@ export interface UpdateGamePayload {
   // clear; absent means "not sent" and leaves the stored steps alone. Steps whose
   // stage/mission no longer exists are DROPPED on save, never a refusal.
   wizardSteps?: import('../templateWizard').TemplateWizardStep[] | null;
+  /** ISO instant, or null / '' to clear (change: creator-engagement-loop). */
+  eventAt?: string | null;
 }
 
 // Run management

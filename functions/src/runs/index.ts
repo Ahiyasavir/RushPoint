@@ -7,6 +7,8 @@
 //   As teams complete tasks → requestNextTask, verifyStationCode, etc.
 //   Owner calls finalizeRun → scores computed, leaderboard written
 
+import { assertCanLaunch, planRefusal, planViewOf } from '../plans';
+import { planRunLimits, runHasRoomForPeople, type CreatorPlanDoc } from '@rushpoint/shared';
 import { randomInt, randomBytes } from 'node:crypto';
 import * as functions from 'firebase-functions';
 import { loggedCallable, logBestEffort } from '../obs/log';
@@ -16,6 +18,7 @@ import { buildRunEvent, isRunEventType, eventsToCsv, normalizeAnswerText, answer
 import { storageOriginOpts } from '../storageOriginOpts';
 import { enforceRateLimit } from '../rateLimitStore';
 import { db, docCachePolicy } from '../firebase';
+import { notifyCreator } from '../notify';
 import { cachedGetDoc, cachedGetCollection } from '../docCache';
 // Full-fidelity movement track on the VPS disk when configured; getRunHeatmap falls back to
 // the Firestore locationTrack collection when there is no disk file (change: vps-track-storage).
@@ -24,6 +27,7 @@ import { getLocationFreshness } from './locationFreshnessCache';
 import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import {
+  milestonesCrossed,
   type Game,
   type Task,
   type Run,
@@ -502,12 +506,14 @@ export async function closeTaskForAllTeams(
  * that this launch is ALLOWED at all is the caller's job.
  */
 export async function launchRunCore(
-  { ownerUid, gameId, testDrive, prepare, event }: {
+  { ownerUid, gameId, testDrive, prepare, event, operator }: {
     ownerUid: string; gameId: string; testDrive?: boolean;
     /** Prepare the run ahead of the day (change: prepared-run): a draft, not billed, not a play. */
     prepare?: boolean;
     /** Event details for a prepared run, validated by cleanRunEventDetails. */
     event?: unknown;
+    /** The caller has the admin claim: launches past the free cap. */
+    operator?: boolean;
   },
 ): Promise<{ runId: string; accessCode: string; status: Run['status'] }> {
   const uid = ownerUid;
@@ -537,9 +543,10 @@ export async function launchRunCore(
 
   const accessCodeRef = db.doc(`accessCodes/${code}`);
   // Build the run + access-code docs once a billing decision is known.
-  const buildRun = (billingType: Run['billingType'], maxParticipants: number): Run => ({
+  const buildRun = (billingType: Run['billingType'], maxParticipants: number, maxPeople?: number): Run => ({
     id: runRef.id, gameId, ownerUid: uid, status: prepare ? 'draft' : 'live', accessCode: code,
     billingType, maxParticipants, participantCount: 0,
+    ...(maxPeople ? { maxPeople, peopleCount: 0 } : {}),
     // Only test-drive runs carry the flag — normal runs stay free of the field.
     ...(testDrive ? { isTestDrive: true } : {}),
     // Copied from the game at LAUNCH, never read from the template mid run
@@ -559,6 +566,8 @@ export async function launchRunCore(
   const accessCode: AccessCode = { code, ownerUid: uid, gameId, runId: runRef.id, status: 'unused', createdAt: now };
 
   if (prepare) {
+    // Said a week early, not on the morning of the event.
+    await assertCanLaunch(uid, operator === true);
     // Not billed: the decision is made by openRun, through the same billing function, so a
     // cancelled or postponed event never paid. The run carries the free plan's cap until then,
     // for display only; openRun writes the real one.
@@ -614,8 +623,8 @@ export async function launchRunCore(
     //    written in the SAME transaction that consumes the credit, so a write
     //    failure can never burn a paid credit without producing a run. ──
     await db.runTransaction(async (t) => {
-      const billing = await consumeLaunchBilling(t, uid, runRef.id, game.title);
-      t.set(runRef, buildRun(billing.billingType, billing.maxParticipants));
+      const billing = await consumeLaunchBilling(t, uid, runRef.id, game.title, operator === true, game.mode);
+      t.set(runRef, buildRun(billing.billingType, billing.maxParticipants, billing.maxPeople));
       t.set(accessCodeRef, accessCode);
     });
   }
@@ -674,10 +683,25 @@ function assertGameLaunchable(game: Game): void {
  * (PAYMENTS_ENABLED === false) touches the wallet not at all.
  */
 async function consumeLaunchBilling(
-  t: FirebaseFirestore.Transaction, uid: string, runId: string, gameTitle: string,
+  t: FirebaseFirestore.Transaction, uid: string, runId: string, gameTitle: string, operator: boolean, mode: unknown,
+): Promise<{ billingType: Run['billingType']; maxParticipants: number; maxPeople?: number }> {
+  // The plan first, inside the same transaction: reads come before the writes below, and a launch that
+  // fails to write can never spend one (change: community-plan).
+  const planRef = db.doc(FIRESTORE_PATHS.creatorPlan(uid));
+  const plan = planViewOf((await t.get(planRef)).data() as CreatorPlanDoc | undefined, operator);
+  if (plan.plan === 'community' && plan.runsLeft <= 0) throw planRefusal('launch', plan);
+  const billing = await billLaunch(t, uid, runId, gameTitle, operator);
+  const limits = planRunLimits(plan, mode);
+  if (!limits) return billing;
+  t.set(planRef, { runsUsed: FieldValue.increment(1), updatedAt: new Date().toISOString() }, { merge: true });
+  return { ...billing, ...limits };
+}
+
+async function billLaunch(
+  t: FirebaseFirestore.Transaction, uid: string, runId: string, gameTitle: string, operator: boolean,
 ): Promise<{ billingType: Run['billingType']; maxParticipants: number }> {
   if (!PAYMENTS_ENABLED) {
-    const free = resolveLaunchBilling(false, {});
+    const free = resolveLaunchBilling(false, {}, { operator });
     return {
       billingType: free.ok ? free.billingType : 'free',
       maxParticipants: free.ok ? free.maxParticipants : FREE_PARTICIPANTS_PER_FREE_RUN,
@@ -737,7 +761,7 @@ export const launchRun = loggedCallable('launchRun', async (data, context) => {
   const { gameId, testDrive, prepare, event } = data as { gameId: string; testDrive?: boolean; prepare?: boolean; event?: unknown };
   // The owner IS the caller here. Ownership is re-checked inside the core against
   // the loaded document, so this line is a route, not a trust boundary.
-  return launchRunCore({ ownerUid: uid, gameId, testDrive: testDrive === true, prepare: prepare === true, event });
+  return launchRunCore({ ownerUid: uid, gameId, testDrive: testDrive === true, prepare: prepare === true, event, operator: context.auth?.token.admin === true });
 });
 
 // ─── A run prepared ahead of the day (change: prepared-run) ──────────────────
@@ -785,11 +809,12 @@ export const openRun = loggedCallable('openRun', async (data, context) => {
     if (cur?.status !== 'draft') {
       throw new functions.https.HttpsError('failed-precondition', 'Only a prepared run can be opened', { reason: 'run-finished' });
     }
-    const billing = await consumeLaunchBilling(t, uid, ref.id, game.title);
+    const billing = await consumeLaunchBilling(t, uid, ref.id, game.title, context.auth?.token.admin === true, game.mode);
     const now = new Date().toISOString();
     t.update(ref, {
       status: 'live', launchedAt: now, updatedAt: now,
       billingType: billing.billingType, maxParticipants: billing.maxParticipants,
+      ...(billing.maxPeople ? { maxPeople: billing.maxPeople, peopleCount: 0 } : {}),
       // Copied on the day, like a launch does (late-joiner-autostart): the template may have
       // changed since the run was prepared.
       ...(game.autoApproveAllMedia === true ? { autoApproveAllMedia: true } : {}),
@@ -1216,16 +1241,19 @@ export const joinRun = loggedCallable('joinRun', async (data, context) => {
     // (PAYMENTS_ENABLED === false, the launch default) EVERY run is billed as 'free', and the
     // Event Credit and Pro branches of resolveLaunchBilling are never reached — so telling a
     // turned-away participant's host to buy a credit sends them looking for a purchase that
-    // does not exist. Say the true thing instead: the ceiling is fixed for this run and can
-    // only be raised before the NEXT one is launched.
+    // does not exist. A free game holds what it holds, so the message just says so.
     const msg = r.billingType === 'test'
       ? `This is a ${cap}-person test run. Launch a real run to invite more players.`
       : r.billingType === 'free'
         ? (PAYMENTS_ENABLED
           ? `This free run is full (${cap} participants max). The host can add an Event Credit or go Pro for more.`
-          : `This run is full (${cap} participants max). The limit is fixed when a run is launched, so the host would need to launch a new run to raise it.`)
+          : `This run is full (${cap} participants max).`)
         : `This run is full (${cap} participants max).`;
     throw new functions.https.HttpsError('resource-exhausted', msg, { cap, used });
+  }
+  const peopleJoining = game.mode === 'team' ? (memberNames.length || 1) : 1;
+  if (!runHasRoomForPeople(r, peopleJoining)) {
+    throw new functions.https.HttpsError('resource-exhausted', `This run is full (${r.maxPeople} people max).`, { cap: r.maxPeople, used: r.peopleCount ?? 0 });
   }
   // Global per-run phone ceiling — additive to the billing cap above. The founding
   // phone counts as one device. Legacy runs (no deviceCount) fall back to the team
@@ -1256,6 +1284,7 @@ export const joinRun = loggedCallable('joinRun', async (data, context) => {
     await runRef.update({
       participantCount: FieldValue.increment(1),
       deviceCount: FieldValue.increment(1),
+      ...(r.maxPeople ? { peopleCount: FieldValue.increment(peopleJoining) } : {}),
       updatedAt: now,
     });
     return { already: false };
@@ -1266,6 +1295,15 @@ export const joinRun = loggedCallable('joinRun', async (data, context) => {
   // above and never re-assigns. Best-effort by design: the team is already
   // committed as launched, so a routing hiccup must not fail the join — it
   // degrades to "joined, no task yet", which requestNextTask recovers from.
+  // The creator hears that their game became real (change: creator-engagement-loop): the first team,
+  // then each player milestone. Never for a rehearsal or the public self-guided demo. Best effort.
+  if (!joined.already && !r.isTestDrive && !r.selfGuided) {
+    const after = used + 1;
+    const base = { ownerUid, gameId, runId, now, params: { game: game.title ?? '', team: team.displayName ?? '' } };
+    if (used === 0) await notifyCreator({ ...base, kind: 'firstJoin' });
+    for (const milestone of milestonesCrossed(used, after)) await notifyCreator({ ...base, kind: 'players', milestone, params: { game: game.title ?? '', n: milestone } });
+  }
+
   if (selfStart && !joined.already) {
     await assignNextInActiveStage(ownerUid, gameId, runId, teamId, { lat: 31.7905, lng: 35.164 }, now, game)
       .catch((e) => logBestEffort('joinRun.selfStart.assign', { ownerUid, gameId, runId, teamId }, e));
@@ -1548,6 +1586,10 @@ export async function completeTaskForTeam(
     // function of the stored team document.
     awardOverride?: number;
     outcomeId?: string;
+    // A STAFF decision may complete a mission the team no longer holds (an organizer approving a
+    // photo after routing the team elsewhere). Every participant door leaves this unset, so the
+    // holding rule below is the default and a new door cannot forget it.
+    allowUnheld?: boolean;
   },
 ): Promise<{ completed: boolean; heldSlot: boolean }> {
   // Returns { completed, heldSlot }. `completed` is TRUE only when this call
@@ -1667,6 +1709,12 @@ export async function completeTaskForTeam(
     // other team's reservation and silently defeat the station cap. Mirrors the
     // checkOutTask in-flight test.
     const heldSlot = team.activeTaskId === taskId || taskRec.status === 'assigned';
+    // Holding the mission (deploy check 2026-10-23, see assertTeamHoldsTask): re-checked here, on the
+    // record read inside this transaction, so a mission released between a door's early check and
+    // this commit cannot be scored. Placed after the terminal no-op so a replay stays a no-op.
+    if (!heldSlot && !extras?.allowUnheld) {
+      throw new functions.https.HttpsError('failed-precondition', NOT_HELD_MSG, { reason: 'not-held' });
+    }
 
     // Stage-lock enforcement: a completion may only land in the team's ACTIVE
     // stage. A task in a locked (future / scheduled-gated) or already-completed
@@ -2919,6 +2967,8 @@ async function applyRoute(a: {
         inFlight.status = 'unassigned';
         delete inFlight.startedAt;
         delete inFlight.routedByOperator;
+        // Its arrival belongs to this hold; handed back later, the team proves it again.
+        delete inFlight.arrivedAt; delete inFlight.arrivalUnverified;
         displacedTaskId = inFlight.taskId;
       }
       rec.status = 'assigned';
@@ -3193,6 +3243,7 @@ export const forceAssignTask = loggedCallable('forceAssignTask', async (data, co
       if (inFlight) {
         inFlight.status = 'unassigned';
         delete inFlight.startedAt;
+        delete inFlight.arrivedAt; delete inFlight.arrivalUnverified;
         displacedTaskId = inFlight.taskId;
       }
 
@@ -4340,6 +4391,12 @@ export async function runPostFinalizeConsolidation(
   } catch (e) {
     logBestEffort('postFinalize.runSummaryEmail', { runId }, e);
   }
+
+  // The recap is the peak of the creator's experience (change: creator-engagement-loop): tell them it
+  // is ready. Real runs only; the id is per run, so a second finalize path rewrites the same item.
+  if (!run.isTestDrive && !run.selfGuided && teams.length > 0) {
+    await notifyCreator({ ownerUid, kind: 'finished', gameId, runId, params: { game: game.title ?? '', teams: teams.length } });
+  }
 }
 
 // Fold anonymized per-task-type aggregates (median completion time +
@@ -5065,7 +5122,9 @@ export const revealTaskAnswer = loggedCallable('revealTaskAnswer', async (data, 
       // what the creator is waiting for, and must not fail over a review stamp.
       const teamRef = db.doc(teamPath(ctx.ownerUid, ctx.gameId, ctx.runId, teamId));
       const teamSnap = await teamRef.get();
-      const submissions = (teamSnap.data() as { taskSubmissions?: Record<string, RawSubmission> } | undefined)?.taskSubmissions;
+      // Approving completes the mission, so it must be the one the team is on.
+      if (teamSnap.exists) assertTeamHoldsTask(teamSnap.data() as RunTeam, taskId);
+      const submissions =(teamSnap.data() as { taskSubmissions?: Record<string, RawSubmission> } | undefined)?.taskSubmissions;
       if (submissions?.[taskId]) {
         await teamRef.set(
           { taskSubmissions: { [taskId]: { status: 'approved', reviewedAt: now } } },
@@ -5672,6 +5731,10 @@ export const joinTeamAsDevice = loggedCallable('joinTeamAsDevice', async (data, 
       { cap: MAX_RUN_DEVICES, used: usedDevices },
     );
   }
+  // A run's head count holds phones too: 3 teams must not become 40 phones on the community plan.
+  if (!mayReplace && typeof runNow?.maxPeople === 'number' && usedDevices >= runNow.maxPeople) {
+    throw new functions.https.HttpsError('resource-exhausted', `This run is full (${runNow.maxPeople} people max).`, { cap: runNow.maxPeople, used: usedDevices });
+  }
   let replaced = false;
   const attached = await withLockRetry(() => db.runTransaction(async (tx) => {
     const snap = await tx.get(teamRef);
@@ -6246,7 +6309,7 @@ export async function assignNextInActiveStage(
   const skillRatio = resolveRoutingSkillRatio(game, team, paceSkillRatio);
   const result = await assignTask(
     teamLocation, candidateTasks, completedTaskIds, skillRatio,
-    ownerUid, gameId, runId, teamId,
+    ownerUid, gameId, runId, gameStage.tasks, teamId,
   );
   if (result.taskId) {
     // assignTask has already reserved a station slot (run.taskCounts[result.taskId]++).
@@ -6349,6 +6412,9 @@ export const completeTask = loggedCallable('completeTask', async (data, context)
 
   const { ctx, teamId, team } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code }, { requireController: true });
   assertTeamMayAdvance(team); // staff-console-field-ops — no check-in while held
+  // Same order as every other door: the stage first (its refusal names the reason), then holding.
+  assertStageActiveForTask(team, taskId);
+  assertTeamHoldsTask(team, taskId);
   const now = new Date().toISOString();
   const teamRef = db.doc(teamPath(ctx.ownerUid, ctx.gameId, ctx.runId, teamId));
   // Set by the proximity gate below when the grace window let a coarse fix through
@@ -7002,6 +7068,34 @@ function routedHereByOperator(team: RunTeam, taskId: string): boolean {
   return false;
 }
 
+// Holding the mission (deploy check 2026-10-23): a team may only act on the mission it was HANDED.
+// Every assignment path (routing's claim, forceAssignTask, applyRoute, returnTeamTo) sets the record
+// to 'assigned' and the team's activeTaskId together, so a record still 'unassigned' that is not the
+// activeTaskId was never given to this team. Production proved the hole: a team that routing had just
+// answered `stationsFull` completed a capped station ANOTHER team held and scored 100, defeating the
+// cap and the routing at once. There is no mode in which a player picks their own mission, so the
+// rule is total. A TERMINAL record (completed / skipped) passes on purpose: completeTaskForTeam folds
+// it to the idempotent no-op a duplicate submission has always received. Called BEFORE any grading,
+// so an unheld mission is not an answer oracle and records no attempt, step or submission;
+// completeTaskForTeam re-checks the same thing inside its transaction.
+const NOT_HELD_MSG = 'This mission is not the one your team is on';
+
+export function teamHoldsTask(team: Pick<RunTeam, 'stages' | 'activeTaskId'>, taskId: string): boolean {
+  if (team.activeTaskId === taskId) return true;
+  for (const s of team.stages ?? []) {
+    const rec = (s.tasks ?? []).find((t) => t.taskId === taskId);
+    if (rec) return rec.status !== 'unassigned';
+  }
+  // No record: completeTaskForTeam already treats an unknown task as a no-op.
+  return true;
+}
+
+export function assertTeamHoldsTask(team: Pick<RunTeam, 'stages' | 'activeTaskId'>, taskId: string): void {
+  if (!teamHoldsTask(team, taskId)) {
+    throw new functions.https.HttpsError('failed-precondition', NOT_HELD_MSG, { reason: 'not-held' });
+  }
+}
+
 // WO-2 oracle guard: reject a submission whose stage the team has NOT YET reached
 // (a locked / future / scheduled-gated stage) — that is the only oracle a probe
 // could exploit (a wrong vs a correct answer on a locked stage now throw the
@@ -7163,6 +7257,7 @@ export const submitTaskAnswer = loggedCallable('submitTaskAnswer', async (data, 
   // computation (and before the attempt-limit read, so a probe consumes no slot).
   // A wrong and a correct answer on a locked stage now throw the identical error.
   assertStageActiveForTask(team, taskId);
+  assertTeamHoldsTask(team, taskId);
 
   // Optional presence gate (change: quiz-location-verification): when the creator
   // opted this task into requirePresence AND it has real coordinates, the submitted
@@ -7573,6 +7668,7 @@ export const submitSequenceStep = loggedCallable('submitSequenceStep', async (da
   // stage throws the identical error regardless of step-answer correctness,
   // before any step-progress read/write.
   assertStageActiveForTask(team, taskId);
+  assertTeamHoldsTask(team, taskId);
   // Task expiry (change: task-expiry): a closed task takes no more steps.
   await assertTaskNotExpired(ctx.ownerUid, ctx.gameId, ctx.runId, task, team);
 
@@ -7685,7 +7781,7 @@ export const getRecommendedTasks = loggedCallable('getRecommendedTasks', async (
   };
   assertCoordIfPresent(lat, lng); // WO-5: bad coords → clean invalid-argument, not 500
   // Read-only: any attached device may ask for recommendations.
-  const { ctx, team } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const { ctx, team, teamId } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
 
   // The game template cannot change mid-run, and this is a hot participant path
   // (change: hot-path-read-cost).
@@ -7721,7 +7817,7 @@ export const getRecommendedTasks = loggedCallable('getRecommendedTasks', async (
 
   const recommendations = await buildRecommendations(
     { lat, lng }, gameStage.tasks.filter((t) => stillOpen.has(t.id)), completedTaskIds, skillRatio,
-    ctx.ownerUid, ctx.gameId, ctx.runId, 5,
+    ctx.ownerUid, ctx.gameId, ctx.runId, 5, gameStage.tasks, teamId,
   );
   return { recommendations };
 });
@@ -8372,6 +8468,12 @@ export const submitRunFeedback = loggedCallable('submitRunFeedback', async (data
     tx.set(ref, feedback);
     return { already: false };
   });
+
+  // What players said, the first answer per run (change: creator-engagement-loop). One item per run,
+  // counting answers, so a class of thirty is one notification. Never for a rehearsal.
+  if (!result.already && !(runSnap.data() as Run | undefined)?.isTestDrive) {
+    await notifyCreator({ ownerUid: ctx.ownerUid, kind: 'rated', gameId: ctx.gameId, runId: ctx.runId, coalesce: true });
+  }
 
   return { ok: true, already: result.already };
 });

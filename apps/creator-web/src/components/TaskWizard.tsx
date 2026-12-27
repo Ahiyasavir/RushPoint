@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type ReactNode, type ChangeEvent, type Dra
 import { createPortal } from 'react-dom';
 import type { Task, TaskStep, TaskType, TaskMedia } from '@rushpoint/shared';
 import {
-  normalizeTriggerMode, parseYouTubeId, youTubeEmbedUrl, isTaskMediaValid,
+  normalizeTriggerMode, parseYouTubeId, youTubeEmbedUrl,
   validateOrderItems, ORDER_ITEMS_MIN, ORDER_ITEMS_MAX,
   validateSurveyChoices, SURVEY_CHOICES_MIN, SURVEY_CHOICES_MAX,
   locationLeakWarnings,
@@ -62,13 +62,20 @@ import {
 import { Icon } from './Icon';
 import { typePickerGroups } from '../lib/typePickerGroups';
 import { ICON_PATHS } from '@rushpoint/shared';
+import { isAcceptedTaskMedia } from '../lib/mediaAccept';
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
 
 export default function TaskWizard({
   task, onChange, onRemove, onDone, onClose, closeLabel, gameId, siblings, revealAll,
-  focusTab, focusGroup, focusNonce, guided, guidedAnchor, onExitGuided, gameAnchors, onRegenerate, scoringPreset,
+  focusTab, focusGroup, focusNonce, guided, guidedAnchor, onExitGuided, gameAnchors, onRegenerate, scoringPreset, bare,
 }: {
+  /**
+   * Guided, inside the full-screen setup flow (change: setup-flow-full-screen): the flow already says
+   * which mission this is and owns the way out, so the editor drops its own context strip and shows
+   * only the one control it was pointed at.
+   */
+  bare?: boolean;
   /** The game's scoring preset: decides which scoring control step 3 shows (change: mission-editor-value-rows). */
   scoringPreset?: unknown;
   task: Task; onChange: (t: Task) => void; onRemove?: () => void; onDone: () => void;
@@ -119,6 +126,8 @@ export default function TaskWizard({
   // hooks, above every conditional in this component.
   const isMobile = useIsMobile();
   const [step, setStep] = useState<WizardStep>(1);
+  // Next on a mission with no name answers instead of going dead (change: blank-start-clarity).
+  const [nameAsked, setNameAsked] = useState(false);
   // Which validation messages may be shown. Lives here and resets on mount (the
   // panel is keyed by task id), because the persistent, game wide record of what
   // is broken is the readiness surface, not this editor.
@@ -240,6 +249,11 @@ export default function TaskWizard({
   // The reveal-gated messages this task would show. The finish control reveals
   // them once and then closes; it is never disabled.
   const blockers = taskRevealBlockers(task);
+  const next = () => {
+    if (canGoNext(stepKey, task)) { setStep((s) => (s + 1) as WizardStep); return; }
+    setNameAsked(true);
+    rootRef.current?.querySelector<HTMLInputElement>('[data-qs-field="title"]')?.focus();
+  };
   const finish = () => {
     if (nextFinishAction(reveal, blockers) === 'reveal') {
       setReveal((s) => blockers.reduce((acc, f) => markTouched(acc, f), s));
@@ -362,7 +376,7 @@ export default function TaskWizard({
           quick-setup-one-card) — so the mission was being named twice, an inch
           apart. The card is the one that says it, because that is the message the
           creator is meant to read. */}
-      {view.showContextStrip && (
+      {view.showContextStrip && !bare && (
         <div role="group" aria-label={b.guidedGroupAria} className="shrink-0 mb-2.5 pb-1.5 flex items-center gap-2 border-b border-[--rp-border]">
           <span className="inline-flex items-center gap-1.5 min-w-0 rounded-full bg-[--surface-2] border border-[--rp-border] ps-2 pe-2.5 py-1 text-[13px] text-[--ink-2]">
             <span className="text-[--ink-3] shrink-0">{b.guidedTypeLabel}</span>
@@ -408,7 +422,7 @@ export default function TaskWizard({
             containers never got it. */}
         {/* `data-qs-body` marks the LIST guided isolation subtracts within — the
             direct children of these wrappers are the sections a step can keep. */}
-        {stepKey === 'details' && <div data-qs-body className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2"><DetailsStepBody task={task} set={set} b={b} replace={onChange} gameId={gameId} showTypePicker={view.showTypePicker} /></div>}
+        {stepKey === 'details' && <div data-qs-body className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2"><DetailsStepBody task={task} set={set} b={b} replace={onChange} gameId={gameId} showTypePicker={view.showTypePicker} nameAsked={nameAsked} /></div>}
         {stepKey === 'execution' && <div data-qs-body className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2"><ExecutionStepBody task={task} set={set} setSmart={setSmart} replace={onChange} b={b} groups={groups} revealed={revealed} touch={touch} siblings={siblings} preset={scoringPreset} /></div>}
       </div>
 
@@ -446,7 +460,7 @@ export default function TaskWizard({
         ) : <span />}
         <div className="ms-auto flex items-center gap-2">
           {step < lastStep ? (
-            <Button disabled={!canGoNext(stepKey, task)} onClick={() => setStep((s) => (s + 1) as WizardStep)}>
+            <Button onClick={next}>
               <span className="inline-flex items-center gap-1.5">{b.next}<Icon name="arrowUp" className="w-4 h-4 shrink-0 rotate-90 rtl:-rotate-90" /></span>
             </Button>
           ) : (
@@ -825,7 +839,7 @@ function LocationStepBody({ task, set, b, advOpen, setAdvOpen, gameAnchors, guid
           280px and the step scrolls in the rare case that does not fit. Everything
           else on this step was already cut to earn this space. */}
       {choice === 'specific' ? (
-        <div className="flex-1 min-h-[280px] flex flex-col relative">
+        <div className="flex-1 min-h-[max(320px,min(52dvh,440px))] flex flex-col relative">
           {/* Handed to the MAP rather than positioned here (change:
               builder-ux-round-2). This wrapper spans LocationPicker's search row AND
               the coordinates field below the tiles, so anchoring to it put the
@@ -1102,7 +1116,7 @@ function typeMetaOf(b: B): Record<TaskType, { label: string; short: string; desc
 // on step 3, beside the point value it actually interacts with; every other
 // optional field became a chip there too. This step is the one a creator must
 // answer, so it asks nothing else.
-function DetailsStepBody({ task, set, b, replace, gameId, showTypePicker = true }: {
+function DetailsStepBody({ task, set, b, replace, gameId, showTypePicker = true, nameAsked = false }: {
   task: Task; set: (p: Partial<Task>) => void; b: B; replace: (t: Task) => void;
   // Media is authored here now (change: task-media-durability), and the upload path
   // needs the game id to build its storage prefix.
@@ -1112,6 +1126,7 @@ function DetailsStepBody({ task, set, b, replace, gameId, showTypePicker = true 
   // choice it is not asking for (lib/guidedEditor). DISPLAY only, per that
   // module's rule 2: nothing here is written, so the type is untouched.
   showTypePicker?: boolean;
+  nameAsked?: boolean;
 }) {
   // Which type's sample list is open (only for a type that offers more than one).
   const [samplePickerFor, setSamplePickerFor] = useState<TaskType | null>(null);
@@ -1163,7 +1178,7 @@ function DetailsStepBody({ task, set, b, replace, gameId, showTypePicker = true 
         {/* The naming gate is the wizard's ONLY forward gate, so it states its
             reason beside the field. Calm register: this is a hint, not an error. */}
         {task.title.trim() === '' && (
-          <p className="text-[13px] text-[--ink-3] leading-snug mt-1">{b.titleRequiredHint}</p>
+          <p className={`text-[13px] leading-snug mt-1 ${nameAsked ? 'text-ink-fire font-semibold' : 'text-[--ink-3]'}`}>{b.titleRequiredHint}</p>
         )}
       </div>
       <div className="flex flex-col gap-2">
@@ -1334,7 +1349,7 @@ function MediaSection({ task, set, b, gameId, replace }: {
       // The SAME predicate the server enforces. An upload that returns a url the server
       // will not accept used to look like a success and then quietly vanish on the next
       // autosave; the creator finds out now instead.
-      if (!isTaskMediaValid({ kind, url })) { setUploadError(true); return; }
+      if (!isAcceptedTaskMedia({ kind, url })) { setUploadError(true); return; }
       const entry: TaskMedia = { id: uuid(), kind, url };
       const current = latest.current;
       const next = [...(current.media ?? []), entry];
@@ -1413,7 +1428,7 @@ function MediaSection({ task, set, b, gameId, replace }: {
       // outbound request only when the browser genuinely cannot.
       try {
         const viaServer = await ingestTaskMediaFromUrl(url, { gameId: gameId ?? 'draft', taskId: task.id });
-        if (viaServer && isTaskMediaValid(viaServer)) {
+        if (viaServer && isAcceptedTaskMedia(viaServer)) {
           const current = latest.current;
           const next = [...(current.media ?? []), { id: uuid(), ...viaServer } as TaskMedia];
           if (replace) replace({ ...current, media: next });
