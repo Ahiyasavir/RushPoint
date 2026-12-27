@@ -11,6 +11,7 @@ import PostGameSurvey, { alreadyHandled as surveyAlreadyHandled } from '../compo
 import { countMissionsDone, finishShareChoices, finishStats, rankSlot, showPodium, type ShareChoice } from '../lib/finishSummary';
 import { freshenBoard } from '../lib/freshBoard';
 import { useT } from '../i18nContext';
+import { useJuice } from '../lib/juice';
 import { selectPodium, finishedRaceSeconds } from '@rushpoint/shared';
 import { fireConfetti } from '../lib/confetti';
 import { finishCelebrationKey, markFinishCelebrated, podiumColumns, shouldCelebrateFinish } from '../lib/finishReveal';
@@ -44,6 +45,7 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
   runEnded?: boolean;
 }) {
   const { t, lang } = useT();
+  const juice = useJuice();
   // desktop-layouts-play-staff: the standings get a wider card on a computer.
   const wide = useWideLayout();
   const { team, run, game } = state;
@@ -396,6 +398,9 @@ export default function FinalScreen({ state, session, onLeave, runEnded = false 
               : <Stat key="time" index={i} label={t.final.statTotalTime} value={totalSec != null ? fmtDuration(totalSec) : t.final.statNotFinished} accent={accent} />)}
           </div>
         </Card>
+
+        {/* player-ux-hooked: what the team collected on this run. */}
+        {juice && <juice.AlbumCard input={juice.badgeInputFrom(state, session.runId)} />}
 
         <BadgesCard finalized={!!run.leaderboard} />
 

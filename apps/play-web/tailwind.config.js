@@ -79,6 +79,8 @@ export default {
         'race-in':     'race-in 0.4s cubic-bezier(0.16,1,0.3,1) both',
         'task-appear': 'task-appear 0.35s ease-out both',
         'score-pop':   'score-pop 0.6s cubic-bezier(0.34,1.56,0.64,1) both',
+        'badge-in':    'badge-in 0.5s cubic-bezier(0.34,1.56,0.64,1) 0.5s both',
+        'card-flip':   'card-flip 0.55s cubic-bezier(0.2,0.9,0.3,1.2) 0.9s both',
         'finish-pulse':'finish-pulse 2s ease-in-out infinite',
         'shimmer':     'shimmer 2.5s ease-in-out infinite',
         'fade-up':     'fade-up 0.4s ease-out both',
@@ -105,6 +107,14 @@ export default {
         'task-appear': {
           '0%':   { opacity: '0', transform: 'scale(0.95) translateY(8px)' },
           '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
+        },
+        'badge-in': {
+          '0%':   { opacity: '0', transform: 'scale(0.6) rotate(-4deg)' },
+          '100%': { opacity: '1', transform: 'scale(1) rotate(0)' },
+        },
+        'card-flip': {
+          '0%':   { opacity: '0', transform: 'perspective(600px) rotateX(-80deg)' },
+          '100%': { opacity: '1', transform: 'perspective(600px) rotateX(0)' },
         },
         'score-pop': {
           '0%':   { opacity: '0', transform: 'scale(0.5)' },

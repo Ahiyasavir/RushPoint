@@ -30,6 +30,29 @@ const HE = {
     cancel: 'ביטול',
     offline: 'אין חיבור. ההתקדמות נשמרה. פעולות יתחדשו כשהקליטה תחזור.',
   },
+  // change: player-ux-hooked
+  juice: {
+    newBadge: 'תג חדש!', albumTitle: 'האוסף שלכם', albumCount: ({ n, of }: { n: number; of: number }) => `${n} מתוך ${of}`,
+    badges: {
+      start: { name: 'צעד ראשון', how: 'משלימים משימה אחת' },
+      camera: { name: 'מצלמים', how: 'משלימים משימת צילום' },
+      solver: { name: 'מפצחים', how: 'פותרים חידה, קוד או שאלה' },
+      streak: { name: 'שלוש ברצף', how: 'שלוש משימות בלי לדלג' },
+      explorer: { name: 'מגוונים', how: 'שלושה סוגי משימות' },
+      half: { name: 'חצי הדרך', how: 'חצי מהמשימות מאחוריכם' },
+      crew: { name: 'כל הצוות', how: 'עוד טלפון מצטרף לקבוצה' },
+      flash: { name: 'תופסי בזק', how: 'משימת בזק שאושרה' },
+      finish: { name: 'קו הסיום', how: 'משלימים את כל המשימות' },
+    },
+    climbed: ({ from, to }: { from: number; to: number }) => `עליתם ממקום ${from} למקום ${to}!`,
+    jobTitle: 'התפקיד שלכם עכשיו',
+    jobs: {
+      read: { name: 'קריאה בקול', body: 'הקריאו את המשימה לכל הקבוצה.' },
+      navigate: { name: 'ניווט', body: 'פתחו את המפה והובילו את הקבוצה.' },
+      check: { name: 'בדיקה', body: 'בדקו את התשובה לפני ששולחים אותה.' },
+      scout: { name: 'עין חדה', body: 'חפשו סביבכם רמזים שקל לפספס.' },
+    },
+  },
   // change: jaffa-race-screens
   flow: {
     close: 'סגירה', read: 'לקריאה', confirm: 'אישור', newTag: 'חדשה',
@@ -1378,6 +1401,29 @@ const EN: typeof HE = {
     confirm: 'Confirm',
     cancel: 'Cancel',
     offline: "You're offline. Progress saved. Actions will resume when signal returns.",
+  },
+  // change: player-ux-hooked
+  juice: {
+    newBadge: 'New badge!', albumTitle: 'Your collection', albumCount: ({ n, of }: { n: number; of: number }) => `${n} of ${of}`,
+    badges: {
+      start: { name: 'First step', how: 'Finish one mission' },
+      camera: { name: 'On camera', how: 'Finish a photo mission' },
+      solver: { name: 'Code breakers', how: 'Solve a riddle, code or question' },
+      streak: { name: 'Three in a row', how: 'Three missions with no skip' },
+      explorer: { name: 'All rounders', how: 'Three kinds of mission' },
+      half: { name: 'Half way', how: 'Half of the missions done' },
+      crew: { name: 'Full crew', how: 'Another phone joins the team' },
+      flash: { name: 'Flash catchers', how: 'A flash mission approved' },
+      finish: { name: 'Finish line', how: 'Finish every mission' },
+    },
+    climbed: ({ from, to }: { from: number; to: number }) => `You climbed from place ${from} to place ${to}!`,
+    jobTitle: 'Your job right now',
+    jobs: {
+      read: { name: 'Reader', body: 'Read the mission out loud to the team.' },
+      navigate: { name: 'Navigator', body: 'Open the map and lead the way.' },
+      check: { name: 'Checker', body: 'Check the answer before it is sent.' },
+      scout: { name: 'Sharp eye', body: 'Look around for clues others miss.' },
+    },
   },
   // change: jaffa-race-screens
   flow: {

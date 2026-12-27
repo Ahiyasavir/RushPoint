@@ -4,6 +4,8 @@
 
 export type KindMemory = Record<string, string>;
 
+export const kindsKey = (runId: string, teamId: string) => `rp-kinds:${runId}:${teamId}`;
+
 export function rememberKinds(stored: KindMemory, tasks: readonly { id: string; type?: string }[] | null | undefined): KindMemory {
   const base = stored ?? {};
   let next = base;

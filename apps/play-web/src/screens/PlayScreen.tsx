@@ -58,11 +58,14 @@ const NavMap = lazyWithRetry('navmap', () => import('../components/NavMap'));
 const FeedPanel = lazyWithRetry('feed', () => import('../components/FeedPanel'));
 // Team ↔ HQ chat (team-hq-chat): lazy so the chat chunk + listener load on first open.
 const ChatPanel = lazyWithRetry('chat', () => import('../components/ChatPanel'));
+// player-ux-hooked: the finish screen is its own chunk, fetched in the background once the race
+// starts, so it is already there at the finish line and costs nothing at first paint.
+const loadFinalScreen = () => import('./FinalScreen');
+const FinalScreen = lazyWithRetry('final', loadFinalScreen);
 import LiveOps, { LeaderboardPeek } from '../components/LiveOps';
 // Which secondary panels exist right now, and which opens first — pure, so the
 // "an empty feature must not become an empty tab" rule is testable.
 import { planMoreDrawer, type DrawerTabId } from '../lib/moreDrawer';
-import FinalScreen from './FinalScreen';
 import { formatDuration } from '../lib/boardTime';
 import { feedback, feedbackIfQuiet, isRankUp, unlockAudio } from '../lib/sound';
 import { fireConfetti } from '../lib/confetti';
@@ -83,6 +86,9 @@ import { Icon } from '../components/Icon';
 import { scoreGain, completedStageIds, newlyClearedStage, stagePoints, stageNumber, stageClearedKey, shouldShowStageCleared, markStageClearedShown, SCORE_FLOAT_MS, storyCoversStage } from '../lib/playCelebrations';
 import StageClearedOverlay from '../components/StageClearedOverlay';
 import { MissionClosedScreen, MissionDoneScreen } from '../components/MissionMoments';
+import { useJuice } from '../lib/juice';
+import { kindsKey, missionKinds } from '../lib/missionMemory';
+import { phoneJob } from '../lib/phoneJob';
 import MessagesSheet from '../components/MessagesSheet';
 import ReadyChecks from '../components/ReadyChecks';
 import ReadyButton from '../components/ReadyButton';
@@ -531,7 +537,10 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
 
   // Mission done (jaffa-race-screens): a full screen that waits for a tap. It takes the place of the
   // short stage card for that completion; the rules are in lib/missionDone.ts.
-  const [missionDone, setMissionDone] = useState<{ title: string; points: number | null } | null>(null);
+  const [missionDone, setMissionDone] = useState<{ title: string; points: number | null; taskId: string } | null>(null);
+  const juice = useJuice();
+  const launchedForPreload = state?.team.launched === true;
+  useEffect(() => { if (launchedForPreload) void loadFinalScreen().catch(() => { /* the lazy load retries at the finish */ }); }, [launchedForPreload]);
   const doneIds = useRef<Set<string> | null>(null);
   const seenMissions = useRef(new Map<string, { title: string; type: string; located: boolean }>());
   const doneCovers = useRef<string | null>(null);
@@ -547,6 +556,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         located: !!c.locationHidden || !!(c.coordinates && (c.coordinates.lat !== 0 || c.coordinates.lng !== 0)),
       });
     }
+    missionKinds(kindsKey(session.runId, state.team.id), state.activeStageTasks);
     const rec = newlyCompletedTask(doneIds.current, state.team.stages);
     doneIds.current = completedTaskIds(state.team.stages);
     if (!rec) return;
@@ -569,7 +579,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
       if (wait > 0) { doneTimer.current = window.setTimeout(open, wait); return; }
       doneTimer.current = null;
-      if (!timedNext()) setMissionDone({ title: known.title, points });
+      if (!timedNext()) setMissionDone({ title: known.title, points, taskId: rec.taskId });
     };
     if (doneTimer.current !== null) window.clearTimeout(doneTimer.current);
     open();
@@ -937,6 +947,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // that complaint: adaptive routing hands missions out in fit order, so their
   // TITLES jump around; a position in the player's own run never does.
   const progress = missionProgress(team.stages);
+  // player-ux-hooked: a job for a phone that is not the sending one.
+  const job = isController || !myUid ? null : phoneJob({
+    deviceUids: team.devices?.map((d) => d.uid) ?? team.deviceUids,
+    controllerUid: team.controllerUid ?? team.id, myUid, missionsDone: progress.done, usesLocation: game.usesLocation !== false,
+  });
 
   const inboxSheet = inboxSince !== null ? (
     <MessagesSheet ctx={session} onClose={() => setInboxSince(null)}
@@ -988,7 +1003,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // mission (overnight 2026-09-29, found by playing). finalScreenReason is pure and fails open.
   const finalReason = finalScreenReason(team, state.run);
   if (finalReason) {
-    return <FinalScreen state={state} session={session} onLeave={leave} runEnded={finalReason === 'runEnded'} />;
+    return (
+      <Suspense fallback={<LoadingView messages={[t.play.syncingProgress]} />}>
+        <FinalScreen state={state} session={session} onLeave={leave} runEnded={finalReason === 'runEnded'} />
+      </Suspense>
+    );
   }
 
   if (!team.launched) {
@@ -1333,7 +1352,15 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           standing={doneStanding(state.run.leaderboard?.rankings as RankRow[] | undefined, team.id, team.score, {
             live: runStatusForBoard === 'live', published: !!state.run.leaderboard?.published,
             timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true,
-          })} />
+          })}
+          extras={juice && (
+            <juice.DoneExtras input={juice.badgeInputFrom(state, session.runId)} taskId={missionDone.taskId}
+              rankKey={`rp-rank:${session.runId}:${team.id}`}
+              rank={doneStanding(state.run.leaderboard?.rankings as RankRow[] | undefined, team.id, team.score, {
+                live: runStatusForBoard === 'live', published: !!state.run.leaderboard?.published,
+                timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true,
+              })?.rank ?? null} />
+          )} />
       )}
       {inboxSheet}
       {stageCleared && (
@@ -1435,6 +1462,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
                 : undefined}
             />
             )}
+            {juice && job && <juice.JobCard job={job} />}
             <LockedTasksList stage={activeStage} state={state} />
           </>
         ) : state.nextStageReleaseAt && state.nextStageReleaseAt > Date.now() ? (

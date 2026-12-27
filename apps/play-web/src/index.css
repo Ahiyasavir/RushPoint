@@ -359,3 +359,9 @@ body {
   .rp-mission-enter, .rp-peak-banner, .rp-arrival-pulse { animation: none; }
   .rp-arrival-veil { display: none; }
 }
+
+/* player-ux-hooked: every button answers the finger. The `scale` property, not `transform`, so a
+   button placed with a translate does not jump while pressed. */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active { scale: 0.97; }
+}

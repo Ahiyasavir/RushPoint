@@ -1,6 +1,6 @@
 // Two moments a team must not miss (change: jaffa-race-screens): a mission done, and a mission the
 // organizers closed. Both wait for a tap and both say what comes next.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '../i18nContext';
 import { feedback } from '../lib/sound';
 import { Button } from './ui';
@@ -23,7 +23,7 @@ function NextCard({ label, title, kind }: { label: string; title: string; kind?:
   }
   // The next mission in its own colour and icon: what is coming, before the tap.
   return (
-    <div className="w-full flex items-center gap-3 rounded-2xl border-2 bg-white px-4 py-3 text-start" data-testid="next-mission"
+    <div className="w-full flex items-center gap-3 rounded-2xl border-2 bg-white px-4 py-3 text-start animate-card-flip motion-reduce:animate-none" data-testid="next-mission"
       style={{ borderColor: kind.hex, backgroundImage: `linear-gradient(90deg, ${kind.hex}14, ${kind.hex}14)` }}>
       <span className={`shrink-0 grid place-items-center w-12 h-12 rounded-2xl ${kind.chip}`} aria-hidden="true">
         <Icon name={kind.icon} className="w-6 h-6" />
@@ -92,9 +92,11 @@ function useCountUp(base: number, gain: number): number {
 // where the team stands: what it earned, how far along the race it is, its streak, and (from a
 // published board only, never for last place: lib/doneStanding.ts) its place. Nothing that pushes
 // the team to hurry.
-export function MissionDoneScreen({ title, points, score = null, progress, streak = 0, standing = null, nextTitle, nextKind = null, onNext }: {
+export function MissionDoneScreen({ title, points, score = null, progress, streak = 0, standing = null, nextTitle, nextKind = null, onNext, extras = null }: {
   title: string; points: number | null; score?: number | null; progress?: { done: number; total: number };
   streak?: number; standing?: DoneStanding | null; nextTitle?: string | null; nextKind?: MissionKind | null; onNext: () => void;
+  /** player-ux-hooked: the separately loaded climb and badge moments (components/Juice.tsx). */
+  extras?: ReactNode;
 }) {
   const { t } = useT();
   const gain = points !== null && points > 0 ? points : 0;
@@ -114,6 +116,7 @@ export function MissionDoneScreen({ title, points, score = null, progress, strea
           <p className="mt-2 inline-block rounded-full bg-[#FEF3C7] px-4 py-1 text-lg font-black text-[#92400E] tabular-nums" data-testid="mission-done-points">{t.flow.donePoints({ n: gain })}</p>
         )}
       </div>
+      {extras}
       {progress && progress.total > 0 && (
         <div className="w-full rounded-2xl border border-glass-border bg-white px-4 py-3" data-testid="mission-done-progress">
           <div className="mb-2 flex items-center justify-between gap-2 text-sm font-bold text-zinc-200">
