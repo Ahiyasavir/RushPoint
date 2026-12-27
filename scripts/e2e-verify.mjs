@@ -3134,21 +3134,24 @@ async function main() {
   const uidB = svB.auth.currentUser.uid;
 
   // Sanitized payload: surveyChoices present, allowlist green.
+  // routing-spread: the two survey tasks tie, so which one a team gets first is not fixed, and only
+  // the ASSIGNED task ships and can be completed. Hand each team the one this scenario reads.
+  await handTo(creator, CTX, uidA, 'sv-choice');
+  await handTo(creator, CTX, uidB, 'sv-text');
   const stateA0 = await svA.call('getMyTeamState', { code: cS });
-  // routing-spread: the two survey tasks tie, so each team may hold either one first; only the
-  // ASSIGNED task ships, so look for the choice task on whichever team holds it.
   const stateB0 = await svB.call('getMyTeamState', { code: cS });
   const choiceTask = [...(stateA0?.activeStageTasks ?? []), ...(stateB0?.activeStageTasks ?? [])]
     .find((t) => t.id === 'sv-choice');
   check('survey choice task exposes surveyChoices to the participant',
     Array.isArray(choiceTask?.surveyChoices) && choiceTask.surveyChoices.length === 3, JSON.stringify(choiceTask?.surveyChoices));
   assertTaskPayloadAllowlisted('sanitizer(survey)', choiceTask);
-  const textTask = stateA0?.activeStageTasks?.find((t) => t.id === 'sv-text');
+  const textTask = stateB0?.activeStageTasks?.find((t) => t.id === 'sv-text');
   check('free-text survey task carries no surveyChoices', textTask?.surveyChoices === undefined, JSON.stringify(textTask?.surveyChoices));
 
   // Team A picks C1, Team B picks C2; both send free-text.
   const rA1 = await svA.call('submitTaskAnswer', { ...CTX, taskId: 'sv-choice', answer: C1 });
   check('choice survey completes correct for team A', rA1?.correct === true, JSON.stringify(rA1));
+  await handTo(creator, CTX, uidB, 'sv-choice');
   const rB1 = await svB.call('submitTaskAnswer', { ...CTX, taskId: 'sv-choice', answer: C2 });
   check('choice survey completes correct for team B', rB1?.correct === true, JSON.stringify(rB1));
   await svA.call('submitTaskAnswer', { ...CTX, taskId: 'sv-text', answer: '  We loved the fountain!  ' });
@@ -7872,6 +7875,7 @@ async function main() {
 
     // Positive control: once stage 1 is active, grading works normally again.
     await p.call('completeTask', { ...CS, taskId: 'or-warm' }); // completes stage 0 → stage 1 active
+    await handTo(creator, CS, p.auth.currentUser.uid, 'or-quiz'); // tied tasks: hand it the quiz
     const wrongNow = await grab(p.call('submitTaskAnswer', { ...CS, taskId: 'or-quiz', answer: 'nope' }));
     const rightNow = await grab(p.call('submitTaskAnswer', { ...CS, taskId: 'or-quiz', answer: '42' }));
     check('WO-2 positive control: active-stage wrong quiz returns {correct:false}',
@@ -13042,6 +13046,7 @@ async function main() {
 
     // An ORDINARY handset fix — 18m, which is a good one outdoors — against a 4m
     // authored radius. Before the floor this was refused on every press, forever.
+    await handTo(creator, T, pj.teamId, 'tr-a'); // both tasks sit on one spot, so the first is not fixed
     const tight = await pinpoint.call('completeTask', {
       ...T, taskId: 'tr-a', lat: 31.7683, lng: 35.2137, accuracyMeters: 18,
     }).catch((e) => ({ error: String(e?.code ?? e) }));
