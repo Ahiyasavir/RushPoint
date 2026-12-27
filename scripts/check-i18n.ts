@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 // The A3/A4 leak predicates live in ONE place — scripts/lib/i18nLeak.ts — so this
 // authoritative gate and scripts/test-i18n-parity.ts cannot drift apart (they used
 // to be near-duplicate copies "kept in sync" by a comment, and both carried the
@@ -159,7 +160,7 @@ const warnings: string[] = [];
 
 // Files whose Hebrew/English literals are data, not switchable chrome.
 const FILE_ALLOWLIST = new Set([
-  'i18n.ts', 'i18nContext.tsx', 'templates.ts', 'taskTemplates.ts',
+  'i18n.ts', 'i18n.staff.ts', 'i18nContext.tsx', 'templates.ts', 'taskTemplates.ts',
   'LegalPage.tsx', 'legalMarkdown.ts',
 ]);
 

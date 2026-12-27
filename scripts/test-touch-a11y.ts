@@ -24,6 +24,7 @@
 //   npx tsx scripts/test-touch-a11y.ts
 import { quizAttemptGuard, TAP_TARGET, TAP_PAD, TAP_INLINE } from '../apps/play-web/src/lib/interaction';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let failures = 0;
 function check(label: string, cond: boolean, detail = ''): void {

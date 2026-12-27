@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 import { hasEnglishWord } from './lib/i18nLeak';
 
 let failures = 0;

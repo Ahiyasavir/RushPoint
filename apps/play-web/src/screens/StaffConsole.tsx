@@ -1,4 +1,5 @@
 import { Fragment, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import '../i18n.staff'; // t.staff: the console's own copy, not in the players' first load
 import { normalizeJoinCodeInput } from '../lib/joinCode';
 import { useWideLayout } from '../lib/useWideLayout';
 import { STAFF_PHONE_ORDER, staffDesktopLayout, staffDeskCounts, teamWaitsForStation, type StaffSection } from '../lib/staffLayout';

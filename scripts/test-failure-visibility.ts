@@ -17,6 +17,7 @@ import {
   taskMessageClass, classifyStaffError, announcementPayload, shouldOfferRetry,
 } from '../apps/play-web/src/lib/failureCopy';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 import { classifyBillingError, classifyCallError } from '../apps/creator-web/src/lib/callErrors';
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 import { readFileSync } from 'node:fs';

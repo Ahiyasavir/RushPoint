@@ -7,6 +7,7 @@
 //   node --import tsx scripts/test-play-rank-change.ts
 import { rankChangeToast, type RankRow } from '../apps/play-web/src/lib/rankChange';
 import { translations } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let failures = 0;
 function check(label: string, cond: boolean, detail = ''): void {

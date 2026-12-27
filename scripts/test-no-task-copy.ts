@@ -24,6 +24,7 @@
 //   npx tsx scripts/test-no-task-copy.ts
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let failures = 0;
 function check(label: string, cond: boolean, detail = ''): void {

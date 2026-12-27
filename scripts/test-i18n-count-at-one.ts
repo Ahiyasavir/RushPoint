@@ -12,6 +12,7 @@
 // and a stale exception fails, so the list can only shrink.
 import { translations as CREATOR } from '../apps/creator-web/src/i18n';
 import { translations as PLAY } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail?: unknown) => {

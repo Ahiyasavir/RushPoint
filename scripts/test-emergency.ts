@@ -12,6 +12,7 @@ import {
   EMERGENCY_MEDICAL_NUMBER, emergencyTelHref, EMERGENCY_SERVICES, sosCallbackVerdict,
 } from '../packages/shared/src/emergency';
 import { translations } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 const { he, en } = translations;
 
 let failures = 0;

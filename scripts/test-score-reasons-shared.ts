@@ -58,7 +58,7 @@ console.log('\nlive-ops — the reason vocabulary has one definition');
 // surface cannot quietly ship with half a vocabulary.
 {
   const APPS_WITH_PICKER = [
-    { name: 'play-web (staff console)', file: 'apps/play-web/src/i18n.ts' },
+    { name: 'play-web (staff console)', file: 'apps/play-web/src/i18n.staff.ts' },
     { name: 'creator-web (run console)', file: 'apps/creator-web/src/i18n.ts' },
   ];
   for (const app of APPS_WITH_PICKER) {
@@ -85,7 +85,7 @@ console.log('\nlive-ops — the reason vocabulary has one definition');
 // rather than reasons, and are declared here so that list cannot quietly grow.
 {
   const NON_ID_LABELS = new Set(['reasonLabel', 'reasonOther' + 'Placeholder']);
-  const APPS = ['apps/play-web/src/i18n.ts', 'apps/creator-web/src/i18n.ts'];
+  const APPS = ['apps/play-web/src/i18n.staff.ts', 'apps/creator-web/src/i18n.ts'];
   let scanned = 0;
   for (const file of APPS) {
     const src = read(file);

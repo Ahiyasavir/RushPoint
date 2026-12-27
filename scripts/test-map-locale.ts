@@ -19,6 +19,7 @@ import { mapLocale as creatorMapLocale, MAP_LOCALE_KEYS as CREATOR_KEYS } from '
 import { mapLocale as playMapLocale, MAP_LOCALE_KEYS as PLAY_KEYS } from '../apps/play-web/src/lib/mapLocale';
 import { translations as CREATOR } from '../apps/creator-web/src/i18n';
 import { translations as PLAY } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let failures = 0;

@@ -18,6 +18,7 @@
 //   npx tsx scripts/test-share-card-labels.ts
 // ─────────────────────────────────────────────────────────────────────────────
 import { translations } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 import { shareCardLabels, type ShareCardDict } from '../apps/play-web/src/lib/shareCardLabels';
 
 let passed = 0;

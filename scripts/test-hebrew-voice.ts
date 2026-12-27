@@ -9,6 +9,7 @@
 // CALLED with sample arguments, so the check reads the sentence a person reads.
 import { translations as CREATOR } from '../apps/creator-web/src/i18n';
 import { translations as PLAY } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 // A masculine-singular imperative at a word start. Not in the list: "עבור" (almost always the
 // preposition "for") and "מלא" (almost always the adjective "full").

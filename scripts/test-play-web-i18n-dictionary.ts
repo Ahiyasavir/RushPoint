@@ -46,6 +46,7 @@
 //   npx tsx scripts/test-play-web-i18n-dictionary.ts
 // ─────────────────────────────────────────────────────────────────────────────
 import { translations } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let passed = 0;
 let failed = 0;
