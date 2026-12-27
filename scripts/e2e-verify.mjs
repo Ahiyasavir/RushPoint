@@ -3154,6 +3154,8 @@ async function main() {
   await handTo(creator, CTX, uidB, 'sv-choice');
   const rB1 = await svB.call('submitTaskAnswer', { ...CTX, taskId: 'sv-choice', answer: C2 });
   check('choice survey completes correct for team B', rB1?.correct === true, JSON.stringify(rB1));
+  await handTo(creator, CTX, uidA, 'sv-text'); // no-op when routing already moved it there
+  await handTo(creator, CTX, uidB, 'sv-text');
   await svA.call('submitTaskAnswer', { ...CTX, taskId: 'sv-text', answer: '  We loved the fountain!  ' });
   await svB.call('submitTaskAnswer', { ...CTX, taskId: 'sv-text', answer: 'Best day ever' });
 
@@ -13060,6 +13062,7 @@ async function main() {
       tightRec?.arrivalUnverified === undefined, JSON.stringify(tightRec?.arrivalUnverified));
 
     // Now the hopeless-reception case, on the 40m mission: a 300m fix.
+    await handTo(creator, T, pj.teamId, 'tr-b'); // no-op when routing already moved it there
     const refused = await pinpoint.call('completeTask', {
       ...T, taskId: 'tr-b', lat: 31.7683, lng: 35.2137, accuracyMeters: 300,
     }).then(() => ({ code: 'accepted' })).catch((e) => ({ code: String(e?.code ?? e) }));
