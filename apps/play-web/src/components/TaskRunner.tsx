@@ -92,7 +92,7 @@ import { warmthBucket, warmthClass, nextTrend, hurryCrossing, type Trend } from 
 import { StopwatchIcon, FlameIcon, BoltIcon, HourglassIcon } from './FuseIcons';
 import { resolveCardExit } from '../lib/cardExit';
 import {
-  gpsRetryDelayMs, offlineSubmitGate, helpAlreadySent, blockedGuidance, BLOCKED_HELP_KEY,
+  gpsRetryDelayMs, offlineSubmitGate, withoutOfflineNudge, helpAlreadySent, blockedGuidance, BLOCKED_HELP_KEY,
   canCompleteWithoutLocation,
   checkInNeedsNoFix,
 } from '../lib/stuckGuards';
@@ -834,6 +834,12 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
   // nudges ONCE per task and then defers to the network — the server is the
   // authority and will reject if the submission truly cannot be made.
   const offlineNudgedFor = useRef<string | null>(null);
+  const offlineNudge = useRef<string | null>(null);
+  useEffect(() => {
+    const back = () => setMsg((cur) => withoutOfflineNudge(cur, offlineNudge.current));
+    window.addEventListener('online', back);
+    return () => window.removeEventListener('online', back);
+  }, []);
   function blockedOffline(offlineMsg: string = t.task.offlineSubmit): boolean {
     const gate = offlineSubmitGate({
       online: typeof navigator === 'undefined' ? undefined : navigator.onLine,
@@ -842,7 +848,8 @@ export default function TaskRunner({ session, state, stage, onChanged, role = 's
     });
     offlineNudgedFor.current = gate.nudgedForTaskId;
     if (gate.blocked) {
-      showError(`${offlineMsg} ${t.task.offlineTapAgain}`);
+      offlineNudge.current = `${offlineMsg} ${t.task.offlineTapAgain}`;
+      showError(offlineNudge.current);
       return true;
     }
     return false;
