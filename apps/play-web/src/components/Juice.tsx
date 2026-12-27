@@ -101,10 +101,11 @@ export function DoneExtras({ input, taskId, rank, rankKey }: { input: BadgeInput
             <span>{t.juice.albumTitle}</span>
             <span className="tabular-nums">{t.juice.albumCount({ n: badges.filter((b) => b.earned).length, of: badges.length })}</span>
           </p>
-          <ul className="flex flex-wrap justify-center gap-1.5">
+          {/* One row on every phone: the medals shrink rather than leave the last one alone below. */}
+          <ul className="flex justify-center gap-1">
             {badges.map((b) => (
-              <li key={b.id} title={t.juice.badges[b.id].name}>
-                <Medallion badge={b} size="w-9 h-9" />
+              <li key={b.id} title={t.juice.badges[b.id].name} className="flex-1 min-w-0 max-w-9">
+                <Medallion badge={b} size="w-full aspect-square" />
                 <span className="sr-only">{t.juice.badges[b.id].name}</span>
               </li>
             ))}
