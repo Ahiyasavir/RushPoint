@@ -23,3 +23,11 @@
   The live page did the same before this change. `Layout.astro` deliberately preloads only the body
   face; changing that is a separate decision.
 - The forms were exercised against a mocked API, not the live callable.
+
+## `/live` after the audition
+
+The page was the application form for one evening (22 October) and kept inviting teams after it.
+It is now the community card plus two links home, with no words of its own, so nothing on it can
+go stale. The address stays: printed QR codes point at it. `copy/live.ts`, `EventCountdown.astro`,
+`QuestionCard.astro`, `utils/liveEvent.ts` and the `submitLiveApplication` callable are left in
+place, unused by any page, for a next audition; delete them if there will not be one.

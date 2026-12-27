@@ -1,6 +1,7 @@
 ---
 /**
- * The community, on the first screen (change: landing-home-1227).
+ * The community card (change: landing-home-1227): first screen of the home page, and the whole
+ * of /live.
  *
  * RushPoint Live is the WhatsApp community of the people who race in Jerusalem.
  * The big green button joins it. Under it, three tiny missions up a Jerusalem
@@ -18,9 +19,11 @@ type Landing = CollectionEntry<'homePages'>['data']['landing'];
 
 interface Props {
   content: Landing['climb'];
+  /** 'h1' where the card is the page's own title (the community page). */
+  heading?: 'h1' | 'p';
 }
 
-const { content } = Astro.props as Props;
+const { content, heading: Heading = 'p' } = Astro.props as Props;
 
 const step = (n: number) => content.step.replace('{n}', String(n));
 const letters = [...content.word.answer];
@@ -43,7 +46,9 @@ const STOPS = [
     <span class="h-2 w-2 rounded-full bg-[#8ef0b4]" aria-hidden="true"></span>
     <span>RushPoint Live</span>
   </p>
-  <p class="mt-1 text-center font-heading text-[1.7rem] font-extrabold leading-tight">{content.title}</p>
+  <Heading class="mt-1 text-center font-heading text-[1.7rem] font-extrabold leading-tight text-white">
+    {content.title}
+  </Heading>
   <p class="mb-3 text-center text-sm font-semibold text-white/80">{content.intro}</p>
 
   <a class="rp-climb-join rp-climb-main" href={WHATSAPP_COMMUNITY_URL} target="_blank" rel="noopener">

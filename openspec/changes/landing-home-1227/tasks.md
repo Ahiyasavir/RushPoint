@@ -14,3 +14,9 @@
 - [ ] Owner: confirm the community is open to strangers, and the wording
 - [ ] Owner: try the join button on a phone (the link was never opened or joined here)
 - [ ] Deploy (not part of this change)
+
+## Follow-up: `/live` after the audition date
+
+- [x] RED: `scripts/test-marketing-home-cro.ts` section I (card shown, no form, no countdown)
+- [x] GREEN: `/he/live/` and `/en/live/` are the community card; `SummitClimb` takes `heading="h1"`
+- [x] Tagline names team days, so the first screen speaks to companies too

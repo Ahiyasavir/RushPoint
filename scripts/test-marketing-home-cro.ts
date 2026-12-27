@@ -583,6 +583,17 @@ if (doorsSource === null) {
   );
 }
 
+// ── I. The community page never goes stale ──────────────────────────────────
+// /live was one evening's application form, and it went on inviting people after the date.
+const liveSource = read('src/pages/[lang]/live/index.astro');
+if (liveSource === null) {
+  check('I · the community page could be scanned', false, 'live/index.astro');
+} else {
+  check('I · it shows the community card', /<SummitClimb\b/.test(liveSource), '<SummitClimb');
+  check('I · it takes no application', !/<form[\s>]|submitLiveApplication/.test(liveSource), 'no form');
+  check('I · it counts down to nothing', !/EventCountdown|liveCopy|liveEvent['"\/]/.test(liveSource), 'no event');
+}
+
 console.log('');
 if (failures > 0) {
   console.log(`MARKETING HOME CRO TESTS FAILED :: ${failures} of ${checks}`);

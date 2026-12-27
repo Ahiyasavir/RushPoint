@@ -28,7 +28,8 @@ the contact callable on the API.
   `WHATSAPP_COMMUNITY_URL` in `src/utils/i18n.ts`, and nowhere else.
 - **The community card** (`SummitClimb.astro`) is the big join button and three
   missions on the first screen. Their words are in `landing.climb` of each
-  language file and editable in the CMS.
+  language file and editable in the CMS. The same card is the whole of `/live`
+  (`src/pages/[lang]/live/index.astro`), where printed QR codes point.
 - **The code box** sends the reader to the player app with `?code=`.
   `src/utils/joinCode.ts` mirrors play-web's normalizer, and
   `scripts/test-marketing-join-code.ts` fails if the two disagree.
