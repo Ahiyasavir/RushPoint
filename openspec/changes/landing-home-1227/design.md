@@ -1,9 +1,11 @@
 ## Decisions
 
-- **The climb won over two other hooks.** A hidden code scattered down the page would be finished by
-  almost nobody and hides content; a mock chat would look like members who do not exist. The climb
-  matches the community's name, starts with one tap on the first screen and shows what the product
-  does. No timer, no timeout, and the invite is one tap away without playing.
+- **Three short missions won over two other hooks.** A hidden code scattered down the page would be
+  finished by almost nobody and hides content; a mock chat would look like members who do not exist.
+  The missions start with one tap on the first screen and show what the product does. No timer, no
+  timeout, and the invite is one tap away without playing.
+- **The structure tests stay true.** The folded blocks are still on the page, in the same order
+  relative to the playable mission; they are inside `<details>`, not removed.
 
 - **Fonts stay as `packages/brand/tokens.mjs` declares them** (Rubik, Assistant, JetBrains Mono).
   They are what the site and the apps ship, and both Rubik and Assistant cover Hebrew.

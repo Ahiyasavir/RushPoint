@@ -83,7 +83,8 @@ collections:
                   - { label: 'משפט פתיחה', name: intro, widget: string }
                   - { label: 'מונה המשימות (עם {n})', name: step, widget: string }
                   - { label: 'תשובה שגויה', name: wrong, widget: string }
-                  - { label: 'קישור להצטרפות בלי לשחק', name: direct, widget: string }
+                  - { label: 'הכפתור הירוק הגדול', name: direct, widget: string }
+                  - { label: 'שורה לפני המשימות', name: or, widget: string }
                   - { label: 'לשחק שוב', name: replay, widget: string }
                   - label: 'משימה 1: חידה'
                     name: riddle
@@ -159,12 +160,8 @@ collections:
                   - { label: 'תגית', name: tagline, widget: string }
                   - { label: 'כותרת', name: title, widget: string }
                   - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
-                  - { label: 'בועות ההודעה', name: messages, widget: list }
                   - { label: 'כפתור', name: action, widget: string }
-                  - { label: 'כפתור לפני שיש קישור', name: pendingAction, widget: string }
-                  - { label: 'נושא המייל לבקשת קישור', name: pendingSubject, widget: string }
                   - { label: 'הערה', name: note, widget: string }
-                  - { label: 'קישור לאתגר הטיפוס', name: climbLink, widget: string }
               - label: 'ימי גיבוש לחברות'
                 name: companies
                 widget: object
@@ -204,6 +201,9 @@ collections:
                 fields:
                   - { label: 'כותרת', name: title, widget: string }
                   - { label: 'משפט מתחת לכותרת', name: subtitle, widget: string }
+                  - { label: 'שורה מקופלת: איך זה עובד', name: howSummary, widget: string }
+                  - { label: 'שורה מקופלת: מה המערכת עושה', name: whySummary, widget: string }
+                  - { label: 'שורה מקופלת: רעיונות למשימות', name: ideasSummary, widget: string }
                   - { label: 'כפתור פתיחת המחשבון', name: plannerSummary, widget: string }
               - label: 'צרו קשר'
                 name: contact
@@ -223,8 +223,6 @@ collections:
                 collapsed: true
                 fields:
                   - { label: 'תווית קו הסיום', name: badge, widget: string }
-          - { label: 'שאלת הפתיחה', name: heroStartTitle, widget: string }
-          - { label: 'כפתורי אירוע', name: heroOccasions, widget: list, fields: [{ label: 'מזהה', name: id, widget: string }, { label: 'טקסט', name: label, widget: string }] }
           - { label: 'שלושה שלבים', name: heroStory, widget: list, fields: [{ label: 'אייקון', name: icon, widget: string }, { label: 'כותרת', name: title, widget: string }, { label: 'פירוט', name: detail, widget: text }] }
           - { label: 'כפתור ראשי', name: primaryAction, widget: string }
 
@@ -527,7 +525,8 @@ collections:
                   - { label: 'משפט פתיחה', name: intro, widget: string }
                   - { label: 'מונה המשימות (עם {n})', name: step, widget: string }
                   - { label: 'תשובה שגויה', name: wrong, widget: string }
-                  - { label: 'קישור להצטרפות בלי לשחק', name: direct, widget: string }
+                  - { label: 'הכפתור הירוק הגדול', name: direct, widget: string }
+                  - { label: 'שורה לפני המשימות', name: or, widget: string }
                   - { label: 'לשחק שוב', name: replay, widget: string }
                   - label: 'משימה 1: חידה'
                     name: riddle
@@ -603,12 +602,8 @@ collections:
                   - { label: 'תגית', name: tagline, widget: string }
                   - { label: 'כותרת', name: title, widget: string }
                   - { label: 'משפט מתחת לכותרת', name: subtitle, widget: text }
-                  - { label: 'בועות ההודעה', name: messages, widget: list }
                   - { label: 'כפתור', name: action, widget: string }
-                  - { label: 'כפתור לפני שיש קישור', name: pendingAction, widget: string }
-                  - { label: 'נושא המייל לבקשת קישור', name: pendingSubject, widget: string }
                   - { label: 'הערה', name: note, widget: string }
-                  - { label: 'קישור לאתגר הטיפוס', name: climbLink, widget: string }
               - label: 'ימי גיבוש לחברות'
                 name: companies
                 widget: object
@@ -648,6 +643,9 @@ collections:
                 fields:
                   - { label: 'כותרת', name: title, widget: string }
                   - { label: 'משפט מתחת לכותרת', name: subtitle, widget: string }
+                  - { label: 'שורה מקופלת: איך זה עובד', name: howSummary, widget: string }
+                  - { label: 'שורה מקופלת: מה המערכת עושה', name: whySummary, widget: string }
+                  - { label: 'שורה מקופלת: רעיונות למשימות', name: ideasSummary, widget: string }
                   - { label: 'כפתור פתיחת המחשבון', name: plannerSummary, widget: string }
               - label: 'צרו קשר'
                 name: contact
@@ -667,8 +665,6 @@ collections:
                 collapsed: true
                 fields:
                   - { label: 'תווית קו הסיום', name: badge, widget: string }
-          - { label: 'שאלת הפתיחה', name: heroStartTitle, widget: string }
-          - { label: 'כפתורי אירוע', name: heroOccasions, widget: list, fields: [{ label: 'מזהה', name: id, widget: string }, { label: 'טקסט', name: label, widget: string }] }
           - { label: 'שלושה שלבים', name: heroStory, widget: list, fields: [{ label: 'אייקון', name: icon, widget: string }, { label: 'כותרת', name: title, widget: string }, { label: 'פירוט', name: detail, widget: text }] }
           - { label: 'כפתור ראשי', name: primaryAction, widget: string }
 

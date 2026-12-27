@@ -1,15 +1,16 @@
 ## Tasks
 
 - [x] Code box with a deep link to the player app, with a parity test
-- [x] Three paths under the hero
+- [x] Two paths under the hero
 - [x] Community section and the single invite link constant
 - [x] Company team day section and request builder
 - [x] Contact section, one shared form
 - [x] Station bar
 - [x] Hebrew and English copy, CMS fields
 - [x] Phone length pass (second design iteration)
-- [x] The climb challenge, three missions and a summit
-- [x] Real WhatsApp invite link in `WHATSAPP_COMMUNITY_URL`
-- [ ] Owner: confirm the community and team day wording
+- [x] The community card: big join button and three missions
+- [x] RushPoint Live invite link in `WHATSAPP_COMMUNITY_URL`
+- [x] Shorter page: folded builder sections, bar steps aside for the video
+- [ ] Owner: confirm the community is open to strangers, and the wording
 - [ ] Owner: try the join button on a phone (the link was never opened or joined here)
 - [ ] Deploy (not part of this change)

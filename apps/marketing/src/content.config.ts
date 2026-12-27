@@ -175,10 +175,13 @@ const homePages = defineCollection({
       climb: z.object({
         title: z.string(),
         intro: z.string(),
+        /** The big join button. */
+        direct: z.string(),
+        /** The line introducing the missions under it. */
+        or: z.string(),
         /** `{n}` is replaced on the page. */
         step: z.string(),
         wrong: z.string(),
-        direct: z.string(),
         replay: z.string(),
         riddle: z.object({ question: z.string(), answers: z.array(z.string()), correct: z.number() }),
         word: z.object({ question: z.string(), letters: z.array(z.string()), answer: z.string() }),
@@ -202,13 +205,8 @@ const homePages = defineCollection({
         tagline: z.string(),
         title: z.string(),
         subtitle: z.string(),
-        messages: z.array(z.string()),
         action: z.string(),
-        /** Shown instead of `action` until the invite link is configured. */
-        pendingAction: z.string(),
-        pendingSubject: z.string(),
         note: z.string(),
-        climbLink: z.string(),
       }),
       companies: z.object({
         tagline: z.string(),
@@ -234,7 +232,15 @@ const homePages = defineCollection({
         /** For firms that run challenge days for their own clients. */
         pilot: z.string(),
       }),
-      build: z.object({ title: z.string(), subtitle: z.string(), plannerSummary: z.string() }),
+      build: z.object({
+        title: z.string(),
+        subtitle: z.string(),
+        /** The folded rows under the build button. */
+        howSummary: z.string(),
+        whySummary: z.string(),
+        ideasSummary: z.string(),
+        plannerSummary: z.string(),
+      }),
       contact: z.object({
         tagline: z.string(),
         title: z.string(),
@@ -247,8 +253,6 @@ const homePages = defineCollection({
       finish: z.object({ badge: z.string() }),
     }),
     /** The door for a visitor who came to PLAY, shown under the hero CTAs. */
-    heroStartTitle: z.string(),
-    heroOccasions: z.array(z.object({ id: z.string(), label: z.string() })),
     heroStory: z.array(z.object({ icon: z.string(), title: z.string(), detail: z.string() })),
     heroJoinPrompt: z.string(),
     heroJoinAction: z.string(),

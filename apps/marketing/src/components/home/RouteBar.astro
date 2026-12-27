@@ -140,7 +140,12 @@ const { label, progress, done, total, items } = Astro.props as Props;
       for (const s of stations) {
         if (s.getBoundingClientRect().top < window.innerHeight * 0.6) at = Math.max(at, Number(s.dataset.station));
       }
-      bar.hidden = code.getBoundingClientRect().bottom > 0;
+      // Out of the way while a video is on screen: its button sits low in the frame.
+      const overVideo = [...document.querySelectorAll('[data-rp-video]')].some((video) => {
+        const box = video.getBoundingClientRect();
+        return box.top < window.innerHeight && box.bottom > window.innerHeight * 0.4;
+      });
+      bar.hidden = overVideo || code.getBoundingClientRect().bottom > 0;
       bar.style.setProperty('--rp-at', `${((at - 1) / (total - 1)) * 100}%`);
       // Station six is the last one; past it is the finish line.
       const finish = document.querySelector('.rp-finish');

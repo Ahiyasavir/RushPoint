@@ -59,7 +59,7 @@ export interface Props {
   challenge: string;
   /** The box for a visitor who came to PLAY (change: landing-home-1227). */
   code: { title: string; label: string; action: string; hint: string };
-  /** The community, as three missions on the first screen. */
+  /** The community: the big join button and three missions. */
   climb: Parameters<typeof SummitClimb>[0];
   /** The other reasons to be here, each a jump down the page. */
   paths: { href: string; icon: string; title: string; detail: string }[];

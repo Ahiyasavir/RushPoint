@@ -18,8 +18,7 @@ import {
   pageUrl,
   pagePath,
   OG_LOCALE,
-  communityHref,
-  hasCommunityLink,
+  WHATSAPP_COMMUNITY_URL,
   type Language,
 } from '~/utils/i18n';
 import { landingPageUrl, mediaLabels, CREATOR_BUILD_URL } from '~/navigation';
@@ -61,14 +60,12 @@ const metadata = {
 {/*
   SECTION ORDER IS THE ARGUMENT (change: landing-home-1227).
 
-  The page is walked like a race route, because that is what it sells. Station
-  one is the code box: someone who came to play is served on the first screen and
-  owes the page nothing more. Then the playable mission (play before you read),
-  the two things the business needs heard (the community, team days), who built
-  it, how to build your own, and a way to talk to us. RouteBar.astro reads the
-  station tags and keeps the four destinations one tap away.
-
-  Backgrounds alternate so a long page has a rhythm instead of a scroll.
+  The page is walked like a race route. What people came for is served first: the
+  game code and the community on the first screen, then team days and a way to
+  talk to us. Whoever keeps walking plays a mission, is asked into the community
+  once more, and finds how to build a race, folded so it does not stretch the
+  road. RouteBar.astro reads the station tags and keeps the four destinations one
+  tap away.
 */}
 
 <PageLayout metadata={metadata} language={language} alternates={alternatesFor('')}>
@@ -79,7 +76,7 @@ const metadata = {
     trust={t.heroTrust}
     challenge={t.heroChallenge}
     code={{ title: t.heroJoinPrompt, action: t.heroJoinAction, label: l.codeEntry.label, hint: l.codeEntry.hint }}
-    climb={{ content: l.climb, community: l.community }}
+    climb={{ content: l.climb }}
     paths={[
       { href: '#companies', icon: 'tabler:briefcase', ...l.paths.companies },
       { href: `#${TRY_MISSION_ID}`, icon: 'tabler:player-play', ...l.paths.play },
@@ -87,6 +84,20 @@ const metadata = {
     clip={t.heroClip}
     taste={t.heroTaste}
     story={t.heroStory}
+  />
+
+  <CompaniesSection
+    language={language}
+    station={station(2, l.route.companies)}
+    content={l.companies}
+    form={contact}
+  />
+
+  <ContactSection
+    language={language}
+    station={station(3, l.route.contact)}
+    content={l.contact}
+    form={contact}
   />
 
   {
@@ -127,7 +138,7 @@ const metadata = {
           {/* Friction reduction, immediately above the thing it unlocks. Everything
               a visitor is afraid this will cost, answered before they scroll into it. */}
           <div class="pt-12">
-            <StationMark {...station(2, l.route.play)} />
+            <StationMark {...station(4, l.route.play)} />
           </div>
           <p class="mx-auto flex w-fit items-center gap-2 rounded-full border border-line bg-page px-5 py-2.5 text-sm font-semibold text-default shadow-sm">
             <Icon name="tabler:bolt" class="h-5 w-5 shrink-0 text-secondary dark:text-primary" />
@@ -139,14 +150,77 @@ const metadata = {
     )
   }
 
-  <CommunitySection station={station(3, l.route.community)} content={l.community} />
+  {
+    /*
+      Asked once more, now that they have felt what it is. Then the creator's half
+      of the page: one button, and the long answers folded so nobody has to
+      scroll through them to get anywhere.
+    */
+  }
+  <CommunitySection station={station(5, l.route.community)} content={l.community} />
 
-  <CompaniesSection
-    language={language}
-    station={station(4, l.route.companies)}
-    content={l.companies}
-    form={contact}
-  />
+  <section id="build" class="scroll-mt-[72px] bg-surface-tint px-4 py-16 sm:px-6">
+    <div class="mx-auto max-w-2xl text-center">
+      <StationMark {...station(STATIONS, l.route.build)} />
+      <h2 class="mb-3 font-heading text-3xl font-extrabold tracking-tight text-heading sm:text-5xl">{l.build.title}</h2>
+      <p class="mb-6 text-lg text-muted">{l.build.subtitle}</p>
+      <a class="btn-primary w-full text-xl font-extrabold sm:w-auto" href={CREATOR_BUILD_URL} target="_blank" rel="noopener">
+        {t.primaryAction}
+      </a>
+    </div>
+
+    <div class="mx-auto mt-8 flex max-w-6xl flex-col gap-3">
+      <details class="rp-fold">
+        <summary>
+          <Icon name="tabler:route" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+          <span>{l.build.howSummary}</span>
+        </summary>
+        <Steps title={t.stepsTitle} items={t.steps} isReversed />
+      </details>
+
+      <details class="rp-fold">
+        <summary>
+          <Icon name="tabler:sparkles" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+          <span>{l.build.whySummary}</span>
+        </summary>
+        <div class="rp-swipe">
+          <Features
+            id="what-it-is"
+            tagline={t.featuresTagline}
+            title={t.featuresTitle}
+            subtitle={t.featuresSubtitle}
+            items={t.features}
+          />
+        </div>
+      </details>
+
+      {
+        /* Ideas they can use as they are, signed up or not. */
+        t.missionIdeas && (
+          <details class="rp-fold">
+            <summary>
+              <Icon name="tabler:bulb" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+              <span>{l.build.ideasSummary}</span>
+            </summary>
+            <MissionIdeas content={t.missionIdeas} />
+          </details>
+        )
+      }
+
+      {
+        /* How many stations: the same capacity model scripts/preflight-game.ts runs. */
+        t.gamePlanner && (
+          <details class="rp-fold">
+            <summary>
+              <Icon name="tabler:calculator" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
+              <span>{l.build.plannerSummary}</span>
+            </summary>
+            <GamePlanner content={t.gamePlanner} />
+          </details>
+        )
+      }
+    </div>
+  </section>
 
   {
     /*
@@ -176,72 +250,6 @@ const metadata = {
           </div>
         </div>
       </section>
-    )
-  }
-
-  {/* The creator's half of the page: pick an occasion and start. */}
-  <section id="build" class="scroll-mt-[72px] bg-surface-tint px-4 pt-16 sm:px-6">
-    <div class="mx-auto max-w-2xl text-center">
-      <StationMark {...station(5, l.route.build)} />
-      <h2 class="mb-3 font-heading text-3xl font-extrabold tracking-tight text-heading sm:text-5xl">{l.build.title}</h2>
-      <p class="mb-6 text-lg text-muted">{l.build.subtitle}</p>
-      <p class="mb-3 font-heading text-xl font-bold text-heading">{t.heroStartTitle}</p>
-      <ul class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {
-          t.heroOccasions.map((o) => (
-            <li class="flex">
-              <a
-                class="inline-flex min-h-14 w-full items-center justify-center rounded-2xl border-2 border-primary/50 bg-page px-3 text-base font-bold text-heading transition hover:bg-primary/10"
-                href={`${CREATOR_BUILD_URL}&occasion=${o.id}`}
-                target="_blank"
-                rel="noopener"
-              >
-                {o.label}
-              </a>
-            </li>
-          ))
-        }
-      </ul>
-    </div>
-  </section>
-
-  <div class="rp-swipe bg-surface-tint">
-    <Features
-      id="what-it-is"
-      tagline={t.featuresTagline}
-      title={t.featuresTitle}
-      subtitle={t.featuresSubtitle}
-      items={t.features}
-    />
-  </div>
-
-  <Steps title={t.stepsTitle} items={t.steps} isReversed />
-
-  {
-    /*
-      Having felt what playing is like, the visitor's next question is what they would have to
-      WRITE. This answers it with ideas they can use as they are, signed up or not.
-    */
-    t.missionIdeas && (
-      <div class="bg-surface-tint">
-        <MissionIdeas content={t.missionIdeas} />
-      </div>
-    )
-  }
-
-  {
-    /*
-      And the question that decides whether the day works at all: how many stations. Same
-      capacity model scripts/preflight-game.ts runs against a real game before an event.
-    */
-    t.gamePlanner && (
-      <details class="rp-planner mx-auto my-10 max-w-4xl px-4">
-        <summary class="flex min-h-14 cursor-pointer list-none items-center justify-center gap-2 rounded-2xl border-2 border-line px-4 text-center font-heading text-lg font-bold text-heading hover:border-primary">
-          <Icon name="tabler:calculator" class="h-6 w-6 shrink-0 text-secondary dark:text-primary" />
-          <span>{l.build.plannerSummary}</span>
-        </summary>
-        <GamePlanner content={t.gamePlanner} />
-      </details>
     )
   }
 
@@ -284,13 +292,6 @@ const metadata = {
     )
   }
 
-  <ContactSection
-    language={language}
-    station={station(STATIONS, l.route.contact)}
-    content={l.contact}
-    form={contact}
-  />
-
   {/* The finish line. Both ways on, the community first. */}
   <div class="rp-finish-line bg-surface-tint">
     <p class="rp-finish scroll-mt-24 mx-auto flex w-fit items-center gap-2 pt-14 font-heading text-lg font-extrabold text-heading">
@@ -301,10 +302,10 @@ const metadata = {
       actions={[
         {
           variant: 'primary',
-          text: hasCommunityLink() ? l.community.action : l.community.pendingAction,
-          href: communityHref(l.community.pendingSubject),
+          text: l.community.action,
+          href: WHATSAPP_COMMUNITY_URL,
           icon: 'tabler:brand-whatsapp',
-          target: hasCommunityLink() ? '_blank' : undefined,
+          target: '_blank',
         },
         { text: t.primaryAction, href: CREATOR_BUILD_URL, target: '_blank' },
       ]}
@@ -321,7 +322,7 @@ const metadata = {
     total={STATIONS}
     items={[
       { href: '#code', icon: 'tabler:ticket', label: l.route.code },
-      { href: '#community', icon: 'tabler:brand-whatsapp', label: l.route.community },
+      { href: '#climb', icon: 'tabler:brand-whatsapp', label: l.route.community },
       { href: '#companies', icon: 'tabler:briefcase', label: l.route.companies },
       { href: '#contact', icon: 'tabler:message-circle', label: l.route.contact },
     ]}
@@ -333,6 +334,40 @@ const metadata = {
   .rp-finish-line :global(.btn-primary) {
     font-size: 1.2rem;
     font-weight: 800;
+  }
+
+  /* The long answers for someone building a race, one tap each. */
+  .rp-fold {
+    border: 2px solid var(--aw-color-border);
+    border-radius: 1.25rem;
+    background: var(--aw-color-bg-page);
+  }
+  .rp-fold > summary {
+    display: flex;
+    min-height: 3.75rem;
+    cursor: pointer;
+    list-style: none;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding-inline: 1rem;
+    text-align: center;
+    font-family: var(--aw-font-heading);
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: var(--aw-color-text-heading);
+  }
+  .rp-fold > summary::-webkit-details-marker {
+    display: none;
+  }
+  .rp-fold > summary::after {
+    content: '+';
+    margin-inline-start: auto;
+    font-size: 1.5rem;
+    line-height: 1;
+  }
+  .rp-fold[open] > summary::after {
+    content: '\2212';
   }
 
   /* Six cards stacked were two screens of a phone. Swiped, they are one. */

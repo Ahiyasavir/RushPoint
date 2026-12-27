@@ -1,31 +1,26 @@
 ---
 /**
- * The climb: three tiny missions whose summit is the community invite
- * (change: landing-home-1227).
+ * The community, on the first screen (change: landing-home-1227).
  *
- * It is the community's name ("ביחד לפסגה") turned into the thing this product
- * does: solve, move up, arrive. The invite is never locked behind it. A direct
- * join link sits under every step, and without scripting the card is the title
- * and that link. No clocks and no timeouts on anything the reader has to do.
+ * RushPoint Live is the WhatsApp community of the people who race in Jerusalem.
+ * The big green button joins it. Under it, three tiny missions up a Jerusalem
+ * hill end at the same invite, for whoever would rather play their way in. The
+ * invite is never locked behind them, and without scripting the card is the
+ * title and the button. No clocks and no timeouts on anything the reader does.
  *
  * NO PROSE HERE: every word arrives from the page's language file.
  */
 import { Icon } from 'astro-icon/components';
-import { communityHref, hasCommunityLink } from '~/utils/i18n';
+import { WHATSAPP_COMMUNITY_URL } from '~/utils/i18n';
 import type { CollectionEntry } from 'astro:content';
 
 type Landing = CollectionEntry<'homePages'>['data']['landing'];
 
 interface Props {
   content: Landing['climb'];
-  community: Landing['community'];
 }
 
-const { content, community } = Astro.props as Props;
-
-const linked = hasCommunityLink();
-const join = communityHref(community.pendingSubject);
-const external = linked ? { target: '_blank', rel: 'noopener' } : {};
+const { content } = Astro.props as Props;
 
 const step = (n: number) => content.step.replace('{n}', String(n));
 const letters = [...content.word.answer];
@@ -44,15 +39,19 @@ const STOPS = [
   id="climb"
   data-step="0"
 >
-  <p class="flex items-center justify-center gap-2 font-heading text-2xl font-extrabold leading-tight">
-    <Icon name="tabler:mountain" class="h-7 w-7 shrink-0 text-[#8ef0b4]" />
-    <span>{content.title}</span>
+  <p class="flex items-center justify-center gap-2 text-xs font-extrabold uppercase tracking-[0.2em] text-[#8ef0b4]" dir="ltr">
+    <span class="h-2 w-2 rounded-full bg-[#8ef0b4]" aria-hidden="true"></span>
+    <span>RushPoint Live</span>
   </p>
-  <p class="mt-1 text-center text-sm font-semibold text-white/80">
-    <span class="text-[#8ef0b4]">{community.title}</span>
-    <span aria-hidden="true"> · </span>
-    <span>{content.intro}</span>
-  </p>
+  <p class="mt-1 text-center font-heading text-[1.7rem] font-extrabold leading-tight">{content.title}</p>
+  <p class="mb-3 text-center text-sm font-semibold text-white/80">{content.intro}</p>
+
+  <a class="rp-climb-join rp-climb-main" href={WHATSAPP_COMMUNITY_URL} target="_blank" rel="noopener">
+    <Icon name="tabler:brand-whatsapp" class="h-8 w-8 shrink-0" />
+    <span>{content.direct}</span>
+  </a>
+
+  <p class="rp-climb-or mt-3 text-center text-sm font-bold text-white/70">{content.or}</p>
 
   <svg class="rp-climb-hill mx-auto mt-1 w-full max-w-[17rem]" viewBox="0 0 300 84" aria-hidden="true" focusable="false">
     <path class="rp-climb-back" d="M0 84 L62 34 L104 62 L150 24 L214 84 Z"></path>
@@ -71,6 +70,8 @@ const STOPS = [
 
   {/* `is:inline`, or the build would lift this rule out and hide the game for everybody. */}
   <noscript><style is:inline>
+    .rp-climb-or,
+    .rp-climb-hill,
     .rp-climb-game {
       display: none;
     }
@@ -130,9 +131,9 @@ const STOPS = [
     <div data-panel="3" hidden class="text-center">
       <p class="rp-climb-q !mb-1 !text-2xl" tabindex="-1">{content.summit.title}</p>
       <p class="mb-3 text-sm text-white/80">{content.summit.text}</p>
-      <a class="rp-climb-join" href={join} {...external}>
+      <a class="rp-climb-join" href={WHATSAPP_COMMUNITY_URL} target="_blank" rel="noopener">
         <Icon name="tabler:brand-whatsapp" class="h-7 w-7 shrink-0" />
-        <span>{linked ? content.summit.action : community.pendingAction}</span>
+        <span>{content.summit.action}</span>
       </a>
       <button type="button" class="rp-climb-replay mt-1 min-h-11 px-3 text-sm font-semibold underline underline-offset-2">
         {content.replay}
@@ -145,11 +146,6 @@ const STOPS = [
     >
     </p>
   </div>
-
-  <a class="rp-climb-direct" href={join} {...external}>
-    <Icon name="tabler:brand-whatsapp" class="h-5 w-5 shrink-0" />
-    <span>{linked ? content.direct : community.pendingAction}</span>
-  </a>
 
   <span class="rp-climb-confetti" aria-hidden="true">
     {Array.from({ length: 14 }, (_, i) => <i style={`--i:${i}`} />)}
@@ -291,25 +287,9 @@ const STOPS = [
     color: #052a1b;
     box-shadow: 0 14px 34px -12px rgb(37 211 102 / 90%);
   }
-  .rp-climb-direct {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    margin-top: 0.5rem;
-    border: 1px solid rgb(255 255 255 / 30%);
-    border-radius: 999px;
-    font-size: 0.9rem;
-    font-weight: 700;
-  }
-  .rp-climb-direct:hover {
-    border-color: #25d366;
-  }
-  /* At the summit the big button is the way in; two of them would be noise. The
-     room stays, so the card does not shrink under the reader's thumb. */
-  .rp-climb[data-step='3'] .rp-climb-direct {
-    visibility: hidden;
+  .rp-climb-main {
+    min-height: 4rem;
+    font-size: 1.25rem;
   }
   .rp-climb :is(button, a):focus-visible {
     outline: 3px solid #fff;

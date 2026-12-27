@@ -200,19 +200,7 @@ export const FACEBOOK_URL = 'https://www.facebook.com/profile.php?id=61593391145
 export const CONTACT_FALLBACK_EMAIL = 'admin.rushpoint@gmail.com';
 
 /**
- * The WhatsApp community invite (change: landing-home-1227), "ביחד לפסגה".
- *
- * The one place the link lives: every button on the site reads it through
- * `communityHref`. Emptied or malformed, the page offers an email request for the
- * link instead of a button that goes nowhere.
+ * The WhatsApp community invite (change: landing-home-1227): RushPoint Live, the
+ * people who race in Jerusalem. The one place the link lives.
  */
-export const WHATSAPP_COMMUNITY_URL: string = 'https://chat.whatsapp.com/BzJCnSoHlbUBB27643C0cX';
-
-export const hasCommunityLink = (url: string = WHATSAPP_COMMUNITY_URL): boolean =>
-  url.startsWith('https://chat.whatsapp.com/');
-
-/** Where the community button goes: the invite, or an email asking for it. */
-export const communityHref = (pendingSubject: string): string =>
-  hasCommunityLink()
-    ? WHATSAPP_COMMUNITY_URL
-    : `mailto:${CONTACT_FALLBACK_EMAIL}?subject=${encodeURIComponent(pendingSubject)}`;
+export const WHATSAPP_COMMUNITY_URL = 'https://chat.whatsapp.com/Dv6tgMxiA7HIe1qdy6fExn';

@@ -10,12 +10,13 @@
       "hint": "You can also paste the link you were sent"
     },
     "climb": {
-      "title": "Climb to the summit?",
-      "intro": "3 quick missions, invite on top",
+      "title": "Racing in Jerusalem?",
+      "intro": "The WhatsApp community of our racers in the city",
+      "direct": "Join RushPoint Live",
+      "or": "Or get there in 3 missions",
       "step": "Mission {n} of 3",
       "wrong": "Almost. Try again",
-      "direct": "Join without climbing",
-      "replay": "Climb again",
+      "replay": "Play again",
       "riddle": {
         "question": "What always goes up and never comes down?",
         "answers": [
@@ -26,25 +27,25 @@
         "correct": 1
       },
       "word": {
-        "question": "Where are we heading? Tap in order",
+        "question": "First to the finish wins. Tap in order",
         "letters": [
+          "C",
           "A",
-          "P",
-          "K",
-          "E"
+          "E",
+          "R"
         ],
-        "answer": "PEAK"
+        "answer": "RACE"
       },
       "together": {
-        "question": "Nobody summits alone. Light both",
+        "question": "You race as a team. Light both",
         "hint": "One is nice. Now the other",
         "left": "Me",
-        "right": "You"
+        "right": "My team"
       },
       "summit": {
-        "title": "You made the summit!",
-        "text": "Your invite is ready. See you inside.",
-        "action": "Step into the community"
+        "title": "You crossed the finish line!",
+        "text": "Your invite is ready. See you there.",
+        "action": "Join RushPoint Live"
       }
     },
     "paths": {
@@ -70,19 +71,10 @@
     },
     "community": {
       "tagline": "The WhatsApp community",
-      "title": "Together to the summit",
-      "subtitle": "The RushPoint community on WhatsApp. Join and pick the group you want.",
-      "messages": [
-        "RushPoint updates, straight to WhatsApp",
-        "Like building things? There is a development group",
-        "Into marketing? There is a group for that too",
-        "Running team days? There is a group for companies"
-      ],
+      "title": "RushPoint Live",
+      "subtitle": "This is where the people who race with us in Jerusalem are. Liked the missions? Come in.",
       "action": "Join the community",
-      "pendingAction": "Ask for an invite link",
-      "pendingSubject": "I want to join the Together to the summit community",
-      "note": "Free, and you can leave whenever you like",
-      "climbLink": "Or climb your way in: three quick missions"
+      "note": "Free, and you can leave whenever you like"
     },
     "companies": {
       "tagline": "For companies and teams",
@@ -144,8 +136,11 @@
     },
     "build": {
       "title": "Want to build your own race?",
-      "subtitle": "Pick what you are celebrating and start. It takes a few minutes.",
-      "plannerSummary": "Calculator: how many stations you need"
+      "subtitle": "Start from a ready game or from scratch. It takes a few minutes.",
+      "plannerSummary": "Calculator: how many stations you need",
+      "howSummary": "How it works",
+      "whySummary": "What the system does for you",
+      "ideasSummary": "Mission ideas"
     },
     "contact": {
       "tagline": "Get in touch",
@@ -160,8 +155,6 @@
       "badge": "Finish line"
     }
   },
-  "heroStartTitle": "What are you celebrating?",
-  "heroOccasions": [{"id": "birthday", "label": "Birthday"}, {"id": "mitzvah", "label": "Bar or bat mitzvah"}, {"id": "wedding", "label": "Wedding"}, {"id": "teamBuilding", "label": "Team building"}, {"id": "youthGroup", "label": "Youth group"}, {"id": "other", "label": "Something else"}],
   "heroStory": [{"icon": "tabler:brand-whatsapp", "title": "Send a code on WhatsApp", "detail": "Everyone joins from their phone, nothing to download"}, {"icon": "tabler:run", "title": "The teams head out", "detail": "Mission after mission, out in the field"}, {"icon": "tabler:trophy", "title": "The scoring runs itself", "detail": "At the end you see who won"}],
   "primaryAction": "Build your first race in 5 minutes",
   "heroTrust": "100% of players stayed active across the first games. Nobody sat it out.",
