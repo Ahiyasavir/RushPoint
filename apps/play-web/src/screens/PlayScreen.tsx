@@ -1354,7 +1354,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true,
           })}
           extras={juice && (
-            <juice.DoneExtras input={juice.badgeInputFrom(state, session.runId)} taskId={missionDone.taskId}
+            <juice.DoneExtras key={missionDone.taskId} input={juice.badgeInputFrom(state, session.runId)} taskId={missionDone.taskId}
               rankKey={`rp-rank:${session.runId}:${team.id}`}
               rank={doneStanding(state.run.leaderboard?.rankings as RankRow[] | undefined, team.id, team.score, {
                 live: runStatusForBoard === 'live', published: !!state.run.leaderboard?.published,
