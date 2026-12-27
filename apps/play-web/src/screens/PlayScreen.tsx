@@ -1462,7 +1462,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
                 : undefined}
             />
             )}
-            {juice && job && <juice.JobCard job={job} />}
+            {juice && job && <juice.JobCard key={job} job={job} />}
             <LockedTasksList stage={activeStage} state={state} />
           </>
         ) : state.nextStageReleaseAt && state.nextStageReleaseAt > Date.now() ? (

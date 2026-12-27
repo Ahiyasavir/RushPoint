@@ -360,8 +360,8 @@ body {
   .rp-arrival-veil { display: none; }
 }
 
-/* player-ux-hooked: every button answers the finger. The `scale` property, not `transform`, so a
+/* player-ux-hooked: a button with no press style of its own still answers the finger. The `scale` property, not `transform`, so a
    button placed with a translate does not jump while pressed. */
 @media (prefers-reduced-motion: no-preference) {
-  button:not(:disabled):active { scale: 0.97; }
+  button:not(:disabled):not([class*="active:"]):active { scale: 0.97; }
 }
