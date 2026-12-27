@@ -5,6 +5,7 @@
 import { computeMontageGrid, type RunRecapPhoto } from '@rushpoint/shared';
 import { stampBrand, loadImage } from './brandWatermark';
 import { routeShare, type ShareOutcome } from './shareLadder';
+import { drawText } from './canvasText';
 
 const W = 1080;
 const H = 1080;
@@ -36,7 +37,7 @@ export async function buildRecapCollage(
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 56px Outfit, Inter, sans-serif';
-  ctx.fillText(opts.title, W / 2, 80);
+  drawText(ctx, opts.title, W / 2, 80);
 
   const top = 120;
   const montageH = H * 0.74 - top + 120;

@@ -5,6 +5,7 @@
 import { buildChallengeParam } from '@rushpoint/shared';
 import { stampBrand } from './brandWatermark';
 import { routeShare, type ShareOutcome } from './shareLadder';
+import { drawText } from './canvasText';
 
 const W = 1080;
 const H = 1080;
@@ -55,12 +56,12 @@ export async function buildChallengeCard(opts: {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#FB923C';
   ctx.font = '800 56px Outfit, Inter, sans-serif';
-  ctx.fillText('Can you solve this?', W / 2, 150);
+  drawText(ctx, 'Can you solve this?', W / 2, 150);
 
   if (opts.gameName) {
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.font = '600 34px Inter, sans-serif';
-    ctx.fillText(opts.gameName, W / 2, 215);
+    drawText(ctx, opts.gameName, W / 2, 215);
   }
 
   // The question, wrapped + auto-sized.
@@ -70,7 +71,7 @@ export async function buildChallengeCard(opts: {
   const lines = wrap(ctx, opts.question, W - 160);
   const lineH = qSize * 1.25;
   let y = H / 2 - ((lines.length - 1) * lineH) / 2;
-  for (const ln of lines) { ctx.fillText(ln, W / 2, y); y += lineH; }
+  for (const ln of lines) { drawText(ctx, ln, W / 2, y, lines.join(' ')); y += lineH; }
 
   await stampBrand(ctx, {
     width: W, height: H,

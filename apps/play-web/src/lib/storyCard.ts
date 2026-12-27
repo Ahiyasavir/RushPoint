@@ -6,6 +6,7 @@ import { routeShare, type ShareOutcome } from './shareLadder';
 import type { IconName } from '@rushpoint/shared';
 import { drawIcon } from './canvasIcon';
 import { badgeRowX } from './badges';
+import { drawText } from './canvasText';
 
 export interface StoryCardData {
   gameName: string;
@@ -75,7 +76,7 @@ export async function buildStoryCard(data: StoryCardData): Promise<Blob | null> 
   const headline = data.headline ?? 'FINISHED!';
   const hlSize = fitText(ctx, headline, W - 120, 110);
   ctx.font = `800 ${hlSize}px Outfit, Inter, sans-serif`;
-  ctx.fillText(headline, W / 2, 610);
+  drawText(ctx, headline, W / 2, 610);
 
   // Game name (fit to width). Guard against undefined so the share card never
   // renders the literal "undefined" on this public/viral surface.
@@ -83,14 +84,14 @@ export async function buildStoryCard(data: StoryCardData): Promise<Blob | null> 
   const gnSize = fitText(ctx, gameName, W - 160, 52);
   ctx.font = `600 ${gnSize}px Inter, sans-serif`;
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillText(gameName, W / 2, 700);
+  drawText(ctx, gameName, W / 2, 700);
 
   // Team name
   const teamName = data.teamName ?? '';
   const tnSize = fitText(ctx, teamName, W - 220, 44);
   ctx.font = `500 ${tnSize}px Inter, sans-serif`;
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.fillText(teamName, W / 2, 770);
+  drawText(ctx, teamName, W / 2, 770);
 
   // The badges the team earned, one disc each, between the names and the score.
   const badges = data.badges ?? [];
@@ -105,10 +106,10 @@ export async function buildStoryCard(data: StoryCardData): Promise<Blob | null> 
   // Big score
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 320px Outfit, Inter, sans-serif';
-  ctx.fillText(data.heroValue ?? String(data.score), W / 2, 1170);
+  drawText(ctx, data.heroValue ?? String(data.score), W / 2, 1170);
   ctx.font = '600 46px Inter, sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.fillText(data.scoreLabel ?? 'POINTS', W / 2, 1240);
+  drawText(ctx, data.scoreLabel ?? 'POINTS', W / 2, 1240);
 
   // Stat chips (rank · time · stages) — only those present
   const chips: [string, string][] = [];
@@ -126,10 +127,10 @@ export async function buildStoryCard(data: StoryCardData): Promise<Blob | null> 
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.font = '800 72px Outfit, Inter, sans-serif';
-      ctx.fillText(value, x + cw / 2, y + 100);
+      drawText(ctx, value, x + cw / 2, y + 100);
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.font = '600 30px Inter, sans-serif';
-      ctx.fillText(label, x + cw / 2, y + 145);
+      drawText(ctx, label, x + cw / 2, y + 145);
       x += cw + gap;
     }
   }
@@ -138,7 +139,7 @@ export async function buildStoryCard(data: StoryCardData): Promise<Blob | null> 
   // shared brand stamp on the bottom edge, so every share is one scan from joining.
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 48px Outfit, Inter, sans-serif';
-  ctx.fillText(data.ctaText ?? 'Build your own live race', W / 2, 1690);
+  drawText(ctx, data.ctaText ?? 'Build your own live race', W / 2, 1690);
 
   await stampBrand(ctx, {
     width: W,
