@@ -557,7 +557,7 @@ const HE = {
     notRevealedBody: 'המארגן יחשוף את טבלת הדירוג בקרוב. שמרו על המתח!',
     poweredBy: 'מופעל על ידי RushPoint',
     buildOwn: 'בנו משחק שדה משלכם, בחינם ←',
-    leave: 'צא',
+    leave: 'יציאה מהמשחק',
     shareText: ({ team, game, rankPart, timePart, url }: { team: string; game: string; rankPart: string; timePart: string; url: string }) => `${team} סיימה את "${game}"${rankPart}${timePart}! רוצים לבנות משחק שדה משלכם? ${url}`,
     shareRankPart: ({ rank }: { rank: number }) => ` · מקום #${rank}`,
     shareTimePart: ({ time }: { time: string }) => ` תוך ${time}`,
