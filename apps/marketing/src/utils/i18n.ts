@@ -203,4 +203,4 @@ export const CONTACT_FALLBACK_EMAIL = 'admin.rushpoint@gmail.com';
  * The WhatsApp community invite (change: landing-home-1227): RushPoint Live, the
  * people who race in Jerusalem. The one place the link lives.
  */
-export const WHATSAPP_COMMUNITY_URL = 'https://chat.whatsapp.com/Dv6tgMxiA7HIe1qdy6fExn';
+export const WHATSAPP_COMMUNITY_URL = 'https://chat.whatsapp.com/GPr1LPrPYsd881hpprSlRj';
