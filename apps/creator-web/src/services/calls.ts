@@ -2,7 +2,7 @@
 import type { CreatorPlanView } from '@rushpoint/shared';
 import type { EngagementDevice } from '@rushpoint/shared';
 import { callable, publicCallable } from './api';
-import type { WaivableKind, RunEventDetails, PrintRecordKey } from '@rushpoint/shared';
+import type { WaivableKind, RunEventDetails, PrintRecordKey, FunnelEvent } from '@rushpoint/shared';
 import type {
   Game,
   StaffCapability,
@@ -221,6 +221,11 @@ export const activateHotZone = callable<
 >('activateHotZone');
 export const deactivateHotZone = callable<{ gameId: string; runId: string }, { ok: boolean }>('deactivateHotZone');
 export const getRunAnalytics = callable<{ code: string }, RunAnalyticsResult>('getRunAnalytics');
+// run-event-log (race 10.12 debrief #26): the whole per-run event log as CSV (owner only, audited).
+export const exportRunEvents = callable<
+  { gameId: string; runId: string },
+  { csv: string; count: number; truncated: boolean; counts: Record<string, number> }
+>('exportRunEvents');
 export const getRunHeatmap   = callable<{ code: string }, RunHeatmapResult>('getRunHeatmap');
 export type { RunHeatmapResult } from '@rushpoint/shared';
 export const getRunReplay    = callable<{ code: string }, RunReplayResult>('getRunReplay');
@@ -301,6 +306,9 @@ export interface RunRecapResult extends RunRecap { title: string; runStatus: str
 export interface RunTeamRow {
   id: string;
   displayName: string;
+  /** The number given when play started; null before that (change: jaffa-race-fixes). */
+  teamNumber?: number | null;
+  ready?: boolean;
   memberNames: string[];
   memberCount: number;
   status: string;
@@ -501,6 +509,13 @@ export const recordEngagement = callable<
   { deltaMs: number; device?: EngagementDevice },
   { ok: boolean; applied: number }
 >('recordEngagement');
+
+// Creator funnel step (change: creator-activation-funnel). One structured log line on the
+// server, no document. Call it through lib/funnelEvents.ts, which never lets it throw.
+export const recordFunnelEvent = callable<
+  { event: FunnelEvent; gameId?: string; runId?: string },
+  { ok: boolean }
+>('recordFunnelEvent');
 
 // Private operator note about one creator (change: admin-user-notes). Admin only.
 // An empty `note` CLEARS it (the server deletes the document rather than storing a blank).

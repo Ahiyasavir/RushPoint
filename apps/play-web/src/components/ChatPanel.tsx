@@ -13,10 +13,11 @@ import { Icon } from './Icon';
 
 interface Ctx { ownerUid: string; gameId: string; runId: string }
 
-export default function ChatPanel({ ctx, teamId }: { ctx: Ctx; teamId: string }) {
+export default function ChatPanel({ ctx, teamId, initialText }: { ctx: Ctx; teamId: string; initialText?: string }) {
   const { t } = useT();
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
-  const [text, setText] = useState('');
+  // time-up-screen (debrief #29): the time-up sheet opens chat with the mission already named.
+  const [text, setText] = useState(initialText ?? '');
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);

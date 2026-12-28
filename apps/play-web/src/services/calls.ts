@@ -180,7 +180,7 @@ export interface MyTeamState {
   // game. Presentation only: on a sealed run the server has ALREADY stripped every
   // score from this payload, so this flag decides how the absence looks, never
   // whether the data is withheld.
-  game: { id: string; title: string; mode: string; scoringPreset: string; branding: GameBranding | null; stageCount: number; photoFeedEnabled?: boolean; instructions?: GameInstructions | null; testMode?: boolean };
+  game: { id: string; title: string; mode: string; scoringPreset: string; branding: GameBranding | null; stageCount: number; photoFeedEnabled?: boolean; instructions?: GameInstructions | null; testMode?: boolean; usesLocation?: boolean };
   activeStageTasks: SafeTask[];
   // Completed-mission pins (change: hidden-mission-map): the coordinates + title of
   // every mission this team has ALREADY COMPLETED, across all stages — a trail of
@@ -208,6 +208,8 @@ export interface MyTeamState {
   nextStageReleaseAt?: number | null;
   /** mission-time-limit: time this team has left on the held mission, as a duration. null = no limit. */
   activeTaskTimeLeftMs?: number | null;
+  /** expiry-countdown-from-server: time until the held mission's window closes, as a duration. null = no window. */
+  activeTaskExpiresInMs?: number | null;
   // Shared team devices: this caller's role on the team (controller = may
   // submit; viewer = read-only until control is transferred/claimed).
   myRole: 'controller' | 'viewer' | null;
@@ -219,6 +221,11 @@ export const getMyTeamState = callable<
 >('getMyTeamState');
 
 export type Ctx = { ownerUid: string; gameId: string; runId: string };
+// run-event-log: phone diagnostics (client.* only; the server drops anything else).
+export const logRunEvents = callable<
+  Ctx & { events: { type: string; taskId?: string; data: Record<string, string | number | boolean | null> }[] },
+  { stored: number; dropped: number }
+>('logRunEvents');
 
 // `reason` explains why routing handed back no task: 'stationsFull' (transient —
 // every eligible station is at cap; wait and retry), 'allLocked' (only gated
@@ -276,6 +283,9 @@ export const reportArrival = callable<
   Ctx & { taskId: string; lat?: number; lng?: number; accuracyMeters?: number },
   { arrived: boolean; reason?: string; retriable?: boolean }
 >('reportArrival');
+
+// photo-instead-of-gps (race 10.12 debrief #8): a photo from the spot for the organizer to let the team in.
+export const requestArrivalByPhoto = callable<Ctx & { taskId: string; photoUrl: string }, { ok: boolean; alreadyArrived?: boolean }>('requestArrivalByPhoto');
 
 export const submitTaskAnswer = callable<
   // quiz/numeric take `answer`; an ordering quiz takes `orderedAnswer` (the
@@ -404,6 +414,7 @@ export const transferController = callable<
   { ok: boolean; controllerUid: string }
 >('transferController');
 
+export const setTeamReady = callable<Ctx, { ok: boolean }>('setTeamReady');
 export const claimController = callable<Ctx, { ok: boolean; controllerUid: string }>('claimController');
 
 // ── Post-game feedback (change: post-game-feedback) ──

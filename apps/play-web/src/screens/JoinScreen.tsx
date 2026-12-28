@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { FIRESTORE_PATHS, resolveDisplayName, resolveRegistrationFields, validateRequiredFields, type PublicGame, type RegistrationField } from '@rushpoint/shared';
 import { db, switchToPlayer, uid } from '../services/firebase';
@@ -7,7 +7,7 @@ import { getJoinInfo, joinRun, joinTeamAsDevice, type JoinInfo } from '../servic
 import { saveSession, clearStaffSession, loadSound, saveSound, type Session } from '../store';
 import { Button, Card, Input, Screen } from '../components/ui';
 import { useT } from '../i18nContext';
-import { unlockAudio } from '../lib/sound';
+import { playCue, unlockAudio } from '../lib/sound';
 import LegalFooter from '../components/LegalFooter';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { TAP_TARGET } from '../lib/interaction';
@@ -16,7 +16,14 @@ import { joinReadiness, MEMBER_NAME_FIELD_ID } from '../lib/joinReadiness';
 import { creatorUrl } from '../lib/creatorUrl';
 import { LoadingView } from '../components/LoadingView';
 import { planTestDriveAutoJoin } from '../lib/testDriveAutoJoin';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon } from '../components/Icon';
+import { codeBoxes, codeEntryVerdict } from '../lib/codeBoxes';
+import { parseJoinScan } from '../lib/joinScan';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
+import './joinCode.css';
+
+// The camera and jsQR stay out of the entry chunk (same rule as the mission scanner).
+const QrScanner = lazyWithRetry('qrscanner', () => import('../components/QrScanner'));
 
 // The legal footer moved to components/LegalFooter so the Final screen can show
 // the same links (a player who finishes without ever re-reading Join still needs
@@ -70,6 +77,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
   const [joinMode, setJoinMode] = useState<'create' | 'attach'>(initialDeviceCode ? 'attach' : 'create');
   const [teamCode, setTeamCode] = useState(initialDeviceCode ?? '');
   const [memberName, setMemberName] = useState('');
+  // player-ux-night-1227: reading the team phone's QR (or the event link) with the camera.
+  const [scanning, setScanning] = useState(false);
+  const canScan = typeof navigator !== 'undefined' && !!navigator.mediaDevices;
   // Auto-focus the code field and animate/focus a newly-added member row.
   const codeRef = useRef<HTMLInputElement>(null);
   // Ties the visible Hebrew label to the code field. Declared with the other
@@ -77,6 +87,13 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
   // early return, which is exactly the hooks-order mistake that crashed
   // TaskRunner in production (see CLAUDE.md, react-hooks/rules-of-hooks).
   const codeInputId = useId();
+  // overnight-ux P4: the boxes mark the one waiting for the next character only while the field has focus.
+  const [codeFocused, setCodeFocused] = useState(false);
+  // The "code is missing / not complete" answer is about what WAS typed; once the player types
+  // again it is stale, so it goes. Any other error (a wrong code, the network) stays as before.
+  useEffect(() => {
+    setErr((e) => (e === t.join.codeEmpty || e === t.join.codeIncomplete ? '' : e));
+  }, [code, t.join.codeEmpty, t.join.codeIncomplete]);
   const memberRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [justAdded, setJustAdded] = useState<number | null>(null);
   // Sound/haptic feedback preference (change: audio-haptic-feedback). Persisted in
@@ -87,6 +104,18 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
     setSound(next);
     saveSound(next);
     if (next) unlockAudio(); // turning it on is a gesture — unlock so cues are audible
+  }
+  // The sound chip under the join button: one tap unlocks audio (it is a
+  // gesture) and plays the mission cue, so the player HEARS whether surprises
+  // will reach them instead of reading a sentence about it. The cue is played a
+  // beat later because resuming a suspended AudioContext is asynchronous and
+  // playCue drops (never queues) until it is running. After the test the volume
+  // advice appears, for the player who heard nothing.
+  const [soundTested, setSoundTested] = useState(false);
+  function testSound() {
+    unlockAudio();
+    window.setTimeout(() => playCue('task'), 80);
+    setSoundTested(true);
   }
 
   // Is the flagship demo actually there? (change: cold-launch-demo-entry)
@@ -164,21 +193,45 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
     }
   }
 
-  async function lookup() {
+  async function lookup(codeArg: string = code, deviceArg: string | undefined = initialDeviceCode) {
     unlockAudio(); // first user gesture — satisfy the iOS/Safari autoplay policy
     setErr('');
     try {
       const i = await getJoinInfo({
-        code: normalizeJoinCodeInput(code),
-        ...(initialDeviceCode ? { deviceCode: initialDeviceCode } : {}),
+        code: normalizeJoinCodeInput(codeArg),
+        ...(deviceArg ? { deviceCode: deviceArg } : {}),
       });
       if (i.runStatus === 'finished') { setErr(t.join.finished); return; }
       setInfo(i);
       // A device code that matches no team: keep the ordinary attach form, pre-filled, and say why.
-      if (initialDeviceCode && i.deviceTeam === null) setErr(t.devices.linkTeamNotFound);
+      if (deviceArg && i.deviceTeam === null) setErr(t.devices.linkTeamNotFound);
     } catch (e) {
       setErr(joinError(e));
     }
+  }
+
+  // The continue button ANSWERS rather than sitting disabled (CLAUDE.md: an answering button):
+  // with no code or half a code it says what is missing and puts the player back in the boxes.
+  function continueWithCode() {
+    const verdict = codeEntryVerdict(code);
+    if (verdict !== 'ready') {
+      setErr(verdict === 'empty' ? t.join.codeEmpty : t.join.codeIncomplete);
+      codeRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    void lookupAction.run();
+  }
+
+  function onScan(raw: string) {
+    setScanning(false);
+    // On the attach form a typed code is the team's device code, not a run code.
+    if (info && !raw.includes('://')) { setTeamCode(normalizeJoinCodeInput(raw)); return; }
+    const scan = parseJoinScan(raw);
+    if (!scan) { setErr(t.join.scanForeign); return; }
+    setCode(scan.code);
+    setTeamCode(scan.deviceCode ?? '');
+    setJoinMode(scan.deviceCode ? 'attach' : 'create');
+    void lookupAction.run(scan.code, scan.deviceCode ?? '');
   }
 
   async function submit() {
@@ -210,6 +263,7 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
       setFieldErrors(new Set(verdict.missingIds));
       setErr(
         verdict.reason === 'teamName' ? t.join.needTeamName
+          : verdict.reason === 'numberOnlyName' ? t.join.numberOnlyName
           : verdict.reason === 'memberName' ? (info.mode !== 'team' ? t.join.needYourName : t.join.needMemberName)
             : t.join.needRequiredFields,
       );
@@ -319,6 +373,25 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
     </button>
   ) : null;
 
+  const scanner = scanning ? (
+    <Suspense fallback={<LoadingView messages={[t.task.scannerOpeningA, t.task.scannerOpeningB]} />}>
+      <QrScanner
+        codeLabel={info ? t.devices.teamCodePlaceholder : t.join.codeLabel}
+        typeLabel={t.join.scanTypeInstead}
+        hint={t.join.scanHint}
+        foreignText={t.join.scanForeign}
+        parse={(raw) => (parseJoinScan(raw) ? raw : null)}
+        onClose={() => setScanning(false)}
+        onDecode={onScan}
+      />
+    </Suspense>
+  ) : null;
+  const scanButton = (label: string, testid: string) => (canScan ? (
+    <Button variant="ghost" type="button" disabled={busy} onClick={() => { unlockAudio(); setErr(''); setScanning(true); }} data-testid={testid}>
+      <span className="inline-flex items-center gap-2"><Icon name="camera" className="w-5 h-5 shrink-0" />{label}</span>
+    </Button>
+  ) : null);
+
   // In-flight guards (change: wave-b/async-action-guard). The old shared `busy`
   // useState could not stop a second tap landing in the same React batch — a real
   // risk here, since a double-tapped Join would fire joinRun twice and could
@@ -400,18 +473,19 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               5x20px in English — both directions, so not an RTL bug). A flex row
               cannot overlap its sibling, and it costs no extra height because
               the hero's top padding shrank by the same amount. */}
-          <div className="relative w-full flex items-center justify-end gap-2 mb-1">
+          {/* player-simplify: the three toggles stay (contrast is accessibility, the
+              language switch is how an English speaker gets in) but they are quiet:
+              no outlines, small glyphs, still a real 44px box each. */}
+          <div className="relative w-full flex items-center justify-end gap-0.5 mb-1">
             <button
               onClick={toggleSound}
               role="switch"
               aria-checked={sound}
               aria-label={sound ? t.common.soundOn : t.common.soundOff}
               title={sound ? t.common.soundOn : t.common.soundOff}
-              className={`text-xs font-semibold border rounded-full w-11 h-11 flex items-center justify-center transition-colors ${
-                sound ? 'border-accent text-ink-fire' : 'border-glass-border text-zinc-400 hover:text-zinc-200'
-              }`}
+              className="rounded-full w-11 h-11 flex items-center justify-center text-zinc-500 hover:text-zinc-300 transition-colors"
             >
-              <Icon name={sound ? 'speaker' : 'speakerOff'} className="w-5 h-5" />
+              <Icon name={sound ? 'speaker' : 'speakerOff'} className="w-[18px] h-[18px]" />
             </button>
             <button
               onClick={() => setColorblind(!colorblind)}
@@ -419,16 +493,16 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               aria-checked={colorblind}
               aria-label={t.common.colorblindMode}
               title={t.common.colorblindMode}
-              className={`text-[12px] rounded-full w-11 h-11 flex items-center justify-center transition-colors opacity-60 hover:opacity-100 ${
+              className={`rounded-full w-11 h-11 flex items-center justify-center transition-colors ${
                 colorblind ? 'text-zinc-300' : 'text-zinc-500 hover:text-zinc-300'
               }`}
             >
-              <Icon name="contrast" className="w-5 h-5" aria-hidden />
+              <Icon name="contrast" className="w-[18px] h-[18px]" aria-hidden />
             </button>
             <button
               onClick={toggleLang}
               aria-label={t.join.langToggleAria}
-              className="text-zinc-400 text-xs font-semibold border border-glass-border rounded-full inline-flex items-center justify-center min-h-[44px] px-3 hover:text-zinc-200 transition-colors"
+              className="text-zinc-500 text-xs font-semibold rounded-full inline-flex items-center justify-center min-h-[44px] px-2 hover:text-zinc-300 transition-colors"
             >
               {lang === 'he' ? 'English' : 'עברית'} {/* i18n-ignore — language switcher shows the target language in its own script */}
             </button>
@@ -450,9 +524,8 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
               style={{ background: 'linear-gradient(135deg, #FF5722 0%, #FF8A00 50%, #FFB300 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
               RushPoint
             </h1>
-            <p className="text-zinc-500 text-sm leading-snug max-w-xs">
-              {t.join.subtitle}
-            </p>
+            {/* player-simplify: no subtitle. The code is explained ONCE, by the
+                field's own label right below. */}
           </div>
 
         </div>
@@ -467,39 +540,52 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           <label htmlFor={codeInputId} className="block text-sm font-bold text-zinc-300 mb-2 text-center">
             {t.join.codeLabel}
           </label>
-          <div className="relative mb-3">
+          {/* overnight-ux P4: the code drawn as separate boxes, like a game PIN. ONE real input lies
+              over the boxes, transparent, so paste (a whole code or a join link fills every box),
+              autofill, the keyboard's own backspace and every script that types into the field work
+              exactly as before; the boxes only draw its value (lib/codeBoxes.ts). dir="ltr" so the
+              Latin code still reads left to right on a Hebrew screen. The caret is pinned to the end:
+              a tap on a middle box must not start typing in the middle of the code. */}
+          <div dir="ltr" className="relative mb-3">
+            <div aria-hidden className="flex justify-center gap-1.5">
+              {codeBoxes(code, codeFocused).map((b, i) => (
+                <div
+                  key={i}
+                  className={`flex-1 min-w-0 max-w-[52px] h-16 rounded-2xl bg-white border-2 flex items-center justify-center text-3xl font-mono font-bold text-zinc-100 shadow-[0_2px_12px_rgba(26,10,0,0.07)] transition-colors duration-150 ${
+                    b.active ? 'border-rp-fire ring-4 ring-rp-fire/15' : b.filled ? 'border-rp-fire/40' : 'border-glass-border'
+                  }`}
+                >
+                  {b.filled
+                    ? <span key={b.char} className="rp-code-pop">{b.char}</span>
+                    : b.active ? <span className="rp-code-caret block w-0.5 h-8 rounded-full bg-rp-fire" /> : null}
+                </div>
+              ))}
+            </div>
             <input
               ref={codeRef}
               id={codeInputId}
               value={code}
               dir="ltr"
               onChange={(e) => setCode(normalizeJoinCodeInput(e.target.value))}
-              // Decorative SLOT DOTS, never a sample code. A sample like "ABC123"
-              // inherits `font-mono font-bold` from the base class and lands at
-              // 4.80:1 — the exact typographic signature of a real access code, so
-              // the field looked already filled on a cold landing. Dots carry no
-              // language (nothing to translate, no leak), and the styling below
-              // explicitly overrides weight/colour so they read as empty slots
-              // waiting for input rather than as content.
-              placeholder="••••••" // i18n-ignore — decorative slot marks, not copy
+              onFocus={() => setCodeFocused(true)}
+              onBlur={() => setCodeFocused(false)}
+              onSelect={(e) => {
+                const el = e.currentTarget;
+                const end = el.value.length;
+                if (el.selectionStart !== end || el.selectionEnd !== end) el.setSelectionRange(end, end);
+              }}
               autoCapitalize="characters"
+              autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
+              inputMode="text"
               enterKeyHint="go"
-              className="
-                w-full px-6 py-4 rounded-2xl
-                text-center text-3xl font-mono font-bold tracking-[0.5em]
-                bg-white border-2 border-glass-border
-                text-zinc-100
-                placeholder:text-zinc-600 placeholder:font-normal
-                shadow-[0_2px_16px_rgba(26,10,0,0.08)]
-                focus:outline-none focus:border-rp-fire/60 focus:ring-4 focus:ring-rp-fire/15
-                transition-all duration-200
-              "
+              aria-invalid={err === t.join.codeEmpty || err === t.join.codeIncomplete ? true : undefined}
+              className="absolute inset-0 w-full h-full opacity-0 text-3xl cursor-text"
               // No maxLength: the browser truncates a PASTE before onChange runs,
               // so an 8-char cap turned a pasted join link into "HTTPS://". The
               // cap lives in normalizeJoinCodeInput instead.
-              onKeyDown={(e) => { if (e.key === 'Enter') void lookupAction.run(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') continueWithCode(); }}
             />
           </div>
 
@@ -516,91 +602,69 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           </p>
 
           <Button
-            disabled={busy || code.length < 4}
+            disabled={busy}
             loading={lookupAction.busy}
-            onClick={() => void lookupAction.run()}
+            onClick={continueWithCode}
             className="!py-4 !text-lg !rounded-2xl"
           >
             {busy ? t.join.lookingUp : t.join.continue}
           </Button>
+          {/* A teammate without the link: the team phone shows a QR, this reads it. */}
+          {canScan && <div className="mt-2.5">{scanButton(t.join.scanCta, 'join-scan')}</div>}
+          {scanner}
 
           {/* The no-code way in (change: cold-launch-demo-entry). Deliberately a
               SECONDARY affordance under the primary code CTA: a real participant
               arrives with a code and must not be pulled sideways, while a Play
               Store installer with nothing to enter still has somewhere to go. */}
           {onDemo && demoReady && (
-            <div className="mt-4 text-center animate-fade-up">
+            // overnight-ux P13: still ONE tap and still under continue, but it reads as an
+            // invitation now (a card with what it is and that it needs no code), not a footnote.
+            <div className="mt-5 animate-fade-up motion-reduce:animate-none">
+              <p className="text-center text-[13px] font-semibold text-zinc-500 mb-2">{t.join.demoNoCode}</p>
               <button
                 type="button"
                 onClick={onDemo}
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-2xl border border-glass-border bg-white/70 text-sm font-bold text-ink-fire hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/50"
+                data-testid="join-demo"
+                className="w-full flex items-center gap-3 min-h-[60px] px-4 py-2.5 rounded-2xl border border-rp-fire/25 bg-white/80 text-start shadow-[0_2px_12px_rgba(26,10,0,0.06)] hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/50"
               >
-                <Icon name="play" className="w-4 h-4 inline-block align-text-bottom" /> {t.join.tryDemo}
+                <span className="w-10 h-10 rounded-full flex items-center justify-center bg-rp-fire/10 text-ink-fire shrink-0">
+                  <Icon name="play" className="w-5 h-5" aria-hidden />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-[15px] font-bold text-ink-fire leading-tight">{t.join.tryDemo}</span>
+                  <span className="block text-[13px] text-zinc-500 leading-snug">{t.join.demoHint}</span>
+                </span>
               </button>
-              <p className="text-[13px] text-zinc-500 mt-2 leading-snug px-4">{t.join.tryDemoSub}</p>
             </div>
           )}
 
-          {/* Everything below the rule is NOT the player's path. Before, the
-              staff link (14px, darker, emoji, own caption) read as a section
-              heading and outranked both the demo and the creator link — backwards
-              by audience size — and five consecutive 11px/zinc-500 paragraphs ran
-              together with no separator. Now: one hairline rule marks "this is the
-              other-audience shelf", both entries are the same quiet weight, and
-              the more common need (build a game) comes before the rarest (staff).
-              The key icon is gone: it also marks the "join" how-to card, and these
-              are precisely the two things players already confuse. */}
-          <div className="mt-5 pt-3 border-t border-glass-border text-center space-y-1.5">
-              <p className="text-[13px] text-zinc-500">
-                {t.join.createOwnCta}{' '}
-                {/* Same 44px treatment as the staff button just below: styled
-                    down to inline text this measured 17px tall. */}
-                <a
-                  href={creatorUrl()}
-                  className="inline-flex items-center justify-center min-h-[44px] px-2 font-bold text-ink-fire underline underline-offset-2 hover:opacity-80"
-                >
-                  {t.join.createOwnLink}
-                </a>
-              </p>
+          {/* The other-audience shelf, as ONE quiet line (player-simplify): build a
+              game, then the organizer entry, then the legal links. Pushed to the
+              bottom so the code box, continue and the demo are all a player sees.
+              Each entry keeps a REAL 44px tap target: styled down to inline text
+              these measured 17px, and organizers hit them outdoors, one-handed. */}
+          <div className="mt-auto pt-6 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-1 text-[13px] text-zinc-500">
+              <a
+                href={creatorUrl()}
+                className="inline-flex items-center justify-center min-h-[44px] px-2 font-semibold text-zinc-500 underline underline-offset-2 hover:text-zinc-300"
+              >
+                {t.join.createOwnLink}
+              </a>
               {onStaff && (
-                <p className="text-[13px] text-zinc-500">
-                  {/* Visually 11px to stay quiet, but a REAL 44px tap target:
-                      organizers hit this outdoors, one-handed. Styling it down
-                      to inline text shrank it to 17px. */}
+                <>
+                  <span aria-hidden>·</span>
                   <button
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 font-bold text-zinc-400 underline underline-offset-2 hover:text-zinc-300 transition-colors"
+                    type="button"
+                    className="inline-flex items-center justify-center min-h-[44px] px-2 font-semibold text-zinc-500 underline underline-offset-2 hover:text-zinc-300 transition-colors"
                     onClick={onStaff}
                   >
                     {t.join.staff}
                   </button>
-                </p>
+                </>
               )}
-          </div>
-
-          {/* How it works — a FIXED gap, not `mt-auto`. Pushing this to the bottom
-              of a min-h-screen box left 103px of dead space on a Pixel 7 and 0px on
-              an iPhone SE: the same screen with two different rhythms. */}
-          <div className="mt-6">
-            <div className="grid grid-cols-3 gap-2.5">
-              {[
-                { icon: 'key' as IconName, label: t.join.how1Label, sub: t.join.how1Sub },
-                { icon: 'compass' as IconName, label: t.join.how2Label, sub: t.join.how2Sub },
-                { icon: 'trophy' as IconName, label: t.join.how3Label, sub: t.join.how3Sub },
-              ].map((s, i) => (
-                <div
-                  key={s.label}
-                  className="rounded-2xl bg-white/70 border border-glass-border px-2 py-2 text-center shadow-[0_1px_4px_rgba(26,10,0,0.05)] animate-fade-up"
-                  style={{ animationDelay: `${i * 80}ms` }}
-                >
-                  <div className="mb-1 flex justify-center text-ink-fire"><Icon name={s.icon} className="w-6 h-6" /></div>
-                  <div className="text-[13px] font-bold text-zinc-200">{s.label}</div>
-                  <div className="text-[12px] text-zinc-500 mt-0.5 leading-tight">{s.sub}</div>
-                </div>
-              ))}
             </div>
-            <p className="text-center text-[13px] text-zinc-500 mt-2 flex items-center justify-center gap-1.5">
-              <span aria-hidden className="inline-block w-2 h-2 rounded-full bg-rp-go" /> {t.join.noAccountNeeded}
-            </p>
             <LegalFooter />
           </div>
         </div>
@@ -621,9 +685,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
   return (
     <Screen>
       {/* Game hero */}
-      <div className="mb-7 animate-race-in">
+      <div className="mb-4 animate-race-in">
         <div
-          className="h-1 w-12 rounded-full mb-4 shadow-stage-badge"
+          className="h-1 w-12 rounded-full mb-2 shadow-stage-badge"
           style={{ background: `linear-gradient(90deg, ${accent}, ${accent}80)` }}
         />
         <h1 dir="auto" className="font-brand text-3xl font-extrabold tracking-tight leading-snug" style={{ color: accent }}>
@@ -641,9 +705,25 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         )}
       </div>
 
-      {/* Team-mode leads with creating a fresh team; attaching this phone to a
-          team that's already in (shared-team-devices) is a demoted secondary
-          link below the primary action. */}
+      {/* player-ux-night-1227: the choice sits on TOP. As a link under the join button it was below
+          the fold, so a teammate with the event code opened a second team. A phone that arrived by
+          the team's link already chose. */}
+      {!isSolo && !info.deviceTeam && (
+        <div role="radiogroup" aria-label={t.devices.joinChoiceAria} data-testid="join-choice" className="grid grid-cols-2 gap-2 mb-4">
+          {(['create', 'attach'] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={joinMode === m} data-testid={`join-choice-${m}`}
+              onClick={() => { setJoinMode(m); setErr(''); }}
+              className={joinMode === m
+                ? 'flex flex-col items-center justify-center gap-1 min-h-[68px] rounded-2xl border-2 border-[#0F766E] bg-[#0F766E] px-2 py-2 text-center text-sm font-bold leading-tight text-white shadow-[0_6px_16px_-8px_rgba(15,118,110,0.7)]'
+                : 'flex flex-col items-center justify-center gap-1 min-h-[68px] rounded-2xl border-2 border-glass-border bg-white px-2 py-2 text-center text-sm font-bold leading-tight text-zinc-300'}>
+              <Icon name={m === 'create' ? 'plus' : 'users'} className="w-5 h-5 shrink-0" />
+              <span>{m === 'create' ? t.devices.joinModeCreate : t.devices.joinModeAttach}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {scanner}
+
       {!isSolo && joinMode === 'attach' ? (
         <>
           <div className="space-y-4 flex-1">
@@ -656,13 +736,19 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
                 </p>
               ) : (
                 <>
-                  <p className="text-sm text-zinc-400 mb-4 leading-relaxed">{t.devices.attachExplain}</p>
+                  <p className="text-sm text-zinc-400 mb-3 leading-relaxed">{t.devices.attachExplain}</p>
+                  {canScan && (
+                    <div className="mb-3">
+                      {scanButton(t.devices.scanTeamQr, 'attach-scan')}
+                      <p className="mt-2 text-center text-[13px] text-zinc-500">{t.devices.orTypeCode}</p>
+                    </div>
+                  )}
                   <Input
                     value={teamCode}
                     dir="ltr"
                     onChange={(e) => setTeamCode(normalizeJoinCodeInput(e.target.value))}
                     placeholder={t.devices.teamCodePlaceholder}
-                    className="text-center font-mono text-xl tracking-[0.4em] mb-3"
+                    className="text-center font-mono text-xl tracking-[0.4em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal mb-3"
                     maxLength={6}
                   />
                 </>
@@ -686,13 +772,15 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           >
             {busy ? t.devices.attaching : t.devices.attachCta}
           </Button>
-          <button
-            type="button"
-            onClick={() => { setJoinMode('create'); setErr(''); }}
-            className="mx-auto mt-4 block min-h-[44px] px-2 text-sm font-semibold text-ink-fire underline-offset-2"
-          >
-            {t.devices.joinModeCreate}
-          </button>
+          {info.deviceTeam && (
+            <button
+              type="button"
+              onClick={() => { setJoinMode('create'); setInfo({ ...info, deviceTeam: undefined }); setErr(''); }}
+              className="mx-auto mt-4 block min-h-[44px] px-2 text-sm font-semibold text-ink-fire underline-offset-2"
+            >
+              {t.devices.joinModeCreate}
+            </button>
+          )}
         </>
       ) : (
       <>
@@ -705,8 +793,8 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
             first member's name. Skipped if the creator already added a custom
             teamName registration field (rendered above via teamFields). */}
         {!isSolo && !teamFields.some((f) => f.id === 'teamName') && (
-          <Card className="p-5">
-            <div className="text-sm font-bold text-zinc-200 mb-4 flex items-center gap-2">
+          <Card className="p-4">
+            <div className="text-sm font-bold text-zinc-200 mb-2 flex items-center gap-2">
               <Icon name="tag" className="w-4 h-4" />
               {t.join.teamName} *
             </div>
@@ -725,8 +813,8 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
           </Card>
         )}
 
-        <Card className="p-5">
-          <div className="text-sm font-bold text-zinc-200 mb-4 flex items-center gap-2">
+        <Card className="p-4">
+          <div className="text-sm font-bold text-zinc-200 mb-2 flex items-center gap-2">
             <Icon name={isSolo ? 'user' : 'users'} className="w-4 h-4" />
             {isSolo ? t.join.yourName : t.join.teamMembers} *
           </div>
@@ -769,7 +857,9 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         </Card>
       </div>
 
-      {err && <p role="status" aria-live="polite" className="text-ink-alert text-sm text-center my-3 font-medium animate-fade-up">{err}</p>}
+      {/* jaffa-race-screens: join, and why it was refused, stay on screen however long the form is. */}
+      <div className="sticky bottom-0 z-10 -mx-5 mt-3 border-t border-glass-border bg-app-bg px-5 pt-3 pb-3">
+      {err && <p role="status" aria-live="polite" className="text-ink-alert text-sm text-center mb-2 font-medium animate-fade-up">{err}</p>}
       {err === t.join.signInLost && <ReloadAction label={t.join.reloadCta} />}
           {staffSwitch}
 
@@ -782,22 +872,26 @@ export default function JoinScreen({ initialCode, initialDeviceCode, autoJoin, o
         loading={submitAction.busy}
         onClick={() => void submitAction.run()}
         data-testid="join-submit"
-        className="mt-5 !py-4 !text-lg !rounded-2xl"
+        className="!py-4 !text-lg !rounded-2xl"
       >
         {busy ? t.join.joining : t.join.joinCta}
       </Button>
+      </div>
       {/* flash-missions-v2 (field report 2026-09-27): surprises arrive with a sound. iOS silences web
           audio on the ringer switch, so the hint names both the volume and silent mode. */}
-      <p className="mt-3 text-center text-[13px] text-zinc-500" data-testid="volume-hint"><Icon name="speaker" className="w-4 h-4 inline-block align-text-bottom" /> {t.join.volumeHint}</p>
-      {!isSolo && (
+      <div className="mt-3 flex flex-col items-center gap-1">
         <button
           type="button"
-          onClick={() => { setJoinMode('attach'); setErr(''); }}
-          className="mx-auto mt-4 block min-h-[44px] px-2 text-sm font-semibold text-ink-fire underline-offset-2"
+          onClick={testSound}
+          aria-label={t.join.soundTestAria}
+          data-testid="sound-test-chip"
+          className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full border border-glass-border bg-app-card text-[13px] font-semibold text-zinc-300 active:scale-95 transition-transform motion-reduce:transition-none"
         >
-          {t.devices.joinModeAttach}
+          <Icon name="speaker" className="w-4 h-4" />
+          {t.join.soundTest}
         </button>
-      )}
+        {soundTested && <p role="status" className="text-center text-[13px] text-zinc-500" data-testid="volume-hint">{t.join.volumeHint}</p>}
+      </div>
       </>
       )}
       {/* Also on the registration step: a deep link with a code skips step 1

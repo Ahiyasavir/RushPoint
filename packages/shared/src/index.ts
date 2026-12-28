@@ -113,6 +113,8 @@ export * from './hiddenTask';
 // Skipping ONE mission for ONE team (change: skip-single-task) — the decision that
 // keeps the skip inside the stage and keeps the stage winnable afterwards.
 export * from './taskSkip';
+export * from './teamNumber';
+export * from './missionText';
 export * from './skipPreview';
 export * from './teamRewind';
 export * from './scoreLedger';
@@ -120,6 +122,8 @@ export * from './phoneLink';
 export * from './quickActions';
 export * from './runContacts';
 export * from './answerOutcomes';
+export * from './answerText';
+export * from './runEvents';
 export * from './sendBackTargets';
 // Live-ops feedback (change: live-ops-feedback-loop) — "is a team waiting on me
 // right now?" for the review queue, and the one vocabulary a manual score
@@ -165,6 +169,8 @@ export * from './gameTemplates';
 export * from './galleryFilter';
 // Time on site accounting (change: admin-engagement-and-outreach).
 export * from './engagement';
+// Creator funnel steps reported to the API log (change: creator-activation-funnel).
+export * from './funnelEvents';
 // Operator notes on a creator (change: admin-user-notes).
 export * from './adminNotes';
 // Admin-only creator activity rollup — pure aggregation, no Firestore/Auth I/O
@@ -206,6 +212,8 @@ export * from './liveMapFraming';
 export * from './preparedRun';
 // Waiting for a station stops the team's clock (change: station-wait-clock).
 export * from './stationWait';
+export * from './launchChecks';
+export * from './locationUse';
 
 // Creator notifications: ids, unread math, milestones, countdown (change: creator-engagement-loop).
 export * from './creatorNotifications';

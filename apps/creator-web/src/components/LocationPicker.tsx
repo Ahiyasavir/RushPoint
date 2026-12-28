@@ -5,8 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import maplibregl from 'maplibre-gl';
 import { ensureRtlTextPlugin } from '../lib/mapRtl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { resolveMapStyle, type MapMode, DEFAULT_MAP_MODE } from '@rushpoint/shared';
-import { resolveInitialView, isPlacedCoord, type LatLng } from '../lib/mapAnchor';
+import { resolveMapStyle, type MapMode } from '@rushpoint/shared';
+import { resolveInitialView, isPlacedCoord, pinPlacementVerdict, type LatLng } from '../lib/mapAnchor';
 import { cameraForResult, geocodePlaces, type GeoResult } from '../lib/geocode';
 import MapModeToggle from './MapModeToggle';
 import { Input } from './ui';
@@ -24,8 +24,6 @@ ensureRtlTextPlugin(maplibregl);
 // supported default for self-run games, so we don't nag about a missing key.
 const KEY = import.meta.env.VITE_MAPTILER_KEY as string | undefined;
 /** A click below this zoom (a city or wider) flies in to CLICK_ZOOM_TO, a few streets around it. */
-const CLICK_ZOOM_BELOW = 13;
-const CLICK_ZOOM_TO = 16;
 
 // Search itself lives in lib/geocode.ts — including WHY the geocoder is chosen
 // independently of the tile key (MapTiler's Hebrew address coverage lost a real
@@ -81,7 +79,17 @@ export default function LocationPicker({
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
-  const [mode, setMode] = useState<MapMode>(DEFAULT_MAP_MODE);
+  // STREET map by default here (change: overnight-ux-2026-12-15). Satellite tiles
+  // carry English place names over Israel and no street names, which is the wrong
+  // first look for "choose the exact corner"; the toggle still offers satellite.
+  const [mode, setMode] = useState<MapMode>('topo');
+  // "Zoom in to choose a point": shown after a click that was too far out to place.
+  const [zoomNotice, setZoomNotice] = useState(false);
+  // Set by the creator's first pan, zoom or click, so a late geolocation answer
+  // never yanks the camera away from where they are already looking.
+  const userMoved = useRef(false);
+  const noticeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -136,12 +144,48 @@ export default function LocationPicker({
     const place = (lngLat: maplibregl.LngLat) => {
       setMarker(lngLat.lat, lngLat.lng);
       emit(lngLat.lat, lngLat.lng);
-      // A click on a map zoomed out to the whole country is a rough "about here": take the creator
-      // into the neighbourhood so the exact spot can be set (28.10).
-      const m = map.current;
-      if (m && m.getZoom() < CLICK_ZOOM_BELOW) m.flyTo({ center: lngLat, zoom: CLICK_ZOOM_TO, duration: 700 });
     };
-    map.current.on('click', (e) => place(e.lngLat));
+    // A click at city or country zoom used to drop a pin in the middle of it. Below
+    // street level it zooms toward the click instead and says so (lib/mapAnchor).
+    map.current.on('click', (e) => {
+      userMoved.current = true;
+      const verdict = pinPlacementVerdict(map.current?.getZoom());
+      if (verdict.kind === 'zoomIn') {
+        // Long enough to read: the zoom it triggers lands in 0.4s, and clearing the
+        // line on arrival made it a flicker.
+        setZoomNotice(true);
+        window.clearTimeout(noticeTimer.current);
+        noticeTimer.current = window.setTimeout(() => setZoomNotice(false), 2500);
+        map.current?.easeTo({ center: e.lngLat, zoom: verdict.zoom, duration: 400 });
+        return;
+      }
+      setZoomNotice(false);
+      place(e.lngLat);
+    });
+    map.current.on('dragstart', () => { userMoved.current = true; });
+    map.current.on('zoomend', (e) => {
+      if ((e as { originalEvent?: unknown }).originalEvent) userMoved.current = true;
+    });
+
+    // Nothing placed anywhere: open on the creator's own area if the browser ALREADY
+    // granted location. We only ASK the permissions API, never prompt; a prompt on
+    // opening an editor would be a question nobody asked for.
+    if (!hasCoord && !(anchorsAtMount.current ?? []).some(isPlacedCoord)) {
+      void (async () => {
+        try {
+          const perms = (navigator as Navigator & { permissions?: Permissions }).permissions;
+          if (!perms || !navigator.geolocation) return;
+          const status = await perms.query({ name: 'geolocation' as PermissionName });
+          if (status.state !== 'granted') return;
+          navigator.geolocation.getCurrentPosition((pos) => {
+            if (!map.current || userMoved.current) return;
+            const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            const v = resolveInitialView({ self: null, anchors: [], here });
+            if (v.kind === 'point') map.current.jumpTo({ center: v.center, zoom: v.zoom });
+          }, () => { /* keep the city view */ }, { maximumAge: 10 * 60_000, timeout: 8000 });
+        } catch { /* keep the city view */ }
+      })();
+    }
 
     if (hasCoord) setMarker(lat, lng);
 
@@ -234,6 +278,7 @@ export default function LocationPicker({
     setResults([]); setQuery(r.label);
     setMarker(r.lat, r.lng);
     emit(r.lat, r.lng);
+    setZoomNotice(false);
     const cam = cameraForResult(r);
     if (cam.kind === 'bounds') {
       // The camera never goes wider than minZoom: fitBounds has no minZoom, so clamp after.
@@ -305,10 +350,13 @@ export default function LocationPicker({
         : `rounded-lg overflow-hidden border border-glass-border ${className}`} />
       <MapModeToggle mode={mode} onChange={setMode} />
       {cornerControl && <div className="absolute bottom-2 end-2 z-10">{cornerControl}</div>}
-      {!hasCoord && (
-        <div className="absolute inset-x-0 bottom-0 flex items-center justify-center pointer-events-none pb-3">
-          <span className="bg-app-bg/80 text-zinc-300 text-xs px-3 py-1.5 rounded-full">
-            {b.mapHint}
+      {(zoomNotice || !hasCoord) && (
+        <div className="absolute inset-x-0 bottom-14 flex items-center justify-center pointer-events-none">
+          <span role={zoomNotice ? 'status' : undefined}
+            className={`text-[13px] px-3 py-1.5 rounded-full shadow-soft ${zoomNotice
+              ? 'bg-[--surface-1] text-[--ink-1] font-semibold border border-rp-fire/50'
+              : 'bg-[--surface-1] text-[--ink-2] border border-[--rp-border]'}`}>
+            {zoomNotice ? b.mapZoomInToPlace : b.mapHint}
           </span>
         </div>
       )}

@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 import { hasEnglishWord } from './lib/i18nLeak';
 
 let failures = 0;
@@ -59,7 +60,7 @@ for (const [app, t] of [['creator-web', creatorT], ['play-web', playT]] as const
 // ── task + final namespaces (change: prelaunch-critical-fixes, M1/M2) ────────
 {
   const TASK_KEYS = ['routing','routingError','retryRouting','yourTask','routedTask','stopOf','markComplete','imHere','verify','wrongCode','yourAnswer','submitAnswer','enterNumber','submit','uploadingPhoto','approved','pendingReview','submitPhoto','working','takePhoto','retakePhoto','photoSaveRetry','hintStuck','stepOf','stepAnswer','submitStep','findingLocation','youreHere','walkCloser','gpsWarning','gpsUnavailable','gpsContactHost'];
-  const FINAL_KEYS = ['title','subtitle','scoreLabel','rankLabel','recapTitle','statTotalTime','statStages','statFastest','statHints','shareBtn','shareCreating','shareSaved','leaderboardTitle','waitingFinalize','poweredBy','buildOwn','leave','shareText','shareRankPart','shareTimePart'];
+  const FINAL_KEYS = ['title','subtitle','scoreLabel','rankLabel','recapTitle','statTotalTime','statMissions','shareBtn','shareCreating','shareSaved','leaderboardTitle','waitingFinalize','poweredBy','buildOwn','leave','shareText','shareRankPart','shareTimePart'];
   const FN_KEYS = { task: ['stopOf','hintStuck','stepOf','walkCloser'], final: ['subtitle','rankLabel','shareText','shareRankPart','shareTimePart'] };
 
   for (const [lang, t] of [['he', playT.he], ['en', playT.en]] as const) {

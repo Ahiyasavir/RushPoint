@@ -25,11 +25,12 @@ import { buildAnswerLogEntry, appendAnswerLog, type RunTeam } from '@rushpoint/s
 // than guessing at an amount to subtract from a live scoreboard.
 import { sosCallbackVerdict } from '@rushpoint/shared';
 import { isMediaHash, resendVerdict } from '@rushpoint/shared';
-import { planApprovalReversal, appendScoreLedger, validateRunContacts, contactsFor, matchAnswerOutcome, mediaDurationForRecord, autoApproveLengthVerdict, type AnswerOutcome } from '@rushpoint/shared';
+import { planApprovalReversal, appendScoreLedger, validateRunContacts, contactsFor, matchAnswerOutcome, answerTextMatches, answerNearMiss, normalizeAnswerText, mediaDurationForRecord, autoApproveLengthVerdict, type AnswerOutcome } from '@rushpoint/shared';
 import { defaultCodeCapabilities, normalizeStaffCapabilities, normalizeStaffCode, resolveStaffAccess, STAFF_REFUSAL_REASON, type StaffCapability, type Game } from '@rushpoint/shared';
 import { shouldWritePin, shouldRetainTrackPoint } from '@rushpoint/shared';
 import { validate } from './validation';
 import { storageOriginOpts } from './storageOriginOpts';
+import { recordRunEvent } from './obs/runEvents';
 
 /**
  * Record ONE station-code attempt on the team's stored task record.
@@ -90,6 +91,7 @@ export {
 } from './maintenance/index';
 export { listPlatformUsers, recordEngagement, setUserNote } from './admin/index';
 export { reportClientEvent } from './obs/clientEvents';
+export { recordFunnelEvent } from './obs/funnelEvents';
 // Marketing site contact form (change: marketing-site). submitContactMessage is
 // UNAUTHENTICATED by necessity and is declared in PUBLIC_CALLABLES with its
 // reason; listContactMessages is admin only and audit logged.
@@ -127,7 +129,7 @@ export {
 // access code that only the live console holds.
 export {
   launchRun, joinRun, getJoinInfo, startTeams, skipStage, skipTaskForTeam, finalizeRun,
-  setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, returnTeamTo, getRunOutline, markTeamArrived,
+  setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, returnTeamTo, getRunOutline, markTeamArrived, requestArrivalByPhoto,
   refreshLeaderboard, getPublicLeaderboard, getRunRecap, getRunReplay, getRunAnalytics, getRunSummary, getRunHeatmap,
   listRunTeams, completeTask, requestNextTask, requestTaskHint, reportArrival,
   submitTaskAnswer, submitSequenceStep, getRecommendedTasks, revealTaskAnswer,
@@ -136,7 +138,8 @@ export {
   createTrackable, getRunTrackables, pickUpTrackable, dropTrackable,
   startInstantPlay,
   createZone, deleteZone, getRunZones, captureZone,
-  joinTeamAsDevice, transferController, claimController,
+  joinTeamAsDevice, transferController, claimController, setTeamReady,
+  logRunEvents, exportRunEvents,
   contributeToTask,
   submitRunFeedback, getRunFeedbackSummary,
   getRunSurveyResults,
@@ -1950,17 +1953,22 @@ export const verifyStationCode = loggedCallable('verifyStationCode', async (data
   // comparison, so no live station is silently re-graded.
   const hasOutcomes = Array.isArray(stationTask.answerOutcomes) && stationTask.answerOutcomes.length > 0;
   const outcome = hasOutcomes ? matchAnswerOutcome({ ...stationTask, type: 'smart_station' }, code) : null;
+  // lenient-answers (race 10.12, 38 of 41 refused): spacing, punctuation, niqqud, final
+  // letters and joined words no longer decide. Never stricter than the old exact compare.
   const codeOk = hasOutcomes
     ? !!outcome && 'outcomeId' in outcome
-    : !!expectedCode && expectedCode.trim().toLowerCase() === code.trim().toLowerCase();
+    : !!expectedCode && answerTextMatches(code, expectedCode);
   if (!codeOk) {
+    // lenient-answers: an answer that is almost right says so (which word, never what it
+    // should be) and is not a guess, so it does not spend an attempt.
+    const nearMiss = !hasOutcomes && expectedCode ? answerNearMiss(code, expectedCode) : null;
     // Hint auto escalation (change: hint-auto-escalation): a wrong station code
     // is a wrong ATTEMPT — record it (real nested map, never a dotted key in
     // .set({merge})) before rejecting, so a struggling team's free-hint
     // threshold can be reached at a station too. Tracked when a consumer needs
     // it: the task's escalation threshold or its attemptLimit (counting only —
     // enforcing a station attempt cap stays out of scope).
-    if ((stationTask.hintAutoRevealAttempts ?? 0) > 0 || (stationTask.smart?.attemptLimit ?? 0) > 0) {
+    if (!nearMiss && ((stationTask.hintAutoRevealAttempts ?? 0) > 0 || (stationTask.smart?.attemptLimit ?? 0) > 0)) {
       await teamRef.set(
         { taskAttempts: { [taskId]: admin.firestore.FieldValue.increment(1) } },
         { merge: true },
@@ -1971,9 +1979,21 @@ export const verifyStationCode = loggedCallable('verifyStationCode', async (data
     // into a 500 — the participant still gets the same 'Incorrect code' refusal.
     await recordStationCodeAttempt(teamRef, taskId, code, false)
       .catch(() => { /* recording is never allowed to fail a submission */ });
-    throw new functions.https.HttpsError('failed-precondition', 'Incorrect code');
+    // run-event-log: the run wide record (the answerLog above keeps 6 per team and task).
+    await recordRunEvent({ ownerUid, gameId, runId }, 'answer.wrong', {
+      teamId: resolvedTeamId, deviceUid: uid, taskId,
+      data: {
+        typed: code, normalized: normalizeAnswerText(code), callable: 'verifyStationCode',
+        nearMiss: nearMiss ? nearMiss.kind : null,
+      },
+    });
+    throw new functions.https.HttpsError('failed-precondition', 'Incorrect code', nearMiss ? { nearMiss } : undefined);
   }
 
+  await recordRunEvent({ ownerUid, gameId, runId }, 'answer.right', {
+    teamId: resolvedTeamId, deviceUid: uid, taskId,
+    data: { typed: code, normalized: normalizeAnswerText(code), callable: 'verifyStationCode' },
+  });
   const now = new Date().toISOString();
   // NB: nest under the `taskVerifications` map via a real nested object. Dotted
   // keys in .set({merge}) become *literal* top-level field names, not map paths.

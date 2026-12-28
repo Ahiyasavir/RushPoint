@@ -141,7 +141,11 @@ check('testdrive never overrides a staff link', r6.route.kind === 'staff');
 // ── wiring guards ────────────────────────────────────────────────────────────
 console.log('\n── wiring ──');
 const builder = readFileSync(join(process.cwd(), 'apps/creator-web/src/pages/BuilderPage.tsx'), 'utf8');
-check('the Builder builds a testdrive play link', /testdrive=1/.test(builder));
+// creator-activation-funnel: the link is built by the shared hand-off, which the run console's
+// "try it alone" uses too. The Builder must still route its test drive through it.
+const handoff = readFileSync(join(process.cwd(), 'apps/creator-web/src/lib/testDriveHandoff.ts'), 'utf8');
+check('the shared hand-off builds a testdrive play link', /testdrive=1/.test(handoff));
+check('the Builder hands its test drive to the shared hand-off', /testDriveUrl\(PLAY_URL, accessCode\)/.test(builder));
 // Ordering, not a regex over prose: the rehearsal branch must RETURN before the
 // run-console navigation, or "בדיקה" would still land on the console.
 const tdBranch = builder.indexOf('if (testDrive) {');

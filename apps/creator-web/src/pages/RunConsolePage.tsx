@@ -12,8 +12,8 @@ import {
   updateGame,
   skipStage, skipTaskForTeam, returnTeamTo, adjustTeamScore, setTeamHold, setTeamRemoved, renameTeam, forceAssignTask, markTeamArrived,
   deactivateFlashMission, reviewFlashMission, acknowledgeAlert, clearTeamOutOfBounds, activateHotZone, deactivateHotZone,
-  getRunAnalytics, getRunSummary, getRunHeatmap, getRunFeedbackSummary, createTrackable, getRunTrackables,
-  createZone, deleteZone, getRunZones, hideFeedItem, getRunSurveyResults, getGame,
+  getRunAnalytics, exportRunEvents, getRunSummary, getRunHeatmap, getRunFeedbackSummary, createTrackable, getRunTrackables,
+  createZone, deleteZone, getRunZones, hideFeedItem, getRunSurveyResults, getGame, launchRun,
   sendTeamChatMessage, sendStaffChannelMessage, reviewStationSubmission, setRunTaskStatus,
   type RunTeamRow, type RunAnalyticsResult, type RunHeatmapResult, type SurveyResultRow,
 } from '../services/calls';
@@ -78,8 +78,12 @@ import {
   summaryChips, CONSOLE_MEDIUM_QUERY, CONSOLE_WIDE_QUERY,
   type PanelId, type RunStatus, type GroupSummary, type SectionId, type RunConsoleSection,
   type ColumnLayout, type SummaryChipKey,
-  sectionIndexPanels,
+  sectionIndexPanels, isLobbyWaiting, pinnedPanelIds, layoutPinnedList,
 } from '../lib/runConsoleLayout';
+import {
+  consolePrimaryAction, controlVariant, splitPinnedForHero, showJoinHero, teamsWaitingToStart,
+  type ConsolePrimary,
+} from '../lib/runConsoleEmphasis';
 import { downloadCsv as saveCsv, downloadUrl } from '../lib/downloadFile';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
@@ -91,6 +95,7 @@ import { buildShareArtifacts, SHARE_ARTIFACT_IDS, type ShareArtifactId } from '.
 import { resolveTeamLabel, resolveTaskLabel, resolveEnumLabel, shortId } from '../lib/runConsoleLabels';
 // Clarity + navigation (change: run-console-clarity): what needs the organizer
 // right now, and the copy contract every panel renders through. Both pure.
+import { pendingArrivalPhotos } from '../lib/arrivalPhotoRequests';
 import { buildRunSignals, type RunSignal } from '../lib/runConsoleSignals';
 import { endRunCall } from '../lib/endRunCall';
 // Live-stream freshness (change: run-console-live-stream-resilience): the pure,
@@ -107,6 +112,9 @@ import {
 } from '../lib/teamAttention';
 import { dialog } from '../components/dialog';
 import { toast } from '../components/toast';
+import { trackFunnel } from '../lib/funnelEvents';
+import { openPlayTab, handOffTestDrive, closePlayTab, testDriveUrl } from '../lib/testDriveHandoff';
+import { TAP_TEXT } from '../lib/interaction';
 import { describeCallFailure } from '../lib/callFeedback';
 import { playAlert, unlockAudio, playUrgent, audioState } from '../lib/sound';
 import { useT, useLanguage } from '../components/LanguageContext';
@@ -1189,7 +1197,20 @@ export default function RunConsolePage() {
   // losing their place (change: run-console-clarity).
   const resolution = resolveSectionWithReason(sections, sectionPref, runStatus, teams.length);
   const activeSection = resolution.id;
-  const pinnedLayout = buildPinnedLayout(plan, columns, { teamCount: teams.length });
+  // overnight-ux-2026-12-15: the join code is the hero at the top, so the invite
+  // leaves the pinned lanes, and an open SOS is the one thing drawn above it.
+  const heroShown = showJoinHero(runStatus) && !!activeRun.accessCode;
+  const pinnedSplit = splitPinnedForHero(pinnedPanelIds(plan, { teamCount: teams.length }), heroShown);
+  const pinnedLayout = heroShown
+    ? layoutPinnedList(pinnedSplit.lanes, columns)
+    : buildPinnedLayout(plan, columns, { teamCount: teams.length });
+  // ONE primary action at a time (runConsoleEmphasis): never three orange buttons.
+  const primaryAction: ConsolePrimary = consolePrimaryAction({
+    status: runStatus,
+    teamsLoaded: lastTeamsSyncAt != null || teamsStale,
+    teamCount: teams.filter((tm) => tm.removed !== true).length,
+    waitingToStart: teamsWaitingToStart(teams),
+  });
   const sectionPanels = sections.find((s) => s.id === activeSection)?.panels ?? [];
   const sectionLayout = assignPanelColumns(sectionPanels, sectionColumnCount(columns));
   // "New since you looked" (run-console-tabs-up-front D3). NO hook here: this runs
@@ -1257,6 +1278,12 @@ export default function RunConsolePage() {
     unverifiedArrivalCount: teams.reduce((n, tm) => n + (tm.unverifiedArrivals ?? 0), 0),
   });
   const signalLabel = (s: RunSignal): string => rc.signal[s.id]({ n: s.count });
+  // photo-instead-of-gps (race 10.12 debrief #8): teams at a mission's door that sent a photo
+  // because GPS could not prove it. Oldest first; each row lets the organizer look and let them in.
+  // Only teams the console already knows: the stages stream can land before the team list, and a
+  // row with a raw id and no "let them in" button is worse than a row a second later.
+  const arrivalPhotos = pendingArrivalPhotos(teamStages, new Map(teams.map((tm) => [tm.id, tm.displayName])))
+    .filter((r) => teams.some((tm) => tm.id === r.teamId));
   // The single most urgent signal, for the polite live region (item 6). `signals`
   // is already severity sorted, so the first critical entry is the top one.
   const criticalSignal = signals.find((s) => s.severity === 'critical') ?? null;
@@ -1276,9 +1303,10 @@ export default function RunConsolePage() {
     teams: (n) => rc.chip.teams({ n }),
     shareLinks: (n) => rc.chip.shareLinks({ n }),
     reports: (n) => rc.chip.reports({ n }),
-    panels: (n) => rc.chip.panels({ n }),
   };
   function groupMeta(s: GroupSummary) {
+    // A quiet section says nothing: the tab's name is enough.
+    if (summaryChips(s).length === 0) return null;
     return (
       <span className="flex flex-wrap items-center gap-1">
         {summaryChips(s).map((chip) => (
@@ -1617,6 +1645,7 @@ export default function RunConsolePage() {
         </>
       );
       case 'stationQr': return <StationQrPrint gameId={gameId!} runId={runId!} />;
+      // 'invite' is lifted out of the lanes into the JoinHero at the top.
       case 'broadcast': return <AnnouncementCard ctx={ctx} teams={teams} />;
 
       // Live SOS / alerts — the organizer sees these the moment a team raises one.
@@ -1673,10 +1702,20 @@ export default function RunConsolePage() {
       case 'startTeams':
         return (
           <PanelShell panel="startTeams">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant={runActionVariant('startTeams')} disabled={busy} onClick={startAll}>{rc.startAllTeams}</Button>
-              <Button variant={runActionVariant('refreshStandings')} disabled={busy} onClick={() => refreshStandings()}>{rc.refreshStandings}</Button>
-              <Button variant={runActionVariant('inviteStaff')} onClick={invite}>{rc.inviteStaffPin}</Button>
+            {/* One primary at a time (runConsoleEmphasis); the rest are outlines. Ending the
+                run is an outline in danger colour at the far end, still behind its confirm. */}
+            <div className="flex flex-wrap items-center gap-2" data-testid="run-controls">
+              <Button variant={controlVariant('startTeams', primaryAction)} disabled={busy} onClick={startAll}>{rc.startAllTeams}</Button>
+              <Button variant={controlVariant('refreshStandings', primaryAction)} disabled={busy} onClick={() => refreshStandings()}>{rc.refreshStandings}</Button>
+              <Button variant={controlVariant('inviteStaff', primaryAction)} onClick={invite}>{rc.inviteStaffPin}</Button>
+              {!finished && (
+                <button type="button" disabled={busy} onClick={finalize} data-testid="end-run"
+                  title={rc.endOfRunHelp}
+                  className="ms-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl border border-rp-alert/50 bg-transparent text-sm font-semibold text-ink-alert hover:bg-rp-alert/10 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rp-alert/50">
+                  <Icon name="finish" className="w-4 h-4 shrink-0" aria-hidden />
+                  {t.liveRuns.endRun}
+                </button>
+              )}
             </div>
             {/* ── A standing switch, not only a one-time offer ────────────────
                 The offer that fires on "start all teams" is good for the moment it
@@ -1775,7 +1814,10 @@ export default function RunConsolePage() {
               // Not loaded yet is not "no teams" (overnight 2026-09-29, same fix as the signal strip).
               <Spinner label={t.runConsole.loadingTeams} />
             ) : teams.length === 0 ? (
-              <PanelEmpty panel="teams" />
+              // creator-activation-funnel: a live, loaded, empty lobby is a waiting state with a job.
+              isLobbyWaiting({ status: runStatus, teamCount: 0, teamsLoaded: lastTeamsSyncAt != null || teamsStale })
+                ? <LobbyWaiting accessCode={activeRun.accessCode} gameId={gameId!} runId={runId!} />
+                : <PanelEmpty panel="teams" />
             ) : (() => {
               const rankIndex = new Map((activeRun.leaderboard?.rankings ?? []).map((r, i) => [r.teamId, i + 1]));
               const removedCount = teams.filter((tm) => tm.removed === true).length;
@@ -1836,7 +1878,9 @@ export default function RunConsolePage() {
                       <button type="button" onClick={() => openTeamPage(team.id)}
                         aria-label={rc.openTeamAria({ team: team.displayName })}
                         className="text-start text-sm font-semibold text-[--ink-1] underline decoration-dotted underline-offset-4 hover:text-ink-fire min-h-[44px]">
+                        {team.teamNumber ? <span className="me-1.5 inline-block rounded-full bg-[--surface-1] px-2 font-mono text-[13px]">{team.teamNumber}</span> : null}
                         <span dir="auto">{team.displayName}</span>
+                        {team.ready && !team.launched ? <span className="ms-1.5 text-[13px] font-bold text-[#15803D]">{rc.teamReadyChip}</span> : null}
                       </button>
                       <div className="text-[13px] text-[--ink-3]">
                         {team.removed === true && <span className="font-semibold text-ink-alert">{rc.teamRemovedBadge}{' · '}</span>}
@@ -2260,7 +2304,7 @@ export default function RunConsolePage() {
           reportHref={`/report/${gameId}/${runId}`}
         />
       );
-      case 'analytics': return <AnalyticsPanel accessCode={activeRun.accessCode} />;
+      case 'analytics': return <AnalyticsPanel accessCode={activeRun.accessCode} gameId={gameId ?? ''} runId={runId ?? ''} />;
       case 'heatmap': return <HeatmapPanel accessCode={activeRun.accessCode} />;
       case 'feedback': return <FeedbackPanel gameId={gameId} runId={runId} />;
       case 'survey': return <SurveyResultsPanel results={surveyResults} loading={surveyLoading} loadError={surveyError} onRefresh={loadSurvey} />;
@@ -2274,8 +2318,18 @@ export default function RunConsolePage() {
     // pb-24 below lg: room for the fixed bottom tab bar (ConsoleTabs), so the end-of-run
     // row and the last panel never hide underneath it.
     <div className="space-y-4 pb-24 lg:pb-0">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* An open SOS is drawn above everything, the join hero included. */}
+      {pinnedSplit.aboveHero.map((p) => (
+        <div key={p} ref={(el) => { pinnedPanelRefs.current[p] = el; }}
+          className={flashedPanel === p ? 'rounded-2xl ring-2 ring-rp-alert ring-offset-2 ring-offset-[--surface-0]' : undefined}>
+          {renderPanel(p)}
+        </div>
+      ))}
+      {/* Header: the run on one side, the join code as the hero on the other (a phone stacks them). */}
+      {/* DOM order is title, hero, the rest: a phone reads the code right under the title,
+          a computer puts the hero beside both rows. */}
+      <div className="grid gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] lg:items-start">
+      <div className="min-w-0 flex flex-wrap items-start justify-between gap-3 lg:col-start-1 lg:row-start-1">
         <div>
           <h1 dir="auto" className="font-brand text-2xl font-extrabold tracking-tight text-[--ink-1]">{gameTitle || rc.liveRun}</h1>
           {gameTitle && (
@@ -2308,11 +2362,123 @@ export default function RunConsolePage() {
         {/* Prints (issue 44): the host sheet with this run's join code and staff codes, the station QR
             cards and the join sign, one visible button in the header instead of the last card of
             "sharing and staff". */}
-        {gameId && runId && (
+        {gameId && runId && !heroShown && (
           <Button variant="ghost" onClick={() => nav(printsUrl(gameId, runId))} data-testid="console-prints" className="border border-[--rp-border]">
             <span className="inline-flex items-center gap-2"><Icon name="printer" className="w-4 h-4" aria-hidden />{t.hostSheet.printsButton}</span>
           </Button>
         )}
+      </div>
+      {heroShown && (
+        <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+          <JoinHero accessCode={activeRun.accessCode} teamCount={teams.length} primary={primaryAction === 'shareJoin'}
+            gameId={gameId!} runId={runId!} onPrints={() => nav(printsUrl(gameId!, runId!))} printsLabel={t.hostSheet.printsButton} />
+        </div>
+      )}
+      {/* Signals, shortcuts and the sound line sit in the run's own column, beside the hero
+          on a computer, so the top of the console is one band instead of five rows. */}
+      <div className="min-w-0 space-y-3 lg:col-start-1 lg:row-start-2">
+        {/* ── THE CALL TO END ────────────────────────────────────────────────────
+            Ahiya, 30.10: hosts do not end their runs. Once the teams are done, ending is the reveal,
+            not a risk, so it moves to the top and says what it gives (lib/endRunCall.ts). */}
+        {endCall !== 'none' && (
+          <div data-testid="end-run-call" className={`rounded-2xl p-4 sm:p-5 flex flex-wrap items-center gap-4 ${endCall === 'ready'
+            ? 'bg-gradient-to-l from-rp-fire to-rp-amber text-white shadow-lg shadow-rp-fire/30'
+            : 'border-2 border-rp-fire/40 bg-rp-fire/8'}`}>
+            <Icon name="trophy" className={`w-9 h-9 shrink-0 ${endCall === 'ready' ? 'text-white' : 'text-ink-fire'}`} aria-hidden />
+            <div className="flex-1 min-w-[14rem]">
+              <div className={`text-[17px] font-extrabold leading-snug ${endCall === 'ready' ? 'text-white' : 'text-[--ink-1]'}`}>
+                {endCall === 'ready' ? rc.endCallReady : rc.endCallMostly({ n: finishedCount, total: startedCount })}
+              </div>
+              <p className={`text-[14px] mt-1 leading-snug ${endCall === 'ready' ? 'text-white/90' : 'text-[--ink-2]'}`}>{rc.endCallSub}</p>
+            </div>
+            <button type="button" disabled={busy} onClick={finalize}
+              className={`min-h-[48px] px-6 rounded-2xl text-[16px] font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${endCall === 'ready'
+                ? 'bg-white text-ink-fire shadow-md'
+                : 'bg-gradient-to-l from-rp-fire to-rp-amber text-white shadow-md shadow-rp-fire/30'}`}>
+              {rc.endCallCta}
+            </button>
+          </div>
+        )}
+        {signals.length > 0 && (
+          <nav aria-label={rc.signalsTitle} className="flex flex-wrap items-center gap-2">
+            {/* A raised SOS already gets an audio cue + a tab title flash, but the
+                on screen strip said nothing to a screen reader. This companion
+                region announces the single most urgent signal politely, so a screen
+                reader operator hears it without the whole strip being read on every
+                recompute (change: run-console-hardening, item 6). */}
+            <p className="sr-only" role="status" aria-live="polite">
+              {criticalSignal ? signalLabel(criticalSignal) : ''}
+            </p>
+            <span className="text-[12px] font-semibold uppercase tracking-wider text-[--ink-3]">{rc.signalsTitle}</span>
+            {signals.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => goToPanel(s.panel)}
+                aria-label={rc.goToSignal({ label: signalLabel(s) })}
+                title={rc.goToSignal({ label: signalLabel(s) })}
+                className={`inline-flex items-center gap-1 cursor-pointer rounded-full border px-3 py-1 text-[13px] font-semibold transition-colors ${
+                  s.severity === 'critical'
+                    ? 'border-rp-alert/40 bg-rp-alert/10 text-ink-alert hover:bg-rp-alert/20'
+                    : s.severity === 'warn'
+                      ? 'border-rp-amber/40 bg-rp-amber/10 text-ink-amber hover:bg-rp-amber/20'
+                      : 'border-[--rp-border] bg-[--surface-2] text-[--ink-2] hover:bg-[--surface-0]'
+                }`}
+              >
+                <span>{signalLabel(s)}</span>
+                {/* Marks the chip as a jump target, not a read only badge. Flips with
+                    the reading direction so it always points "onward". */}
+                <span aria-hidden="true" className="rtl:-scale-x-100">›</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
+        {/* ── QUICK ACTIONS (change: quick-dial-and-actions) ───────────────────────
+            The organizer's own shortcuts. Every id maps to a handler the console
+            already has; nothing here is new behaviour, only a shorter way to it. */}
+        {!finished && (
+          <QuickActionsBar
+            uid={user?.uid ?? null}
+            teams={teams}
+            handlers={{
+              available: (id) => {
+                if (id === 'callContact') return !!(activeRun.contacts ?? []).find((c) => toTelHref(c.phone));
+                if (id === 'broadcast') return sections.some((sec) => sec.id === 'gameMechanics');
+                if (id === 'photoQueue') return sections.some((sec) => sec.id === 'moderation');
+                return true;
+              },
+              run: (id) => {
+                if (id === 'broadcast') openSection('gameMechanics');
+                else if (id === 'photoQueue') openSection('moderation');
+                else if (id === 'startTeams') void startAll();
+                else if (id === 'refreshStandings') void refreshStandings();
+                else if (id === 'callContact') {
+                  const href = toTelHref((activeRun.contacts ?? []).find((c) => toTelHref(c.phone))?.phone);
+                  if (href) window.location.href = href;
+                }
+              },
+              runWithTeam: (id, teamId) => {
+                const row = teams.find((tm) => tm.id === teamId);
+                if (!row) return;
+                if (id === 'adjustScore') void adjustScore(row);
+                else if (id === 'findTeam') openTeamPage(teamId);
+              },
+            }}
+          />
+        )}
+
+        {/* ── Sound and the review-wait alarm (change: review-wait-alarm) ─────────────
+            Above the tabs, so it is on screen in EVERY section. */}
+        {soundState === 'locked' && runLive && (
+          <button type="button" onClick={enableSound} data-testid="enable-sound"
+            className="inline-flex items-center gap-2 min-h-[44px] rounded-lg px-2 text-[13px] text-[--ink-2] hover:bg-[--surface-2] hover:text-[--ink-1]">
+            <Icon name="speakerOff" className="w-4 h-4 shrink-0" aria-hidden />
+            <span>{t.runConsole.soundsOffLine}</span>
+            <span className="font-semibold text-ink-fire">{t.runConsole.soundsOnAction}</span>
+          </button>
+        )}
+      </div>
       </div>
 
       {/* ── WHAT NEEDS YOU RIGHT NOW ────────────────────────────────────────────
@@ -2322,105 +2488,33 @@ export default function RunConsolePage() {
           teams panel, so the console could say "6 teams" while three of them
           were stuck and a queue that was BLOCKING players sat off screen. A
           quiet run produces no signals and this renders nothing at all. */}
-      {/* ── THE CALL TO END ────────────────────────────────────────────────────
-          Ahiya, 30.10: hosts do not end their runs. Once the teams are done, ending is the reveal,
-          not a risk, so it moves to the top and says what it gives (lib/endRunCall.ts). */}
-      {endCall !== 'none' && (
-        <div data-testid="end-run-call" className={`rounded-2xl p-4 sm:p-5 flex flex-wrap items-center gap-4 ${endCall === 'ready'
-          ? 'bg-gradient-to-l from-rp-fire to-rp-amber text-white shadow-lg shadow-rp-fire/30'
-          : 'border-2 border-rp-fire/40 bg-rp-fire/8'}`}>
-          <Icon name="trophy" className={`w-9 h-9 shrink-0 ${endCall === 'ready' ? 'text-white' : 'text-ink-fire'}`} aria-hidden />
-          <div className="flex-1 min-w-[14rem]">
-            <div className={`text-[17px] font-extrabold leading-snug ${endCall === 'ready' ? 'text-white' : 'text-[--ink-1]'}`}>
-              {endCall === 'ready' ? rc.endCallReady : rc.endCallMostly({ n: finishedCount, total: startedCount })}
-            </div>
-            <p className={`text-[14px] mt-1 leading-snug ${endCall === 'ready' ? 'text-white/90' : 'text-[--ink-2]'}`}>{rc.endCallSub}</p>
-          </div>
-          <button type="button" disabled={busy} onClick={finalize}
-            className={`min-h-[48px] px-6 rounded-2xl text-[16px] font-extrabold transition-transform active:scale-95 disabled:opacity-60 ${endCall === 'ready'
-              ? 'bg-white text-ink-fire shadow-md'
-              : 'bg-gradient-to-l from-rp-fire to-rp-amber text-white shadow-md shadow-rp-fire/30'}`}>
-            {rc.endCallCta}
-          </button>
-        </div>
-      )}
-
-      {signals.length > 0 && (
-        <nav aria-label={rc.signalsTitle} className="flex flex-wrap items-center gap-2">
-          {/* A raised SOS already gets an audio cue + a tab title flash, but the
-              on screen strip said nothing to a screen reader. This companion
-              region announces the single most urgent signal politely, so a screen
-              reader operator hears it without the whole strip being read on every
-              recompute (change: run-console-hardening, item 6). */}
-          <p className="sr-only" role="status" aria-live="polite">
-            {criticalSignal ? signalLabel(criticalSignal) : ''}
-          </p>
-          <span className="text-[12px] font-semibold uppercase tracking-wider text-[--ink-3]">{rc.signalsTitle}</span>
-          {signals.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => goToPanel(s.panel)}
-              aria-label={rc.goToSignal({ label: signalLabel(s) })}
-              title={rc.goToSignal({ label: signalLabel(s) })}
-              className={`inline-flex items-center gap-1 cursor-pointer rounded-full border px-3 py-1 text-[13px] font-semibold transition-colors ${
-                s.severity === 'critical'
-                  ? 'border-rp-alert/40 bg-rp-alert/10 text-ink-alert hover:bg-rp-alert/20'
-                  : s.severity === 'warn'
-                    ? 'border-rp-amber/40 bg-rp-amber/10 text-ink-amber hover:bg-rp-amber/20'
-                    : 'border-[--rp-border] bg-[--surface-2] text-[--ink-2] hover:bg-[--surface-0]'
-              }`}
-            >
-              <span>{signalLabel(s)}</span>
-              {/* Marks the chip as a jump target, not a read only badge. Flips with
-                  the reading direction so it always points "onward". */}
-              <span aria-hidden="true" className="rtl:-scale-x-100">›</span>
-            </button>
-          ))}
-        </nav>
-      )}
-
-      {/* ── QUICK ACTIONS (change: quick-dial-and-actions) ───────────────────────
-          The organizer's own shortcuts. Every id maps to a handler the console
-          already has; nothing here is new behaviour, only a shorter way to it. */}
-      {!finished && (
-        <QuickActionsBar
-          uid={user?.uid ?? null}
-          teams={teams}
-          handlers={{
-            available: (id) => {
-              if (id === 'callContact') return !!(activeRun.contacts ?? []).find((c) => toTelHref(c.phone));
-              if (id === 'broadcast') return sections.some((sec) => sec.id === 'gameMechanics');
-              if (id === 'photoQueue') return sections.some((sec) => sec.id === 'moderation');
-              return true;
-            },
-            run: (id) => {
-              if (id === 'broadcast') openSection('gameMechanics');
-              else if (id === 'photoQueue') openSection('moderation');
-              else if (id === 'startTeams') void startAll();
-              else if (id === 'refreshStandings') void refreshStandings();
-              else if (id === 'callContact') {
-                const href = toTelHref((activeRun.contacts ?? []).find((c) => toTelHref(c.phone))?.phone);
-                if (href) window.location.href = href;
-              }
-            },
-            runWithTeam: (id, teamId) => {
-              const row = teams.find((tm) => tm.id === teamId);
-              if (!row) return;
-              if (id === 'adjustScore') void adjustScore(row);
-              else if (id === 'findTeam') openTeamPage(teamId);
-            },
-          }}
-        />
-      )}
-
-      {/* ── Sound and the review-wait alarm (change: review-wait-alarm) ─────────────
-          Above the tabs, so it is on screen in EVERY section. */}
-      {soundState === 'locked' && runLive && (
-        <button type="button" onClick={enableSound} data-testid="enable-sound"
-          className="w-full mb-2 min-h-[44px] rounded-xl border border-rp-amber/50 bg-rp-amber/10 px-4 text-sm font-semibold text-ink-amber text-start">
-          {t.runConsole.enableSound}
-        </button>
+      {arrivalPhotos.length > 0 && (
+        <section aria-labelledby="arrival-photos-title" data-testid="arrival-photos"
+          className="rounded-2xl border-2 border-[#7C3AED]/30 bg-[#7C3AED]/[0.05] p-3 space-y-2">
+          <h2 id="arrival-photos-title" className="text-sm font-black text-[#5B21B6]">{rc.arrivalPhotos.title({ n: arrivalPhotos.length })}</h2>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {arrivalPhotos.map((r) => {
+              const row = teams.find((tm) => tm.id === r.teamId);
+              return (
+                <li key={`${r.teamId}:${r.taskId}`} className="flex items-center gap-3 rounded-xl bg-[--surface-0] border border-[--rp-border] p-2">
+                  <a href={r.url} target="_blank" rel="noreferrer" className="shrink-0" aria-label={rc.arrivalPhotos.open({ team: r.teamName })}>
+                    <img src={r.url} alt={rc.arrivalPhotos.alt({ team: r.teamName })} className="w-20 h-20 rounded-lg object-cover bg-[--surface-2]" />
+                  </a>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-[--ink-1] truncate" dir="auto">{r.teamName}</p>
+                    <p className="text-[13px] text-[--ink-2] truncate" dir="auto">{taskTitles.get(r.taskId) ?? ''}</p>
+                    {row && (
+                      <button type="button" onClick={() => void letTeamIn(row, r.taskId)} data-testid="arrival-photo-let-in"
+                        className="mt-1 min-h-[40px] rounded-lg bg-[#7C3AED] px-3 text-[13px] font-black text-white">
+                        {rc.arrivalPhotos.letIn}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       {reviewAlarm.level === 'alarm' && reviewAlarm.oldest && (() => {
         const [alarmTeamId, alarmTaskId] = reviewAlarm.oldest.key.split(':');
@@ -2632,18 +2726,8 @@ export default function RunConsolePage() {
         />
       )}
 
-      {/* ── End of run ─────────────────────────────────────────────────────────
-          Deliberately out of the routine control bar: this ends the game for
-          every team, and it used to sit one mis-click from "Refresh standings". */}
-      {!finished && (
-        <div className="rounded-2xl border border-rp-alert/30 bg-rp-alert/5 p-4 flex flex-wrap items-center gap-3">
-          <div className="flex-1 min-w-[14rem]">
-            <div className="text-sm font-semibold text-[--ink-1]">{rc.endOfRunTitle}</div>
-            <p className="text-xs text-[--ink-3] mt-1 leading-relaxed">{rc.endOfRunHelp}</p>
-          </div>
-          <Button variant={runActionVariant('finalizeRun')} disabled={busy} onClick={finalize}>{t.liveRuns.endRun}</Button>
-        </div>
-      )}
+      {/* End of run: now an outline danger button inside the run controls
+          (overnight-ux-2026-12-15), still behind its confirm, never a full-width band. */}
     </div>
   );
 }
@@ -2784,6 +2868,135 @@ function JoinShare({ accessCode }: { accessCode: string }) {
       )}
       </div>
     </PanelShell>
+  );
+}
+
+// ── Invite and empty lobby (change: creator-activation-funnel) ─────────────────
+// 2026-11-08: four new creators on phones, zero players. One launched and polled an empty lobby
+// for three and a half minutes with nothing on screen saying what to do. The invite now LEADS a
+// live run: full while nobody has joined (code, share, copy, QR, try it alone), a one row chip
+// once a team is in. The WhatsApp share is a plain link, so dismissing it can never raise an error.
+function whatsAppHref(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+// The join code as the console's hero (overnight-ux-2026-12-15). The audit found PLAY01, the thing a
+// host reads out most, in a small card off to the side. Now: the big code, its QR, the player link,
+// copy and share in one place. Share is the primary only while nobody has joined (runConsoleEmphasis);
+// after that it is an outline, so "start all teams" can be the one loud button when it matters.
+function JoinHero({ accessCode, teamCount, primary, gameId, runId, onPrints, printsLabel }: {
+  accessCode: string; teamCount: number; primary: boolean; gameId: string; runId: string;
+  onPrints: () => void; printsLabel: string;
+}) {
+  const t = useT();
+  const inv = t.runConsole.invite;
+  const link = `${PLAY_URL}/?code=${accessCode}`;
+  const shownLink = link.replace(/^https?:\/\//, '');
+  const [qr, setQr] = useState('');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { trackFunnel('invite_shown', { gameId, runId }); }, [gameId, runId]);
+  useEffect(() => {
+    QRCode.toDataURL(link, { margin: 1, width: 240 }).then(setQr).catch(() => setQr(''));
+  }, [link]);
+  async function copy() {
+    await copyToClipboard(link, () => {
+      trackFunnel('join_code_copied', { gameId, runId });
+      setCopied(true); setTimeout(() => setCopied(false), 2000);
+    }, t.runConsole.copyFailed);
+  }
+  const share = whatsAppHref(inv.shareMessage({ code: accessCode, link }));
+  const onShare = () => trackFunnel('join_code_shared', { gameId, runId });
+  const empty = !(Number.isFinite(teamCount) && teamCount > 0);
+  return (
+    <section aria-labelledby="join-hero-label" data-testid="join-hero" data-panel="invite"
+      className="rounded-2xl border border-[--rp-border] bg-[--surface-0] p-4 shadow-sm">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 id="join-hero-label" className="text-[13px] font-semibold text-[--ink-3]">{inv.codeLabel}</h2>
+          <div className="font-mono text-4xl lg:text-5xl font-black leading-tight tracking-[0.15em] text-ink-fire" data-testid="join-hero-code">
+            <span dir="ltr">{accessCode}</span>
+          </div>
+          <a href={link} target="_blank" rel="noopener noreferrer" dir="ltr"
+            className="flex min-h-11 max-w-full items-center text-[13px] text-[--ink-2] underline underline-offset-2 hover:text-ink-fire">
+            <span className="truncate">{shownLink}</span>
+          </a>
+        </div>
+        {qr && <img src={qr} alt={t.runConsole.joinQrCode} className="shrink-0 rounded-lg bg-white p-1 w-24 h-24 lg:w-28 lg:h-28" />}
+      </div>
+      {empty && <p dir="auto" className="mt-2 text-sm text-[--ink-2]">{inv.instruction}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <a href={share} target="_blank" rel="noopener noreferrer" onClick={onShare} data-testid="join-hero-share"
+          className={primary
+            ? `${TAP_TEXT} gap-2 rounded-xl bg-gradient-to-r from-rp-fire to-rp-amber px-4 text-sm font-semibold text-white`
+            : `${TAP_TEXT} gap-2 rounded-xl border border-[--rp-border] px-4 text-sm font-semibold text-[--ink-1] hover:bg-[--surface-2]`}>
+          <Icon name="chat" className="w-4 h-4 shrink-0" aria-hidden />
+          {inv.shareWhatsApp}
+        </a>
+        <Button variant="ghost" className="min-h-11" onClick={copy} data-testid="join-hero-copy">
+          <span className="inline-flex items-center gap-2">
+            <Icon name={copied ? 'check' : 'link'} className="w-4 h-4 shrink-0" aria-hidden />
+            {copied ? t.runConsole.linkCopied : inv.copyLink}
+          </span>
+        </Button>
+        {/* Prints (issue 44): the host sheet carries this same code, so it sits with it. */}
+        <Button variant="ghost" className="min-h-11" onClick={onPrints} data-testid="console-prints">
+          <span className="inline-flex items-center gap-2"><Icon name="printer" className="w-4 h-4 shrink-0" aria-hidden />{printsLabel}</span>
+        </Button>
+      </div>
+      {empty && (
+        <div className="mt-3 pt-3 border-t border-[--rp-border]">
+          <TryAloneButton gameId={gameId} runId={runId} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The teams panel while a live run is empty: the code again, what to do, and a way to see the
+ *  player side right now. Reads only what the console already has; adds no polling. */
+function LobbyWaiting({ accessCode, gameId, runId }: { accessCode: string; gameId: string; runId: string }) {
+  const t = useT();
+  const inv = t.runConsole.invite;
+  useEffect(() => { trackFunnel('lobby_empty_seen', { gameId, runId }); }, [gameId, runId]);
+  return (
+    <div className="rounded-xl bg-[--surface-2] px-3 py-3 text-center" data-testid="lobby-waiting">
+      <p className="text-sm font-medium text-[--ink-1]">{inv.waitingTitle}</p>
+      <div className="text-2xl font-mono font-bold text-ink-fire tracking-[0.3em] my-1" dir="ltr">{accessCode}</div>
+      <p dir="auto" className="text-[13px] text-[--ink-3] mb-2">{inv.instruction}</p>
+      <TryAloneButton gameId={gameId} runId={runId} />
+    </div>
+  );
+}
+
+/** Opens the player side of the same game through the existing test drive launch, with the
+ *  Builder's hand-off: tab opened inside the click, this tab used if the browser blocks it. */
+function TryAloneButton({ gameId, runId }: { gameId: string; runId: string }) {
+  const t = useT();
+  const inv = t.runConsole.invite;
+  const [busy, setBusy] = useState(false);
+  async function tryAlone() {
+    trackFunnel('try_alone_clicked', { gameId, runId });
+    const playTab = openPlayTab();
+    setBusy(true);
+    try {
+      const { accessCode } = await launchRun({ gameId, testDrive: true });
+      handOffTestDrive(playTab, testDriveUrl(PLAY_URL, accessCode));
+    } catch (e) {
+      closePlayTab(playTab);
+      console.error('[runConsole] try alone failed:', e);
+      toast.error(inv.tryAloneFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Button variant="subtle" className="min-h-11" loading={busy} onClick={tryAlone}>
+        <Icon name="play" className="w-4 h-4 shrink-0" aria-hidden />
+        {inv.tryAlone}
+      </Button>
+      <p dir="auto" className="text-[13px] text-[--ink-3] mt-1">{inv.tryAloneHint}</p>
+    </>
   );
 }
 
@@ -4322,7 +4535,7 @@ function RunSummaryPanel({ accessCode, reportHref }: { accessCode: string; repor
 }
 
 
-function AnalyticsPanel({ accessCode }: { accessCode: string }) {
+function AnalyticsPanel({ accessCode, gameId, runId }: { accessCode: string; gameId: string; runId: string }) {
   const t = useT();
   const b = t.builder;
   // Localized task-type labels — never show raw English enum values in a Hebrew UI.
@@ -4347,6 +4560,26 @@ function AnalyticsPanel({ accessCode }: { accessCode: string }) {
   }, [accessCode, t]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // run-event-log (race 10.12 debrief #26): every answer typed, every arrival verdict, every GPS
+  // failure, as one CSV the organizer can sort. The server caps it and says when it did.
+  const [logNote, setLogNote] = useState('');
+  const [logBusy, setLogBusy] = useState(false);
+  async function exportEventLog() {
+    setLogBusy(true);
+    setLogNote(t.runConsole.eventLogBusy);
+    try {
+      const r = await exportRunEvents({ gameId, runId });
+      if (r.count === 0) { setLogNote(t.runConsole.eventLogEmpty); return; }
+      // The server's CSV already starts with a BOM; the helper adds its own.
+      saveCsv(r.csv.replace(/^\uFEFF/, ''), `run-events-${accessCode}.csv`);
+      setLogNote(r.truncated ? t.runConsole.eventLogTruncated(r.count) : t.runConsole.eventLogDone(r.count));
+    } catch {
+      setLogNote(t.runConsole.eventLogError);
+    } finally {
+      setLogBusy(false);
+    }
+  }
 
   // Export the loaded per-task analytics as a CSV file (pure client-side; no
   // callable). One row per task, header row included; downloaded via a blob URL.
@@ -4382,9 +4615,11 @@ function AnalyticsPanel({ accessCode }: { accessCode: string }) {
             <Button variant={runActionVariant('exportAnalyticsCsv')} onClick={exportCsv}>{t.runConsole.analyticsExport}</Button>
           )}
           {!data && <Button variant={runActionVariant('loadAnalytics')} disabled={busy} onClick={load}>{t.runConsole.analyticsLoad}</Button>}
+          <Button variant={runActionVariant('exportAnalyticsCsv')} disabled={logBusy} onClick={() => { void exportEventLog(); }}>{t.runConsole.eventLogExport}</Button>
         </>
       )}
     >
+      {logNote && <div className="text-sm text-[--ink-2]" role="status">{logNote}</div>}
       {err && !data && <div className="text-sm text-danger" role="status">{err}</div>}
       {data && (
         data.tasks.length === 0 ? (

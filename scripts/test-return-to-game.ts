@@ -8,6 +8,7 @@
 //   npx tsx scripts/test-return-to-game.ts
 import { readFileSync, existsSync } from 'node:fs';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 
 let failures = 0;
@@ -45,7 +46,9 @@ check('it is a menu item for assistive technology', /role="menuitem"/.test(ancho
 
 // ── The waiting screen tip ────────────────────────────────────────────────────
 const waitingStart = play.indexOf('if (!team.launched) {');
-const waiting = waitingStart >= 0 ? play.slice(waitingStart, waitingStart + 6000) : '';
+// The whole block, not a fixed number of characters: the lobby grew and pushed the tip past 6000.
+const waitingEnd = /\r?\n  \}\r?\n/.exec(play.slice(waitingStart));
+const waiting = waitingStart >= 0 && waitingEnd ? play.slice(waitingStart, waitingStart + waitingEnd.index) : '';
 check('the waiting screen renders the return tip title', /t\.play\.returnTipTitle/.test(waiting));
 check('the waiting screen renders the return tip body', /t\.play\.returnTipBody/.test(waiting));
 

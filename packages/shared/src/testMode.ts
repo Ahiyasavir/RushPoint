@@ -134,6 +134,8 @@ export function sanitizeTeamForParticipant(team: RunTeam | null | undefined, sea
   copy(out, t, 'gameId');
   copy(out, t, 'ownerUid');
   copy(out, t, 'displayName');
+  copy(out, t, 'teamNumber');
+  copy(out, t, 'readyAt');
   copy(out, t, 'registrationData');
   copy(out, t, 'memberNames');
   copy(out, t, 'memberCount');

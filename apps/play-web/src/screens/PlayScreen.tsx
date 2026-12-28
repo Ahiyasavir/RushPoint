@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { FIRESTORE_PATHS, computeStreak, beatHasContent, localizedBeatBody, gameInstructionsHasContent, localizedInstructionsBody, isUnlocked, chatSeenMarker, countUnreadChatMessages, type ChatMessage, type Trackable, type CaptureZone, type RunStageRecord, type GameInstructions } from '@rushpoint/shared';
+import { FIRESTORE_PATHS, computeStreak, localizedBeatBody, gameInstructionsHasContent, localizedInstructionsBody, isUnlocked, chatSeenMarker, chatMessageSide, countUnreadChatMessages, teamNumberOf, type ChatMessage, type Trackable, type CaptureZone, type RunStageRecord, type GameInstructions } from '@rushpoint/shared';
 import { gateSatisfiedTaskIds, senderQuiet, toTelHref, raceElapsedMs } from '@rushpoint/shared';
 import { claimController, joinTeamAsDevice } from '../services/calls';
 import { haptic } from '../lib/haptics';
@@ -8,7 +8,7 @@ import { getMyTeamState, triggerSOS, updateLocation, reportArrival, getRunTracka
 import { shouldSendPing } from '../lib/pingGate';
 import { db, ensureAuth, uid, getRecoveryState, startFreshIdentity, reportIdentityLost } from '../services/firebase';
 import { joinErrorKey } from '../lib/joinCode';
-import { clearSession, loadChatSeen, saveChatSeen, loadSession, saveSession, type Session } from '../store';
+import { clearSession, loadChatSeen, saveChatSeen, loadSession, saveSession, loadSound, saveSound, type Session } from '../store';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { useWideLayout } from '../lib/useWideLayout';
 import { completionFinishesRace } from '../lib/finishLine';
@@ -38,6 +38,10 @@ import TaskRunner from '../components/TaskRunner';
 import SosSheet from '../components/SosSheet';
 import { LoadingView } from '../components/LoadingView';
 import TeamDevicesPanel from '../components/TeamDevicesPanel';
+import AddFriendsCard from '../components/AddFriendsCard';
+import { phonesChipInvites } from '../lib/addFriends';
+import GpsCheckCard from '../components/GpsCheckCard';
+import WarmupGame from '../components/WarmupGame';
 import InRunAlerts from '../components/InRunAlerts';
 // Shared top overlay stack (change: play-top-overlay-stack) — see components/TopOverlays.tsx.
 import { TopOverlay } from '../components/TopOverlays';
@@ -54,21 +58,48 @@ const NavMap = lazyWithRetry('navmap', () => import('../components/NavMap'));
 const FeedPanel = lazyWithRetry('feed', () => import('../components/FeedPanel'));
 // Team ↔ HQ chat (team-hq-chat): lazy so the chat chunk + listener load on first open.
 const ChatPanel = lazyWithRetry('chat', () => import('../components/ChatPanel'));
+// player-ux-hooked: the finish screen is its own chunk, fetched in the background once the race
+// starts, so it is already there at the finish line and costs nothing at first paint.
+const loadFinalScreen = () => import('./FinalScreen');
+const FinalScreen = lazyWithRetry('final', loadFinalScreen);
 import LiveOps, { LeaderboardPeek } from '../components/LiveOps';
 // Which secondary panels exist right now, and which opens first — pure, so the
 // "an empty feature must not become an empty tab" rule is testable.
 import { planMoreDrawer, type DrawerTabId } from '../lib/moreDrawer';
-import FinalScreen from './FinalScreen';
 import { formatDuration } from '../lib/boardTime';
-import { feedback, feedbackIfQuiet, isRankUp } from '../lib/sound';
+import { feedback, feedbackIfQuiet, isRankUp, unlockAudio } from '../lib/sound';
+import { fireConfetti } from '../lib/confetti';
+import { newMessageIds } from '../lib/messageCue';
 import { missionProgress, type MissionProgress } from '../lib/missionProgress';
 import { crossedMilestone, type Milestone } from '../lib/milestones';
+import { missionsLeft, lobbyChecklist } from '../lib/goalGradient';
+import { rankChangeToast, type RankRow, type RankToast } from '../lib/rankChange';
+import { closeRaceLine, closeRaceKey, type CloseRaceLine } from '../lib/closeRace';
+import { doneStanding } from '../lib/doneStanding';
+import { rememberFix } from '../lib/routingFix';
+import { missionKind } from '../lib/missionKind';
+import { stageClearedDelayMs, peakMarks } from '../lib/peakOrder';
 import { creatorUrl } from '../lib/creatorUrl';
 import { closedNoticeKey, shouldShowClosedNotice, type ClosedTaskNotice } from '../lib/closedTaskNotice';
 import { Icon } from '../components/Icon';
+// player-ui alive pass: the "+N" off the score pill and the stage-cleared card (pure decisions).
+import { scoreGain, completedStageIds, newlyClearedStage, stagePoints, stageNumber, stageClearedKey, shouldShowStageCleared, markStageClearedShown, SCORE_FLOAT_MS, storyCoversStage } from '../lib/playCelebrations';
+import StageClearedOverlay from '../components/StageClearedOverlay';
+import { MissionClosedScreen, MissionDoneScreen } from '../components/MissionMoments';
+import { useJuice } from '../lib/juice';
+import { kindsKey, missionKinds } from '../lib/missionMemory';
+import { phoneJob } from '../lib/phoneJob';
+import MessagesSheet from '../components/MessagesSheet';
+import ReadyChecks from '../components/ReadyChecks';
+import ReadyButton from '../components/ReadyButton';
+import { completedTaskIds, newlyCompletedTask, nextIsTimed, opensDoneScreen } from '../lib/missionDone';
+import { buildInbox } from '../lib/messageInbox';
 import { gpsCourse, pickHeading } from '../lib/heading';
 import { useDeviceHeading } from '../lib/useDeviceHeading';
 import { webSearchHref } from '../lib/webSearch';
+// player-simplify E: back to back story beats become one card (pure plan).
+import { planStoryCard } from '../lib/storyBeats';
+import { logClientEvent, gpsErrorLabel, startClientEventLog } from '../lib/runEventLog';
 
 
 
@@ -150,7 +181,25 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // mid-run reload records the baseline instead of replaying past events.
   const taskDoneCount = useRef<number | null>(null);
   const stageDoneCount = useRef<number | null>(null);
+  // Stage-cleared card (player-ui alive pass): the completed stage ids last seen (null = baseline
+  // not taken yet, so a reload never replays), and the card currently up.
+  const clearedStageIds = useRef<string[] | null>(null);
+  const [stageCleared, setStageCleared] = useState<{ key: string; n: number | null; points: number | null } | null>(null);
+  const dismissStageCleared = useCallback(() => setStageCleared(null), []);
   const lastRank = useRef<number | undefined>(undefined);
+  // overnight-ux P10: the last PUBLISHED board this phone saw (null = baseline not taken, so a
+  // reload or a board that has just been published never fires), and the one line toast up now.
+  const lastPublishedBoard = useRef<RankRow[] | null>(null);
+  const [rankToast, setRankToast] = useState<RankToast | null>(null);
+  // Real urgency (player-notifications-and-real-urgency A): the quiet "close race" line, decided by
+  // lib/closeRace.ts; the last board it was judged on (so one board shows it once) and its last key
+  // (so a board change that says nothing new stays quiet).
+  const [closeRace, setCloseRace] = useState<CloseRaceLine | null>(null);
+  const closeRaceBoardSig = useRef<string | null>(null);
+  const closeRaceShownKey = useRef<string | null>(null);
+  // The stage cleared card waits for the right answer's peak to finish (lib/peakOrder.ts).
+  const stageClearedTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (stageClearedTimer.current !== null) window.clearTimeout(stageClearedTimer.current); }, []);
   // Milestone beats (change: test-mode-game-feel). A sealed run has no score, no
   // streak and no board, so these are the only mid-run acknowledgement a player
   // gets — and they are legitimate in test mode precisely because they measure
@@ -172,13 +221,26 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // Something on the mission card asked for a drawer tab (change: submission-status-truth:
   // "message the organizer" on the waiting card). A nonce so the same tab can be asked twice.
   const [drawerRequest, setDrawerRequest] = useState<{ tab: DrawerTabId; nonce: number } | null>(null);
+  // time-up-screen: what the chat box starts with when opened from the time-up sheet.
+  const [chatPrefill, setChatPrefill] = useState<{ text: string; nonce: number } | null>(null);
   // play-screen-no-scroll: how much of the map the mission sheet covers, so the camera keeps the
   // mission and the team above it.
   const [sheetHeight, setSheetHeight] = useState(0);
-  const { unreadCount: chatUnread } = useTeamChat(session, session.teamId ?? uid() ?? '', viewingTab === 'chat');
+  // jaffa-race-screens: the messages screen. `inboxSince` is when it was last opened, so what arrived
+  // after that is marked new for as long as this visit lasts.
+  const [inboxSince, setInboxSince] = useState<number | null>(null);
+  const [announced, setAnnounced] = useState<{ id: string; text: string; createdAt?: string }[]>([]);
+  const { unreadCount: chatUnread, messages: chatMessages } = useTeamChat(session, session.teamId ?? uid() ?? '', viewingTab === 'chat' || inboxSince !== null);
+  function openInbox() {
+    const key = `rp.inboxSeen.${session.runId}`;
+    let since = 0;
+    try { since = Number(localStorage.getItem(key)) || 0; localStorage.setItem(key, String(Date.now())); } catch { /* everything reads as new */ }
+    setInboxSince(since);
+  }
   // Shared team devices: only the CONTROLLING phone pings the live map, so the
   // team's pin follows whoever is actually playing instead of flickering.
   const controllerRef = useRef(true);
+  const arrivalProberRef = useRef(true);
   // The last fix this device actually SENT (position + time), not merely the last time we
   // tried. `shouldSendPing` needs the position to judge whether the team has really moved;
   // a bare timestamp could only ever express a fixed throttle (change: participant-read-budget).
@@ -358,6 +420,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         const lat = p.coords.latitude;
         const lng = p.coords.longitude;
         setMe({ lat, lng });
+        rememberFix(lat, lng);
         const c = gpsCourse({ heading: p.coords.heading, speed: p.coords.speed });
         setCourse((prev) => (prev === c || (prev != null && c != null && Math.abs(prev - c) < 3) ? prev : c));
         const now = Date.now();
@@ -389,21 +452,39 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
         // `arrivalPending`. A failure is silent: the manual button is the
         // fallback and the next tick retries anyway.
         const sealedId = pendingArrivalRef.current;
-        if (activeRef.current && controllerRef.current && sealedId && now - lastArrivalProbe.current >= 15_000) {
+        if (activeRef.current && arrivalProberRef.current && sealedId && now - lastArrivalProbe.current >= 15_000) {
           lastArrivalProbe.current = now;
           reportArrival({ ownerUid: session.ownerUid, gameId: session.gameId, runId: session.runId, taskId: sealedId, lat, lng, accuracyMeters })
             .then((r) => { if (r.arrived) { pendingArrivalRef.current = null; void refresh(); } })
             .catch(() => undefined);
         }
       },
-      () => undefined,
+      // run-event-log (debrief מ4): WHY a phone had no fix is what the 10.12 debrief could not answer.
+      (err) => logClientEvent('client.gps', gpsErrorLabel(err?.code), { error: gpsErrorLabel(err?.code) }),
       { enableHighAccuracy: true, maximumAge: 10_000 },
     );
     return () => navigator.geolocation.clearWatch(id);
   }, [session, refresh, watchGps]);
 
+  // run-event-log: flush this phone's diagnostics for the run it is playing.
+  useEffect(
+    () => startClientEventLog({ ownerUid: session.ownerUid, gameId: session.gameId, runId: session.runId }),
+    [session.ownerUid, session.gameId, session.runId],
+  );
+
   // Keep the screen awake while actively racing (map open, navigating).
   useWakeLock(!!state && state.team.launched && finalScreenReason(state.team, state.run) === null);
+
+  // player-ux-night-1227: the start is a moment. The waiting screen used to turn into the first
+  // mission with no sign that the race had begun. Only a change seen on this phone counts, so a
+  // reload mid race stays quiet.
+  const wasLaunched = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    const now = state.team.launched === true;
+    if (wasLaunched.current === false && now) { feedback('stage'); fireConfetti({ count: 120 }); }
+    wasLaunched.current = now;
+  }, [state?.team.launched]);
 
   // Power-ups: fire a toast when the log grows. The FIRST observation only records
   // the baseline length (so a mid-run reload doesn't replay every past award).
@@ -454,6 +535,59 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     taskDoneCount.current = done;
   }, [state?.team.stages]);
 
+  // Mission done (jaffa-race-screens): a full screen that waits for a tap. It takes the place of the
+  // short stage card for that completion; the rules are in lib/missionDone.ts.
+  const [missionDone, setMissionDone] = useState<{ title: string; points: number | null; taskId: string } | null>(null);
+  const juice = useJuice();
+  const launchedForPreload = state?.team.launched === true;
+  useEffect(() => { if (launchedForPreload) void loadFinalScreen().catch(() => { /* the lazy load retries at the finish */ }); }, [launchedForPreload]);
+  const doneIds = useRef<Set<string> | null>(null);
+  const seenMissions = useRef(new Map<string, { title: string; type: string; located: boolean }>());
+  const doneCovers = useRef<string | null>(null);
+  const doneTimer = useRef<number | null>(null);
+  const latestState = useRef(state);
+  latestState.current = state;
+  useEffect(() => () => { if (doneTimer.current !== null) window.clearTimeout(doneTimer.current); }, []);
+  useEffect(() => {
+    if (!state) return;
+    for (const c of state.activeStageTasks) {
+      seenMissions.current.set(c.id, {
+        title: c.title ?? '', type: c.type ?? '',
+        located: !!c.locationHidden || !!(c.coordinates && (c.coordinates.lat !== 0 || c.coordinates.lng !== 0)),
+      });
+    }
+    missionKinds(kindsKey(session.runId, state.team.id), state.activeStageTasks);
+    const rec = newlyCompletedTask(doneIds.current, state.team.stages);
+    doneIds.current = completedTaskIds(state.team.stages);
+    if (!rec) return;
+    const known = seenMissions.current.get(rec.taskId);
+    const owner = state.team.stages.find((s) => s.tasks.some((tk) => tk.taskId === rec.taskId));
+    const opens = opensDoneScreen({
+      sealed: state.game.testMode === true,
+      storyShown: owner?.status === 'completed' && storyCoversStage(state.stageNarratives, owner.stageId),
+      type: known?.type, located: known?.located === true,
+    });
+    const timedNext = () => {
+      const s = latestState.current;
+      return nextIsTimed(s?.activeStageTasks.find((c) => c.id === s.team.activeTaskId), s?.activeTaskTimeLeftMs);
+    };
+    if (!opens || !known || timedNext()) return;
+    doneCovers.current = owner?.stageId ?? null;
+    const points = state.game.scoringPreset === 'time_only' || typeof rec.earnedScore !== 'number' ? null : rec.earnedScore;
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const open = () => {
+      const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
+      if (wait > 0) { doneTimer.current = window.setTimeout(open, wait); return; }
+      doneTimer.current = null;
+      if (!timedNext()) setMissionDone({ title: known.title, points, taskId: rec.taskId });
+    };
+    if (doneTimer.current !== null) window.clearTimeout(doneTimer.current);
+    open();
+  }, [state]);
+  // A countdown mission landed under the open screen: step aside, its clock is running.
+  const timedMissionNow = nextIsTimed(state?.activeStageTasks.find((c) => c.id === state.team.activeTaskId), state?.activeTaskTimeLeftMs);
+  useEffect(() => { if (timedMissionNow) setMissionDone(null); }, [timedMissionNow]);
+
   // Stage-complete cue: fire when the count of completed stages grows across polls.
   // First observation only records the baseline (a reload mid-run doesn't replay).
   useEffect(() => {
@@ -462,6 +596,38 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     if (done > stageDoneCount.current) feedback('stage');
     stageDoneCount.current = done;
   }, [state?.team.stages]);
+
+  // Stage-cleared card: once per stage per team, remembered in sessionStorage so a reload inside
+  // the same tab never shows it again. Fails open: no storage just means it may show twice.
+  const teamIdForCelebration = state?.team.id;
+  const sealedForCelebration = state?.game.testMode === true;
+  const storyForCelebration = state?.stageNarratives;
+  useEffect(() => {
+    const stages = state?.team.stages;
+    if (!stages || !teamIdForCelebration) return;
+    const cleared = newlyClearedStage(clearedStageIds.current, stages);
+    clearedStageIds.current = completedStageIds(stages);
+    if (!cleared) return;
+    // The creator's story card is this moment already: no second card on top of it.
+    if (storyCoversStage(storyForCelebration, cleared.stageId)) return;
+    // The mission-done screen already says it for this completion.
+    if (doneCovers.current === cleared.stageId) return;
+    const key = stageClearedKey(session.runId, teamIdForCelebration, cleared.stageId);
+    let store: Storage | null = null;
+    try { store = window.sessionStorage; } catch { store = null; }
+    if (!shouldShowStageCleared(key, store)) return;
+    markStageClearedShown(key, store);
+    const card = { key, n: stageNumber(stages, cleared.stageId), points: stagePoints(cleared, sealedForCelebration) };
+    // One moment after the other: the green answer banner and its card exit first, then this card.
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const open = () => {
+      const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
+      if (wait <= 0) { stageClearedTimer.current = null; setStageCleared(card); return; }
+      stageClearedTimer.current = window.setTimeout(open, wait);
+    };
+    if (stageClearedTimer.current !== null) window.clearTimeout(stageClearedTimer.current);
+    open();
+  }, [state?.team.stages, teamIdForCelebration, sealedForCelebration, storyForCelebration, session.runId]);
 
   // Rank-up cue: fire only when our leaderboard rank strictly improves. Rank is
   // present only once the board carries our team; undefined ranks never cue.
@@ -472,6 +638,47 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     if (isRankUp(lastRank.current, rank)) feedback('rankUp');
     lastRank.current = rank;
   }, [state?.run.leaderboard, state?.team.id]);
+
+  // overnight-ux P10: the live social pull. The decision (live run, published board, never last
+  // place, one toast per change) is rankChangeToast's; this only feeds it and shows the result.
+  const runStatusForBoard = state?.run.status;
+  const teamLaunchedForBoard = state?.team.launched === true;
+  const boardTimeOnly = state?.game.scoringPreset === 'time_only';
+  const boardSealed = state?.game.testMode === true;
+  useEffect(() => {
+    const board = state?.run.leaderboard;
+    const teamId = state?.team.id;
+    if (!board || !teamId || !board.published || boardSealed) { lastPublishedBoard.current = null; closeRaceBoardSig.current = null; return; }
+    const next = board.rankings as RankRow[];
+    const toast = rankChangeToast(lastPublishedBoard.current, next, teamId,
+      { live: runStatusForBoard === 'live' && teamLaunchedForBoard, published: true, timeOnly: boardTimeOnly });
+    lastPublishedBoard.current = next;
+    if (toast) setRankToast(toast);
+    // The close race line: judged once per board CHANGE (a poll that brings the same board is not
+    // a change), the first board is a baseline (a reload never replays it), never on top of a
+    // rank toast for the same change, and never the same line twice in a row.
+    const sig = Array.isArray(next) ? next.map((r) => `${r.teamId}:${r.rank}:${r.score}`).join('|') : '';
+    if (sig === closeRaceBoardSig.current) return;
+    const firstBoard = closeRaceBoardSig.current === null;
+    closeRaceBoardSig.current = sig;
+    const line = closeRaceLine(next, teamId,
+      { live: runStatusForBoard === 'live' && teamLaunchedForBoard, published: true, timeOnly: boardTimeOnly, sealed: boardSealed });
+    const key = closeRaceKey(line);
+    if (firstBoard || toast || key === closeRaceShownKey.current) { closeRaceShownKey.current = key; return; }
+    closeRaceShownKey.current = key;
+    if (line) setCloseRace(line);
+  }, [state?.run.leaderboard, state?.team.id, runStatusForBoard, teamLaunchedForBoard, boardTimeOnly, boardSealed]);
+  useEffect(() => {
+    if (!closeRace) return;
+    const id = window.setTimeout(() => setCloseRace(null), 6000);
+    return () => window.clearTimeout(id);
+  }, [closeRace]);
+  // Keyed on the toast itself, like the power-up timer: a poll inside the window cannot cancel it.
+  useEffect(() => {
+    if (!rankToast) return;
+    const id = window.setTimeout(() => setRankToast(null), 4500);
+    return () => window.clearTimeout(id);
+  }, [rankToast]);
 
   // Milestone banner: fires when the mission counter crosses a threshold. One
   // banner per crossing even when a partial stage auto-skips several siblings at
@@ -719,6 +926,10 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   const myUid = uid();
   const isController = (team.controllerUid ?? team.id) === myUid;
   controllerRef.current = isController;
+  // any-phone-arrives (race 10.12 debrief #5): a viewing phone probes arrival too, but only once the
+  // answering phone has gone quiet, so a healthy team still costs one probe stream, not three.
+  arrivalProberRef.current = isController
+    || senderQuiet({ presence: state.devicePresence, controllerUid: team.controllerUid ?? team.id });
   // play-task-gating: which assigned task (if any) is a hidden location the
   // server has not unsealed yet. `arrivalPending` is server-set, so this can
   // never disagree with what the payload actually contains.
@@ -736,6 +947,18 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // that complaint: adaptive routing hands missions out in fit order, so their
   // TITLES jump around; a position in the player's own run never does.
   const progress = missionProgress(team.stages);
+  // player-ux-hooked: a job for a phone that is not the sending one.
+  const job = isController || !myUid ? null : phoneJob({
+    deviceUids: team.devices?.map((d) => d.uid) ?? team.deviceUids,
+    controllerUid: team.controllerUid ?? team.id, myUid, missionsDone: progress.done, usesLocation: game.usesLocation !== false,
+  });
+
+  const inboxSheet = inboxSince !== null ? (
+    <MessagesSheet ctx={session} onClose={() => setInboxSince(null)}
+      items={buildInbox(announced, chatMessages.map((m) => ({
+        id: m.id, text: m.text, at: m.at, from: chatMessageSide(m, myUid), name: m.senderName,
+      })), inboxSince)} />
+  ) : null;
 
   // team-lifecycle-controls: a team the organizers removed sees why, the organizers' numbers and
   // SOS, and nothing else. Checked before "finished": a removed team is not a finisher. Every
@@ -780,7 +1003,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
   // mission (overnight 2026-09-29, found by playing). finalScreenReason is pure and fails open.
   const finalReason = finalScreenReason(team, state.run);
   if (finalReason) {
-    return <FinalScreen state={state} session={session} onLeave={leave} runEnded={finalReason === 'runEnded'} />;
+    return (
+      <Suspense fallback={<LoadingView messages={[t.play.syncingProgress]} />}>
+        <FinalScreen state={state} session={session} onLeave={leave} runEnded={finalReason === 'runEnded'} />
+      </Suspense>
+    );
   }
 
   if (!team.launched) {
@@ -794,36 +1021,102 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     // — nothing here can grant, request or bypass the hold. The server releases
     // teams, via the organizer's start path, or nothing does.
     const hold = heldNotice({ launched: team.launched, holdReason: state.holdReason });
+    // player-ux-night-1227: the status is the first thing on the screen. It sat under the invite, the GPS
+    // check and the readiness cards, so a player could not tell at a glance that the game had not begun.
+    const waitHero = hold.held ? (
+      <div data-testid="lobby-hero" className="mb-3 flex flex-col items-center gap-3 text-center">
+        <div className="flex justify-center text-ink-amber"><Icon name="pause" data-testid="waiting-hourglass" className="w-10 h-10" /></div>
+        <h2 dir="auto" className="text-xl font-bold">{t.play.youreIn({ name: team.displayName })}</h2>
+        <div className="w-full max-w-sm rounded-xl bg-app-raised border border-rp-amber/40 px-4 py-3 text-start space-y-1.5">
+          <p className="text-sm font-bold text-ink-amber">{t.play.heldTitle}</p>
+          <p className="text-sm text-zinc-400">
+            {hold.kind === 'guardian_consent' ? t.play.heldConsent
+              /* change: every-member-plays. The only hold a team can clear
+                 themselves, so the copy says HOW rather than just that they are
+                 waiting. `offerHelp` stays true underneath it: a team whose sixth
+                 member went home must not be trapped. */
+              : hold.kind === 'members_offline' ? t.play.heldMembersOffline
+                : t.play.heldGeneric}
+          </p>
+          <p className="text-sm text-zinc-400">{t.play.heldAskHost}</p>
+        </div>
+      </div>
+    ) : (
+      /* overnight-ux P7, endowed progress: the race has already begun for them. "Joined" is
+         ticked, "waiting for the start" is in progress. No team count: MyTeamState has none. */
+      <div data-testid="lobby-hero" className="mb-3 rounded-2xl px-4 py-3.5 text-white shadow-[0_10px_24px_-12px_rgba(194,65,12,0.8)]"
+        style={{ background: 'linear-gradient(135deg, #9A3412 0%, #B45309 100%)' }}>
+        <div className="flex items-center gap-3">
+          <span className="shrink-0 grid place-items-center w-12 h-12 rounded-full bg-white/20" aria-hidden="true">
+            <Icon name="hourglass" data-testid="waiting-hourglass" className="w-7 h-7 animate-hourglass-flip motion-reduce:animate-none" />
+          </span>
+          <div className="min-w-0 text-start">
+            <h2 dir="auto" className="text-lg font-black leading-tight truncate">{t.play.youreIn({ name: team.displayName })}</h2>
+            <p className="text-sm font-semibold">{t.play.waitingStart}</p>
+          </div>
+        </div>
+        <ol data-testid="lobby-checklist" className="mt-2.5 flex flex-wrap gap-2 text-[13px] font-bold">
+          {lobbyChecklist({ held: false }).map((step) => (
+            <li key={step.id} data-testid={`lobby-step-${step.id}`} data-state={step.state}
+              className={step.state === 'done'
+                ? 'inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[#166534]'
+                : 'inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1'}>
+              {step.state === 'done'
+                ? <Icon name="check" className="w-3.5 h-3.5" />
+                : <span className="w-2 h-2 rounded-full bg-white animate-pulse motion-reduce:animate-none" aria-hidden="true" />}
+              {step.id === 'joined' ? t.play.lobbyStepJoined : t.play.lobbyStepWaiting}
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
     const waitStatus = (<>
-          <div className="flex justify-center text-ink-amber"><Icon name={hold.held ? 'pause' : 'hourglass'} className="w-12 h-12" /></div>
-          <h2 dir="auto" className="text-xl font-bold">{t.play.youreIn({ name: team.displayName })}</h2>
-          {hold.held ? (
-            <div className="w-full max-w-sm rounded-xl bg-app-raised border border-rp-amber/40 px-4 py-3 text-start space-y-1.5">
-              <p className="text-sm font-bold text-ink-amber">{t.play.heldTitle}</p>
-              <p className="text-sm text-zinc-400">
-                {hold.kind === 'guardian_consent' ? t.play.heldConsent
-                  /* change: every-member-plays. The only hold a team can clear
-                     themselves, so the copy says HOW rather than just that they are
-                     waiting. `offerHelp` stays true underneath it: a team whose sixth
-                     member went home must not be trapped. */
-                  : hold.kind === 'members_offline' ? t.play.heldMembersOffline
-                    : t.play.heldGeneric}
-              </p>
-              <p className="text-sm text-zinc-400">{t.play.heldAskHost}</p>
-            </div>
-          ) : (
-            <p className="text-zinc-500">{t.play.waitingStart}</p>
-          )}
           {/* change: return-to-game. Every team sees this screen before playing, so it is where they
               learn that a rescan brings them back and that searching from the menu keeps the game. */}
-          <div data-testid="return-tip" className="w-full max-w-sm rounded-xl bg-app-raised border border-glass-border px-4 py-3 text-start space-y-1">
-            <p className="text-sm font-bold text-zinc-200">{t.play.returnTipTitle}</p>
-            <p className="text-sm text-zinc-400">{t.play.returnTipBody}</p>
+          {/* rules-before-start (race 10.12 debrief #32, מ17): teams learned the rules from a
+              rejection mid race. Three lines, read while waiting, each with its own colour and icon. */}
+          <div data-testid="race-rules" className="w-full max-w-sm rounded-2xl border-2 border-[#7E22CE]/25 bg-[#7E22CE]/[0.05] px-4 py-3 text-start">
+            <p className="text-sm font-black text-[#6B21A8] mb-2">{t.play.rulesTitle}</p>
+            <ul className="space-y-2">
+              {([
+                ['checkCircle', 'bg-[#15803D]', t.play.rulesDoAsWritten],
+                ['hourglass', 'bg-[#B45309]', t.play.rulesTimeUp],
+                ['chat', 'bg-[#1D4ED8]', t.play.rulesStuck],
+              ] as const).map(([icon, tone, text]) => (
+                <li key={icon} className="flex items-start gap-2.5">
+                  <span className={`shrink-0 grid place-items-center w-7 h-7 rounded-lg text-white ${tone}`} aria-hidden="true"><Icon name={icon} className="w-4 h-4" /></span>
+                  <span className="text-sm text-zinc-300 leading-snug pt-0.5">{text}</span>
+                </li>
+              ))}
+            </ul>
+            {/* player-ui alive pass: the return tip lives inside the rules box (one fewer block). */}
+            <div data-testid="return-tip" className="mt-3 pt-3 border-t border-[#7E22CE]/15 flex items-start gap-2.5">
+              <span className="shrink-0 grid place-items-center w-7 h-7 rounded-lg text-white bg-[#0F766E]" aria-hidden="true"><Icon name="refresh" className="w-4 h-4" /></span>
+              <span className="text-sm leading-snug pt-0.5">
+                <span className="block font-bold text-zinc-200">{t.play.returnTipTitle}</span>
+                <span className="block text-zinc-400">{t.play.returnTipBody}</span>
+              </span>
+            </div>
           </div>
     </>);
+    // add-friends-first (debrief #6): the invite is the FIRST thing under the header, before the
+    // status, the rules and the video; the device controls below stay folded so the QR is not shown twice.
+    const addFriends = game.mode === 'team' && myUid ? <AddFriendsCard team={team} ctx={session} /> : null;
+    // gps-preflight (debrief #7): only when the game will need location; the server says so (no mission is handed out yet).
+    const gpsCheck = game.usesLocation === true ? <GpsCheckCard runId={session.runId} /> : null;
+    // player-ux-night-1227: the wait had nothing to do in it. Not for a held team: it has a task (ask the host).
+    const warmup = hold.held ? null : <WarmupGame />;
+    // jaffa-race-screens: "we are ready" stays at the bottom while the rest scrolls. A team the server
+    // is holding back is not asked: its card says what is missing.
+    const readyChecks = <ReadyChecks runId={session.runId} />;
+    const readyDock = hold.held ? null : (
+      <div className="sticky bottom-0 z-10 -mx-5 mt-3 border-t border-glass-border bg-app-bg px-5 pt-3 pb-3">
+        <ReadyButton ctx={session} ready={!!team.readyAt} onChanged={() => void refresh()} />
+      </div>
+    );
     const waitExtras = (<>
         {hasTeammateDevices && myUid && (
-          <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} defaultOpen />
+          <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} defaultOpen={game.mode !== 'team'} />
         )}
         {/* quick-dial-and-actions: the numbers the organizer published for players. */}
         {(state.contacts ?? []).map((c) => {
@@ -836,15 +1129,18 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           ) : null;
         })}
     </>);
+    // player-simplify B: no score before the start, and SOS sits in the header exactly where it
+    // sits during the race (it used to be a full-width red slab at the bottom of a calm screen).
     const waitHeader = (<>
         <ReconnectingPill show={reconnecting} text={t.play.reconnecting} />
-        <Header game={game} score={team.score} accent={accent} onLeave={leave}
-          timeOnly={game.scoringPreset === 'time_only'} startedAt={team.startedAt} hold={team} />
+        <Header game={game} score={team.score} accent={accent} onLeave={leave} hideScore
+          timeOnly={game.scoringPreset === 'time_only'} startedAt={team.startedAt} hold={team}
+          onSos={() => void sosAction.run()} sosBusy={sosAction.busy} />
         <LiveOps ctx={session} leaderboard={state.run.leaderboard} myTeamId={team.id} lang={lang} timeOnly={game.scoringPreset === 'time_only'} showBoard={game.testMode !== true} activeTaskId={team.activeTaskId ?? null} />
     </>);
     // Issue 47, computer: the waiting screen was one 448px column (the video, then the phones panel)
-    // that scrolled. Side by side instead: the instructions and video large, the status, phones,
-    // numbers and SOS beside them.
+    // that scrolled. Side by side instead: the instructions and video large, the status, phones
+    // and numbers beside them (SOS is in the header).
     if (wide) {
       return (
         <div className="min-h-[100dvh] mx-auto w-full max-w-6xl px-6 rp-safe-t rp-safe-b flex flex-col" data-testid="waiting-wide">
@@ -854,13 +1150,19 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
               <HowToPlayCard instructions={game.instructions} lang={lang} wide seenKey={introSeenKey(session.runId, team.id)} />
             )}
             <aside className="flex flex-col gap-3">
+              {waitHero}
+              {addFriends}
+              {gpsCheck}
+              {readyChecks}
+              {warmup}
               <div className="flex flex-col items-center text-center gap-3 rounded-2xl border border-glass-border bg-app-card px-5 py-6">
                 {waitStatus}
               </div>
               {waitExtras}
-              <Button variant="danger" loading={sosAction.busy} onClick={() => void sosAction.run()}>SOS</Button>
+              {!hold.held && <ReadyButton ctx={session} ready={!!team.readyAt} onChanged={() => void refresh()} />}
             </aside>
           </div>
+          {inboxSheet}
           {sosSheet}
         </div>
       );
@@ -868,12 +1170,18 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
     return (
       <Screen>
         {waitHeader}
+        {waitHero}
+        {addFriends}
+        {gpsCheck}
+        {readyChecks}
+        {warmup}
         <div className="flex-1 flex flex-col items-center justify-center text-center gap-3">
           {waitStatus}
           <HowToPlayCard instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />
         </div>
         {waitExtras}
-        <Button variant="danger" loading={sosAction.busy} onClick={() => void sosAction.run()}>SOS</Button>
+        {readyDock}
+        {inboxSheet}
         {sosSheet}
       </Screen>
     );
@@ -946,6 +1254,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
 
   const powerUpArmed = team.powerUps?.active === 'double_points';
 
+  // jaffa-race-screens: what comes next, for the screens that announce it.
+  const nextTitle = state.activeStageTasks.find((c) => c.id === team.activeTaskId)?.title ?? null;
+  const lastHqLine = chatUnread > 0
+    ? [...chatMessages].reverse().find((m) => chatMessageSide(m, myUid) === 'hq') : undefined;
+
   // What the "more" drawer holds right now. A tab appears only for a feature
   // actually in play, so nothing empty can surface.
   const drawerPlan = planMoreDrawer({
@@ -983,7 +1296,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             if (id === 'chat') {
               return (
                 <Suspense fallback={<div className="h-24 rounded-xl bg-app-raised animate-pulse" />}>
-                  <ChatPanel ctx={session} teamId={team.id} />
+                  <ChatPanel key={chatPrefill?.nonce ?? 0} ctx={session} teamId={team.id} initialText={chatPrefill?.text} />
                 </Suspense>
               );
             }
@@ -993,7 +1306,11 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             if (id === 'zones') {
               return <ZonesPanel zones={zones} myTeamId={team.id} isController={isController} me={me} ctx={session} onCaptured={reloadZones} />;
             }
-            return myUid ? <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} /> : null;
+            return myUid ? (<>
+              {/* add-friends-first: the drawer opens on the invite itself, not on a folded panel. */}
+              {game.mode === 'team' && <AddFriendsCard team={team} ctx={session} always />}
+              <TeamDevicesPanel team={team} myUid={myUid} ctx={session} onChanged={refresh} />
+            </>) : null;
           }}
         />
   );
@@ -1003,6 +1320,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <ReconnectingPill show={reconnecting} text={t.play.reconnecting} />
       <StoryInterstitial narratives={state.stageNarratives ?? []} runId={session.runId} lang={lang} />
       <PowerUpToast type={powerUpToast} />
+      <RankChangeToast toast={rankToast} />
       {handover && (
         <TopOverlay kind="handover">
           <div role="status" aria-live="polite" data-testid="handover-toast"
@@ -1026,21 +1344,44 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           storyCard bakes score and rank into the image pixels, and a sealed run
           has neither, so the button would draw blanks. */}
       {sosSheet}
+      {missionDone && (
+        <MissionDoneScreen title={missionDone.title} points={missionDone.points} nextTitle={nextTitle} onNext={() => setMissionDone(null)}
+          progress={progress} streak={game.testMode === true ? 0 : streak}
+          score={missionDone.points === null ? null : team.score}
+          nextKind={missionKind(state.activeStageTasks.find((c) => c.id === team.activeTaskId)?.type)}
+          standing={doneStanding(state.run.leaderboard?.rankings as RankRow[] | undefined, team.id, team.score, {
+            live: runStatusForBoard === 'live', published: !!state.run.leaderboard?.published,
+            timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true,
+          })}
+          extras={juice && (
+            <juice.DoneExtras key={missionDone.taskId} input={juice.badgeInputFrom(state, session.runId)} taskId={missionDone.taskId}
+              rankKey={`rp-rank:${session.runId}:${team.id}`}
+              rank={doneStanding(state.run.leaderboard?.rankings as RankRow[] | undefined, team.id, team.score, {
+                live: runStatusForBoard === 'live', published: !!state.run.leaderboard?.published,
+                timeOnly: game.scoringPreset === 'time_only', sealed: game.testMode === true,
+              })?.rank ?? null} />
+          )} />
+      )}
+      {inboxSheet}
+      {stageCleared && (
+        <StageClearedOverlay key={stageCleared.key} stageNo={stageCleared.n} points={stageCleared.points} onDone={dismissStageCleared} />
+      )}
       {/* Issue 47: on a computer the header is a framed top bar, not two loose ends of a wide window. */}
       <div className={wide ? 'shrink-0 rounded-2xl border border-glass-border bg-app-card/80 px-4 pt-3 mt-3' : 'contents'}>
       <Header game={game} score={team.score} accent={accent} onLeave={leave} powerUpArmed={powerUpArmed}
         timeOnly={game.scoringPreset === 'time_only'} startedAt={team.startedAt} hold={team} clockFrozenAtMs={raceFrozenAt}
         onSos={() => void sosAction.run()} sosBusy={sosAction.busy}
         callContact={state.contacts?.[0]}
+        teamNumber={game.mode === 'team' ? teamNumberOf(team) : null}
         isTestDrive={session.isTestDrive}
         phones={hasTeammateDevices && myUid
-          ? { count: team.devices?.length ?? team.deviceUids?.length ?? 1, onOpen: () => setDrawerRequest({ tab: 'devices', nonce: Date.now() }) }
+          ? { count: team.devices?.length ?? team.deviceUids?.length ?? 1, invite: game.mode === 'team' && phonesChipInvites(team), onOpen: () => setDrawerRequest({ tab: 'devices', nonce: Date.now() }) }
           : undefined}
         streak={streak} streakMilestone={milestone}
         progress={progress.total > 0 ? (
-          <MissionProgressRow progress={progress} beat={beat} accent={accent} />
+          <MissionProgressRow progress={progress} beat={beat} accent={accent} closeRace={closeRace} />
         ) : undefined}
-        howToPlay={<HowToPlayButton instructions={game.instructions} lang={lang} seenKey={introSeenKey(session.runId, team.id)} />}
+        howToPlay={{ instructions: game.instructions, lang, seenKey: introSeenKey(session.runId, team.id) }}
         onShare={game.testMode === true ? undefined : () => void shareAction.run()} sharing={sharing}
       />
       </div>
@@ -1066,7 +1407,15 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <LiveOps ctx={session} leaderboard={state.run.leaderboard} myTeamId={team.id}
         lang={lang} timeOnly={game.scoringPreset === 'time_only'} showBoard={false}
         teamFlashId={team.flashSuspension?.flashId ?? null} myFlashClaims={team.flashClaims ?? null} onFlashClaimed={() => void refresh()}
-        activeTaskId={team.activeTaskId ?? null} />
+        activeTaskId={team.activeTaskId ?? null} onOpenMessages={openInbox} onAnnouncements={setAnnounced} />
+      {lastHqLine && (
+        <button type="button" onClick={openInbox} data-testid="chat-banner"
+          className="mb-3 flex w-full items-center gap-2 rounded-xl bg-accent/10 border border-accent/40 px-3 py-2 min-h-[48px] text-start">
+          <Icon name="chat" className="w-5 h-5 shrink-0 text-ink-fire" />
+          <span dir="auto" className="flex-1 min-w-0 line-clamp-2 text-sm font-semibold text-zinc-200">{lastHqLine.text}</span>
+          <span className="shrink-0 text-sm font-bold text-ink-fire">{t.flow.read}</span>
+        </button>
+      )}
       <InRunAlerts
         hotZone={state.run.hotZone}
         outOfBounds={team.outOfBounds}
@@ -1078,8 +1427,16 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
       <div className="mb-4">
         {activeStage ? (
           <>
-            <MissionClosedNotice runId={session.runId} notice={(team as { closedTaskNotice?: unknown }).closedTaskNotice} />
-            <MissionClosedNotice runId={session.runId} notice={(team as { timeUpNotice?: unknown }).timeUpNotice} kind="timeUp" />
+            <MissionClosedNotice runId={session.runId} notice={(team as { closedTaskNotice?: unknown }).closedTaskNotice} nextTitle={nextTitle} />
+            {/* time-up-screen (race 10.12 debrief #29, מ2 מ17): teams whose mission timed out did not
+                understand what happened and stood still. A full screen now says it plainly and offers
+                the two things to do next: go on, or write to HQ about it. */}
+            <TimeUpSheet runId={session.runId} notice={(team as { timeUpNotice?: unknown }).timeUpNotice}
+              onNext={() => { void refresh(); }}
+              onWrite={(title) => {
+                setChatPrefill({ text: t.play.timeUpChatPrefill({ title }), nonce: Date.now() });
+                setDrawerRequest({ tab: 'chat', nonce: Date.now() });
+              }} />
             {!isController && senderQuiet({ presence: state.devicePresence, controllerUid: team.controllerUid ?? team.id }) && (
               // The answering phone stopped asking for the state minutes ago while this one is
               // active (team-phones-simple D5): it is probably dead, flat or in a bag.
@@ -1105,6 +1462,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
                 : undefined}
             />
             )}
+            {juice && job && <juice.JobCard key={job} job={job} />}
             <LockedTasksList stage={activeStage} state={state} />
           </>
         ) : state.nextStageReleaseAt && state.nextStageReleaseAt > Date.now() ? (
@@ -1152,8 +1510,8 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
             )
             : (
               <div className="flex h-full min-h-0 w-full gap-4">
-                <div className="min-w-0 flex-1 h-full overflow-y-auto overflow-x-hidden overscroll-contain px-1 pb-4" data-testid="mission-area">
-                  <div className="mx-auto max-w-2xl">{content}</div>
+                <div className="min-w-0 flex-1 h-full overflow-y-auto overflow-x-hidden overscroll-contain px-1" data-testid="mission-area">
+                  <div className="mx-auto max-w-2xl pb-4">{content}</div>
                 </div>
                 {docked && <div className="flex w-[380px] shrink-0 flex-col h-full min-h-0">{docked}</div>}
               </div>
@@ -1164,7 +1522,7 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
           // while the current mission stays the same, and the sheet must re-fit to show "סיימנו".
           ? <MissionSheet openKey={`${team.activeTaskId ?? ''}|${team.flashSuspension?.flashId ?? ''}`} onHeight={setSheetHeight}
               mapFirst={state.activeStageTasks.some((c) => c.id === team.activeTaskId && c.arrivalPending === true)}>{content}</MissionSheet>
-          : <div className="h-full overflow-y-auto overscroll-contain pb-4" data-testid="mission-area">{content}</div>;
+          : <div className="h-full overflow-y-auto overscroll-contain" data-testid="mission-area"><div className="pb-4">{content}</div></div>;
       })()}
       </div>
     </GameScreen>
@@ -1178,21 +1536,50 @@ export default function PlayScreen({ session, onLeave }: { session: Session; onL
 // Offline continuity (change: fix-play-offline-continuity): a small non-blocking
 // live-task-close-rules: the organizers closed the mission this team was standing on, and the
 // server already routed it on. Says why the mission vanished, once, until the team taps "got it".
-// mission-time-limit: the same card says a team's own countdown ran out (`kind="timeUp"`).
-function MissionClosedNotice({ runId, notice, kind = 'closed' }: { runId: string; notice: unknown; kind?: 'closed' | 'timeUp' }) {
-  const { t } = useT();
+function MissionClosedNotice({ runId, notice, nextTitle }: { runId: string; notice: unknown; nextTitle?: string | null }) {
   const [, setDismissedAt] = useState(0);
   const read = (key: string) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
   if (!shouldShowClosedNotice(notice, Date.now(), read, runId)) return null;
+  const n = notice as ClosedTaskNotice;
+  return (
+    <MissionClosedScreen key={closedNoticeKey(runId, n)} title={n.title} nextTitle={nextTitle} onOk={() => {
+      try { localStorage.setItem(closedNoticeKey(runId, n), '1'); } catch { /* memory only */ }
+      setDismissedAt(Date.now());
+    }} />
+  );
+}
+
+function TimeUpSheet({ runId, notice, onNext, onWrite }: {
+  runId: string; notice: unknown; onNext: () => void; onWrite: (title: string) => void;
+}) {
+  const { t } = useT();
+  const titleId = useId();
+  const [, setDismissedAt] = useState(0);
+  const read = (key: string) => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+  const show = shouldShowClosedNotice(notice, Date.now(), read, runId);
+  useDialogReturnFocus(show);
+  if (!show) return null;
   const n = notice as ClosedTaskNotice;
   const dismiss = () => {
     try { localStorage.setItem(closedNoticeKey(runId, n), '1'); } catch { /* memory only */ }
     setDismissedAt(Date.now());
   };
   return (
-    <div dir="auto" className="mb-3 rounded-2xl border border-accent/40 bg-accent/10 p-3 flex items-center gap-3" role="status" data-testid={kind === 'timeUp' ? 'mission-time-up' : 'mission-closed'}>
-      <p className="flex-1 text-sm text-zinc-200">{kind === 'timeUp' ? t.devices.missionTimeUp({ title: n.title }) : t.devices.missionClosed({ title: n.title })}</p>
-      <Button className="shrink-0 !w-auto px-4" onClick={dismiss}>{t.devices.missionClosedOk}</Button>
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-black/45 p-4 rp-safe-t" data-testid="mission-time-up">
+      <div role="alertdialog" aria-modal="true" aria-labelledby={titleId}
+        className="w-full max-w-sm rounded-3xl bg-app-card p-6 text-center shadow-card-hover animate-race-in motion-reduce:animate-none">
+        <div className="mx-auto mb-3 grid place-items-center w-20 h-20 rounded-full bg-rp-alert/[0.12] text-ink-alert" aria-hidden="true">
+          <Icon name="hourglass" className="w-10 h-10" />
+        </div>
+        <h2 id={titleId} className="text-2xl font-black text-zinc-100">{t.play.timeUpTitle}</h2>
+        <p dir="auto" className="mt-2 text-base text-zinc-300">{t.play.timeUpBody({ title: n.title })}</p>
+        <div className="mt-5 space-y-3">
+          <Button data-testid="time-up-next" autoFocus onClick={() => { dismiss(); onNext(); }}>{t.play.timeUpNext}</Button>
+          <Button variant="ghost" data-testid="time-up-write" onClick={() => { dismiss(); onWrite(n.title); }}>
+            <Icon name="chat" className="w-5 h-5 me-2" />{t.play.timeUpWrite}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1229,36 +1616,61 @@ function StoryInterstitial({ narratives, runId, lang }: { narratives: StageNarra
     try { return localStorage.getItem(key(sid, kind)) === '1'; } catch { return false; }
   };
 
-  const completed = narratives.filter((n) => n.status === 'completed').sort((a, b) => b.order - a.order)[0];
-  const active = narratives.find((n) => n.status === 'active');
-  let pick: { sid: string; kind: 'intro' | 'outro'; order: number; stageTitle: string; beat: NonNullable<StageNarrative['narrative']['intro']> } | null = null;
-  if (completed?.narrative.outro && beatHasContent(completed.narrative.outro) && !seen(completed.stageId, 'outro')) {
-    pick = { sid: completed.stageId, kind: 'outro', order: completed.order, stageTitle: completed.title, beat: completed.narrative.outro };
-  } else if (active?.narrative.intro && beatHasContent(active.narrative.intro) && !seen(active.stageId, 'intro')) {
-    pick = { sid: active.stageId, kind: 'intro', order: active.order, stageTitle: active.title, beat: active.narrative.intro };
-  }
-  useDialogReturnFocus(!!pick);
-  if (!pick) return null;
+  // player-simplify E: an outro followed at once by the next intro is ONE card, outro first,
+  // one tap (lib/storyBeats.ts). A lone beat is a card of one, exactly as before.
+  const plan = planStoryCard(narratives, seen);
+  // One moment after the other (overnight UX 15.12): a chapter that ends on a right answer waits for
+  // the green answer banner and its card exit before the story card covers the screen
+  // (lib/peakOrder.ts). A card with no answer in flight here opens on the next frame, as before.
+  const planKey = plan ? plan.beats.map((b) => `${b.sid}.${b.kind}`).join('|') : null;
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!planKey || planKey === readyKey) return undefined;
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let timer: number | null = null;
+    const open = () => {
+      const wait = stageClearedDelayMs(peakMarks(), Date.now(), reduced);
+      if (wait <= 0) { timer = null; setReadyKey(planKey); return; }
+      timer = window.setTimeout(open, wait);
+    };
+    open();
+    return () => { if (timer !== null) window.clearTimeout(timer); };
+  }, [planKey, readyKey]);
+  const showing = !!plan && planKey === readyKey;
+  useDialogReturnFocus(showing);
+  if (!plan || !showing) return null;
+  const beats = plan.beats;
 
-  const body = localizedBeatBody(pick.beat, lang);
   function dismiss() {
-    try { localStorage.setItem(key(pick!.sid, pick!.kind), '1'); } catch { /* private mode */ }
+    for (const b of beats) {
+      try { localStorage.setItem(key(b.sid, b.kind), '1'); } catch { /* private mode */ }
+    }
     bump((x) => x + 1);
   }
   return (
     <>
     <EscapeKey onEscape={dismiss} />
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-5 animate-fade-up">
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-2xl bg-app-card border border-glass-border shadow-task-card overflow-hidden">
-        {pick.beat.imageUrl && (
-          <img src={pick.beat.imageUrl} alt="" className="w-full max-h-48 object-cover" />
-        )}
-        <div className="p-5 space-y-3">
-          <div className="text-xs font-bold text-ink-fire uppercase tracking-wide">
-            {t.play.chapterLabel({ n: pick.order + 1 })}
-          </div>
-          <h2 id={titleId} className="text-lg font-bold text-zinc-100" dir="auto">{pick.beat.title ?? pick.stageTitle}</h2>
-          {body && <p className="text-sm text-zinc-300 whitespace-pre-line" dir="auto">{body}</p>}
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="story-card"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-2xl bg-app-card border border-glass-border shadow-task-card">
+        {beats.map((b, i) => {
+          const body = localizedBeatBody(b.beat, lang);
+          return (
+            <div key={`${b.sid}-${b.kind}`} data-testid={`story-beat-${b.kind}`} className={i > 0 ? 'border-t border-glass-border' : ''}>
+              {b.beat.imageUrl && (
+                <img src={b.beat.imageUrl} alt="" className="w-full max-h-48 object-cover" />
+              )}
+              <div className="p-5 space-y-3">
+                <div className="text-xs font-bold text-ink-fire uppercase tracking-wide">
+                  {t.play.chapterLabel({ n: b.order + 1 })}
+                </div>
+                <h2 id={i === 0 ? titleId : undefined} className="text-lg font-bold text-zinc-100" dir="auto">{b.beat.title ?? b.stageTitle}</h2>
+                {body && <p className="text-sm text-zinc-300 whitespace-pre-line" dir="auto">{body}</p>}
+              </div>
+            </div>
+          );
+        })}
+        <div className="px-5 pb-5">
           <Button autoFocus onClick={dismiss} className="w-full">{t.play.storyContinue}</Button>
         </div>
       </div>
@@ -1305,7 +1717,7 @@ function useDialogReturnFocus(active: boolean) {
 function HowToPlayCard({ instructions, lang, wide = false, seenKey }: { instructions?: GameInstructions | null; lang: 'he' | 'en'; wide?: boolean; seenKey?: string | null }) {
   const { t } = useT();
   // A team that waited here has been shown the film: the sheet must not also open over the game
-  // at the starting gun (see HowToPlayButton). Before the early return: a hook is never conditional.
+  // at the starting gun (see HowToPlayDialog). Before the early return: a hook is never conditional.
   const cardHasVideo = instructionsHasVideo(instructions);
   useEffect(() => {
     if (cardHasVideo) markIntroSeen(seenKey, introSeenStorage());
@@ -1336,11 +1748,13 @@ function HowToPlayCard({ instructions, lang, wide = false, seenKey }: { instruct
 // In-run button + modal: a confused player can re-read the primer mid-game. The
 // modal reuses the StoryInterstitial overlay layout (image header + title +
 // pre-line body + close). Available for the whole run.
-function HowToPlayButton({ instructions, lang, seenKey }: { instructions?: GameInstructions | null; lang: 'he' | 'en'; seenKey?: string | null }) {
+// player-simplify A: the trigger is an item in the ⋯ menu now. The dialog stays mounted in the
+// header (the menu unmounts when it closes), and each tap on the item bumps `openNonce`.
+function HowToPlayDialog({ instructions, lang, seenKey, openNonce = 0 }: { instructions?: GameInstructions | null; lang: 'he' | 'en'; seenKey?: string | null; openNonce?: number }) {
   const { t } = useT();
   // The intro film opens by itself ONCE, the first time this team's phone lands in the game
   // (2026-10-13: "שהמשתתפים יראו את זה בכניסה"). A team that is started the moment it joins never
-  // sees the waiting screen, so without this the film would sit unseen behind the book button.
+  // sees the waiting screen, so without this the film would sit unseen behind the menu item.
   // It never plays by itself and one tap closes it; a phone that cannot remember does not open it.
   const [open, setOpen] = useState(() => shouldAutoOpenIntro({ hasVideo: instructionsHasVideo(instructions), key: seenKey, storage: introSeenStorage() }));
   const titleId = useId();
@@ -1348,25 +1762,14 @@ function HowToPlayButton({ instructions, lang, seenKey }: { instructions?: GameI
   useEffect(() => {
     if (open) markIntroSeen(seenKey, introSeenStorage());
   }, [open, seenKey]);
+  useEffect(() => {
+    if (openNonce > 0) setOpen(true);
+  }, [openNonce]);
   if (!gameInstructionsHasContent(instructions ?? undefined)) return null;
   const ins = instructions!;
   const body = localizedInstructionsBody(ins, lang);
   return (
     <>
-      {/* An icon in the header action row now (change: play-card-simplification)
-          — it used to be a full-width pill on its own line above the map. Icon-only,
-          so the accessible name comes from aria-label; `title` gives sighted users
-          the same words on hover. */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={t.play.howToPlay}
-        title={t.play.howToPlay}
-        data-testid="how-to-play"
-        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-base text-zinc-400 hover:text-zinc-200"
-      >
-        <Icon name="book" className="w-5 h-5" />
-      </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-5 animate-fade-up">
           <EscapeKey onEscape={() => setOpen(false)} />
@@ -1409,6 +1812,18 @@ function useTeamChat(ctx: Session, teamId: string, viewing: boolean) {
 
   const unreadCount = countUnreadChatMessages(messages, seen, myUid);
 
+  // jaffa-race-fixes: a new message from the organizers plays once, unless the chat is on screen.
+  const openedAt = useRef(Date.now());
+  const cued = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const ids = newMessageIds(
+      messages.map((m) => ({ id: m.id, createdAt: m.at, mine: chatMessageSide(m, myUid) !== 'hq' })),
+      { sinceMs: openedAt.current, seen: cued.current },
+    );
+    for (const id of ids) cued.current.add(id);
+    if (ids.length > 0 && !viewing) feedback('alert');
+  }, [messages, myUid, viewing]);
+
   // Mirrors the original ChatSection exactly (change: play-card-simplification
   // regression catch): while the thread is actually being VIEWED — the chat tab
   // is the drawer's open tab — keep the seen marker in step with EVERY arriving
@@ -1423,7 +1838,7 @@ function useTeamChat(ctx: Session, teamId: string, viewing: boolean) {
     setSeen(marker);
   }, [viewing, unreadCount, messages, ctx.runId, teamId]);
 
-  return { unreadCount };
+  return { unreadCount, messages };
 }
 
 // ONE drawer in place of six always-mounted sections (change:
@@ -1494,7 +1909,9 @@ function MoreDrawer({ plan, renderTab, onActiveTabChange, openRequest, docked = 
         className="w-full inline-flex items-center justify-between gap-2 min-h-[48px] px-4 rounded-xl bg-app-card border border-glass-border text-sm font-semibold text-zinc-200"
       >
         <span className="inline-flex items-center gap-2">
-          {t.more.toggle}
+          {/* player-simplify D: the closed drawer names what is inside when HQ chat is in it, so a
+              stuck team finds the way to HQ without opening "more" on a hunch. */}
+          {plan.tabs.some((x) => x.id === 'chat') ? t.more.toggleWithChat : t.more.toggle}
           {plan.totalBadge > 0 && (
             // The number alone is meaningless to a screen reader sitting next to
             // "עוד" — aria-label supplies the sentence the visible digit implies.
@@ -1504,7 +1921,8 @@ function MoreDrawer({ plan, renderTab, onActiveTabChange, openRequest, docked = 
             </span>
           )}
         </span>
-        <span aria-hidden="true" className="text-zinc-400">{open ? '▲' : '▼'}</span>
+        <Icon name="chevronDown" data-testid="more-drawer-chevron"
+          className={open ? 'w-5 h-5 text-zinc-400 rotate-180 transition-transform duration-200 motion-reduce:transition-none' : 'w-5 h-5 text-zinc-400 transition-transform duration-200 motion-reduce:transition-none'} />
       </button>}
 
       {open && (
@@ -1747,14 +2165,32 @@ function StageDropCountdown({ releaseAt, onOpen }: { releaseAt: number; onOpen: 
     <div dir="auto" className="mt-8 mx-auto max-w-xs text-center rounded-2xl bg-app-card border border-glass-border px-6 py-8 shadow-task-card">
       <div className="mb-3 flex justify-center text-ink-amber"><Icon name="hourglass" className="w-10 h-10" /></div>
       <p className="text-sm text-zinc-400 mb-2">{t.play.nextDropTitle}</p>
-      <p className="text-3xl font-bold tabular-nums text-ink-fire">{clock}</p>
+      {/* Keyed on the clock so each second remounts the digits and they tick with a small pop. */}
+      <p key={clock} data-testid="stage-drop-clock" className="text-3xl font-bold tabular-nums text-ink-fire animate-tick-pop motion-reduce:animate-none">{clock}</p>
       <p className="mt-3 text-xs text-zinc-500">{t.play.nextDropHint}</p>
     </div>
   );
 }
 
-function LeaveMenu({ onLeave }: { onLeave: () => void }) {
+// player-simplify A: the in-run header keeps only the name, the score, SOS and this menu. The rare
+// actions (call the organizer, the team's phones, how to play, share progress) live here, the call
+// first because it is the one a stuck team reaches for.
+type MenuPhones = { count: number; invite?: boolean; onOpen: () => void };
+type MenuCall = { label: string; phone: string };
+function LeaveMenu({ onLeave, callContact, phones, onHowToPlay, onShare, sharing }: {
+  onLeave: () => void;
+  callContact?: MenuCall;
+  phones?: MenuPhones;
+  onHowToPlay?: () => void;
+  onShare?: () => void; sharing?: boolean;
+}) {
   const { t, lang } = useT();
+  // player-ux-night-1227: the sound switch was only on the join screen, so a phone that had to be
+  // quiet (or wanted the cues back) had no way once the race was on.
+  const [sound, setSound] = useState(() => loadSound());
+  const callHref = callContact ? toTelHref(callContact.phone) : null;
+  const itemBase = 'flex w-full items-center gap-2 min-h-[44px] rounded-lg px-3 text-start text-sm font-semibold hover:bg-app-raised disabled:opacity-50';
+  const item = `${itemBase} text-zinc-200`;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -1766,11 +2202,51 @@ function LeaveMenu({ onLeave }: { onLeave: () => void }) {
     <div className="relative -me-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-label={t.play.menu} aria-expanded={open} aria-haspopup="menu"
         data-testid="play-menu"
-        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-xl leading-none text-zinc-400">⋯</button>
+        className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-xl leading-none text-zinc-400">⋯
+        {/* add-friends-first: phones are still missing. The invite moved into this menu, so the
+            menu carries the same nudge as a dot (the item inside names it). */}
+        {phones?.invite && <span aria-hidden="true" data-testid="play-menu-dot" className="absolute top-2 end-1.5 w-2.5 h-2.5 rounded-full bg-[#0F766E]" />}
+      </button>
       {open && (
         <>
           <button type="button" aria-label={t.play.menuClose} className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
           <div role="menu" className="absolute end-0 top-full z-50 mt-1 min-w-[14rem] rounded-xl border border-glass-border bg-app-card shadow-task-card p-1">
+            {/* quick-dial-and-actions: one tap to call the organizer, when the run published a number. */}
+            {callContact && callHref && (
+              <a role="menuitem" href={callHref} data-testid="call-contact" onClick={() => setOpen(false)} className={item}>
+                <Icon name="phone" className="w-4 h-4 shrink-0" />
+                <span dir="auto">{t.play.callContact({ label: callContact.label })}</span>
+              </a>
+            )}
+            {/* team-phones-simple D6: the team's phones, one tap from the devices panel. */}
+            {phones && (
+              <button type="button" role="menuitem" data-testid={phones.invite ? 'phones-invite-chip' : 'phones-chip'}
+                aria-label={phones.invite ? t.devices.phonesInviteAria({ n: phones.count }) : t.devices.phonesChipAria({ n: phones.count })}
+                onClick={() => { setOpen(false); phones.onOpen(); }}
+                className={phones.invite ? `${itemBase} text-[#0F766E]` : item}>
+                <Icon name={phones.invite ? 'plus' : 'device'} className="w-4 h-4 shrink-0" />
+                <span className="flex-1">{phones.invite ? t.devices.phonesInviteChip : t.devices.panelTitle}</span>
+                <span className="font-mono text-zinc-400">{phones.count}</span>
+              </button>
+            )}
+            {onHowToPlay && (
+              <button type="button" role="menuitem" data-testid="how-to-play" onClick={() => { setOpen(false); onHowToPlay(); }} className={item}>
+                <Icon name="book" className="w-4 h-4 shrink-0" />
+                <span>{t.play.howToPlay}</span>
+              </button>
+            )}
+            {onShare && (
+              <button type="button" role="menuitem" data-testid="share-progress" disabled={sharing}
+                onClick={() => { setOpen(false); onShare(); }} className={item}>
+                <Icon name="share" className="w-4 h-4 shrink-0" />
+                <span>{t.play.shareProgress}</span>
+              </button>
+            )}
+            <button type="button" role="menuitemcheckbox" aria-checked={sound} data-testid="menu-sound"
+              onClick={() => { const next = !sound; setSound(next); saveSound(next); if (next) unlockAudio(); }} className={item}>
+              <Icon name={sound ? 'speaker' : 'speakerOff'} className="w-4 h-4 shrink-0" />
+              <span>{sound ? t.common.soundOn : t.common.soundOff}</span>
+            </button>
             {/* change: return-to-game. A link to a NEW tab, so searching never navigates the game's
                 own tab away (at the 14.10 race people did, and could not find their way back). A
                 link rather than window.open: no popup blocker refuses a user's own tap on it. */}
@@ -1794,8 +2270,10 @@ function LeaveMenu({ onLeave }: { onLeave: () => void }) {
 
 function Header({
   game, score, accent, onLeave, powerUpArmed, timeOnly, startedAt, hold, clockFrozenAtMs, onSos, sosBusy,
-  isTestDrive, streak = 0, streakMilestone, progress, howToPlay, onShare, sharing, phones, callContact,
+  isTestDrive, streak = 0, streakMilestone, progress, howToPlay, onShare, sharing, phones, callContact, hideScore = false, teamNumber = null,
 }: {
+  /** The number the organizers know this team by (change: jaffa-race-fixes). Null before play starts. */
+  teamNumber?: number | null;
   game: MyTeamState['game']; score: number; accent: string; onLeave: () => void; powerUpArmed?: boolean;
   // time_only runs are ranked purely by time and never award points, so the
   // in-run "score" is a permanent 0 that misreads as a total — show a live
@@ -1814,11 +2292,16 @@ function Header({
   isTestDrive?: boolean;
   streak?: number; streakMilestone?: number | null;
   progress?: ReactNode;
-  howToPlay?: ReactNode;
+  // The game's how-to-play primer. Its dialog is mounted here (outside the menu, which closes on
+  // tap); the menu only opens it.
+  howToPlay?: { instructions?: GameInstructions | null; lang: 'he' | 'en'; seenKey?: string | null };
+  /** player-simplify B: the lobby shows no score (nobody has scored before the start). */
+  hideScore?: boolean;
   onShare?: () => void; sharing?: boolean;
   // team-phones-simple D6: how many phones the team has, one tap from the devices
   // panel. Omitted for a solo game with a single phone.
-  phones?: { count: number; onOpen: () => void };
+  // add-friends-first: `invite` turns the grey count into a coloured "+ phone" pill while phones are missing.
+  phones?: { count: number; invite?: boolean; onOpen: () => void };
   // quick-dial-and-actions: one tap to call the organizer, when the run published a number.
   callContact?: { label: string; phone: string };
 }) {
@@ -1828,19 +2311,61 @@ function Header({
   // threaded as a prop, so a caller cannot forget to pass it. The server has
   // already stripped these values, so this only decides how the absence looks.
   const sealed = game.testMode === true;
+  // player-ui alive pass: "+N" rises off the pill when the score goes up. The first value is a
+  // baseline (scoreGain(null, …) = 0), so a reload never floats; sealed runs never float.
+  const prevScore = useRef<number | null>(null);
+  const [gain, setGain] = useState<{ n: number; id: number } | null>(null);
+  useEffect(() => {
+    const n = scoreGain(prevScore.current, score, sealed);
+    if (typeof score === 'number' && Number.isFinite(score)) prevScore.current = score;
+    if (n !== 0) setGain((g) => ({ n, id: (g?.id ?? 0) + 1 }));
+  }, [score, sealed]);
+  useEffect(() => {
+    if (!gain) return undefined;
+    const id = window.setTimeout(() => setGain(null), SCORE_FLOAT_MS);
+    return () => window.clearTimeout(id);
+  }, [gain]);
+  const [howToNonce, setHowToNonce] = useState(0);
+  const hasHowTo = !!howToPlay && gameInstructionsHasContent(howToPlay.instructions ?? undefined);
   return (
-    <div className="mb-3">
+    <div className="mb-3 [@media(max-height:640px)]:mb-1.5">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div dir="auto" className="font-brand font-extrabold text-lg truncate" style={{ color: accent }}>
+          <div dir="auto" className="font-brand font-extrabold text-lg truncate [@media(max-height:640px)]:sr-only" style={{ color: accent }}>
             {game.branding?.name ?? game.title}
           </div>
           <div className="text-xs text-zinc-500 flex items-center gap-2 flex-wrap">
+            {teamNumber !== null && (
+              <span data-testid="team-number" className="inline-flex items-center rounded-full bg-app-raised border border-glass-border px-2 py-0.5 text-[13px] font-bold text-zinc-200">
+                {t.play.teamNumber({ n: teamNumber })}
+              </span>
+            )}
             {sealed
               ? <span data-testid="test-mode-chip">{t.play.testModeChip}</span>
+              : hideScore
+                ? null
               : timeOnly
                 ? <span aria-label={t.board.elapsed} className="inline-flex items-center gap-1"><Icon name="stopwatch" className="w-4 h-4" /><ElapsedClock startedAt={startedAt} hold={hold} frozenAtMs={clockFrozenAtMs} /></span>
-                : <span>{t.play.score}: <span aria-live="polite" className="text-ink-fire font-mono">{score}</span></span>}
+                : (
+                  // player-ui-colour: the score is a gold coin pill, the one number a team keeps checking.
+                  // The label is the pill's accessible NAME, not a visually hidden 1px text node (uxcheck
+                  // read that node as clipped text at 375px; overnight UX 15.12). role=status keeps the
+                  // score a polite live region, as the inner span used to be.
+                  <span data-testid="score-pill" role="status" aria-label={`${t.play.score}: ${score}`} className={gain
+                    ? 'relative inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-base font-bold text-[#92400E] animate-answer-pop motion-reduce:animate-none'
+                    : 'relative inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] border border-[#F59E0B]/50 px-2 py-0.5 text-base font-bold text-[#92400E]'}>
+                    <Icon name="star" className="w-4 h-4 text-[#D97706]" />
+                    <span className="font-mono tabular-nums">{score}</span>
+                    {gain && (
+                      <span key={gain.id} aria-hidden="true" data-testid="score-gain"
+                        dir="ltr" className={gain.n > 0
+                          ? 'pointer-events-none inline-block whitespace-nowrap text-sm font-black text-[#15803D] tabular-nums animate-float-up motion-reduce:animate-none'
+                          : 'pointer-events-none inline-block whitespace-nowrap text-sm font-black text-[#B91C1C] tabular-nums animate-float-up motion-reduce:animate-none'}>
+                        {gain.n > 0 ? `+${gain.n}` : `−${-gain.n}`}
+                      </span>
+                    )}
+                  </span>
+                )}
             {!sealed && streak >= 2 && (
               <span
                 key={streakMilestone ?? streak}
@@ -1864,29 +2389,6 @@ function Header({
           </div>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          {phones && (
-            <button type="button" onClick={phones.onOpen} data-testid="phones-chip"
-              aria-label={t.devices.phonesChipAria({ n: phones.count })} title={t.devices.panelTitle}
-              className="inline-flex items-center justify-center gap-0.5 min-h-[44px] min-w-[44px] px-1 rounded-lg text-sm font-bold text-zinc-300">
-              <Icon name="device" className="w-4 h-4" /><span className="font-mono">{phones.count}</span>
-            </button>
-          )}
-          {howToPlay}
-          {onShare && (
-            <button type="button" onClick={onShare} disabled={sharing}
-              aria-label={t.play.shareProgress} title={t.play.shareProgress}
-              data-testid="share-progress"
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-base text-ink-fire disabled:opacity-50">
-              {sharing ? '…' : <Icon name="camera" className="w-5 h-5" />}
-            </button>
-          )}
-          {callContact && toTelHref(callContact.phone) && (
-            <a href={toTelHref(callContact.phone)!} data-testid="call-contact"
-              aria-label={t.play.callContact({ label: callContact.label })} title={t.play.callContact({ label: callContact.label })}
-              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-base">
-              <Icon name="phone" className="w-5 h-5" />
-            </a>
-          )}
           {onSos && (
             <button type="button" onClick={onSos} aria-label={t.play.sosAria} disabled={sosBusy}
               className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2 rounded-lg text-xs font-bold text-ink-alert border border-rp-alert/40 disabled:opacity-50">
@@ -1896,10 +2398,13 @@ function Header({
           {/* play-screen-no-scroll (field report 2026-09-27): a bare ✕ read as "close this", and
               players could not tell whether it left the mission, the game or the app. Leaving is
               now a labelled item in a menu, with the same confirm as before. */}
-          <LeaveMenu onLeave={onLeave} />
+          <LeaveMenu onLeave={onLeave} callContact={callContact} phones={phones}
+            onHowToPlay={hasHowTo ? () => setHowToNonce((n) => n + 1) : undefined}
+            onShare={onShare} sharing={sharing} />
         </div>
       </div>
-      {progress && <div className="mt-2">{progress}</div>}
+      {progress && <div className="mt-2 [@media(max-height:640px)]:mt-1">{progress}</div>}
+      {howToPlay && <HowToPlayDialog {...howToPlay} openNonce={howToNonce} />}
     </div>
   );
 }
@@ -1917,8 +2422,11 @@ function Header({
 //
 // The copy is kept about as wide as the counter it replaces so the bar beside it
 // doesn't visibly resize for the three seconds the beat is up.
-function MissionProgressRow({ progress, beat, accent }: {
+function MissionProgressRow({ progress, beat, accent, closeRace = null }: {
   progress: MissionProgress; beat: Milestone | null; accent: string;
+  /** The quiet close race line (lib/closeRace.ts). Like a beat, it takes over this row for a few
+   *  seconds instead of adding one: no new row, no layout shift. A milestone beat wins. */
+  closeRace?: CloseRaceLine | null;
 }) {
   const { t } = useT();
   const beatLabel: Record<Milestone, string> = {
@@ -1927,6 +2435,22 @@ function MissionProgressRow({ progress, beat, accent }: {
     threeQuarters: t.play.milestoneThreeQuarters,
     lastFive: t.play.milestoneLastFive,
   };
+  const left = missionsLeft(progress);
+  if (!beat && closeRace) {
+    return (
+      <div className="flex items-center gap-2 min-w-0">
+        <span role="status" data-testid="close-race-line" data-kind={closeRace.kind}
+          className="flex-1 min-w-0 inline-flex items-center gap-1.5 text-[13px] font-semibold text-zinc-200 animate-answer-pop motion-reduce:animate-none">
+          <Icon name={closeRace.kind === 'ahead' ? 'trophy' : 'flag'} className="w-4 h-4 shrink-0 text-ink-fire" />
+          <span dir="auto" className="truncate">
+            {closeRace.kind === 'ahead'
+              ? t.liveOps.closeRaceAhead({ name: closeRace.teamName, n: closeRace.gap })
+              : t.liveOps.closeRaceBehind({ name: closeRace.teamName, n: closeRace.gap })}
+          </span>
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-2">
       {beat ? (
@@ -1940,10 +2464,15 @@ function MissionProgressRow({ progress, beat, accent }: {
           {beatLabel[beat]}
         </span>
       ) : (
-        <span data-testid="mission-counter" className="text-[13px] tabular-nums text-zinc-500 shrink-0">
-          {t.play.missionCounter({ current: progress.current, total: progress.total })}
+        <span data-testid="mission-counter" className={`text-[13px] tabular-nums shrink-0 ${left.kind === 'last' ? 'font-bold' : 'text-zinc-500'}`}
+          style={left.kind === 'last' ? { color: accent } : undefined}>
+          {/* overnight-ux P2, goal gradient: count what is LEFT; the last one says so. */}
+          {left.kind === 'left' ? t.play.missionsLeft({ n: left.n })
+            : left.kind === 'last' ? t.play.missionLast
+              : t.play.missionCounter({ current: progress.current, total: progress.total })}
         </span>
       )}
+      <Icon name="finish" className="order-last w-4 h-4 shrink-0 text-ink-fire" />
       <div className="flex-1 min-w-0">
         <Progress done={progress.done} total={progress.total}
           label={t.play.missionProgressLabel({ done: progress.done, total: progress.total })} />
@@ -1983,6 +2512,25 @@ function ShareNoteToast({ note }: { note: 'ok' | 'copied' | null }) {
       <div role="status" aria-live="polite"
         className={`max-w-[calc(100%-2rem)] rounded-full text-sm font-semibold px-4 py-2 shadow-lg ${note === 'ok' ? 'bg-ink-fire text-white' : 'bg-zinc-800/90 text-zinc-100'}`}>
         {note === 'ok' ? t.play.shareSaved : t.play.shareFailed}
+      </div>
+    </TopOverlay>
+  );
+}
+
+// overnight-ux P10: one friendly line when the published board moves past or under this team.
+// Team names are authored text, so each sits in its own dir="auto" island inside the sentence.
+function RankChangeToast({ toast }: { toast: RankToast | null }) {
+  const { t } = useT();
+  if (!toast) return null;
+  const text = toast.kind === 'passed'
+    ? t.liveOps.rankPassed({ name: toast.teamName })
+    : t.liveOps.rankPassedBy({ name: toast.teamName, n: toast.gap });
+  return (
+    <TopOverlay kind="rankChange">
+      <div role="status" aria-live="polite" data-testid="rank-change-toast"
+        className={`max-w-[calc(100%-2rem)] rounded-full text-sm font-bold px-4 py-2 shadow-lg inline-flex items-center gap-2 animate-score-pop motion-reduce:animate-none ${toast.kind === 'passed' ? 'bg-ink-fire text-white' : 'bg-zinc-800/90 text-zinc-100'}`}>
+        <Icon name={toast.kind === 'passed' ? 'trophy' : 'flag'} className="w-4 h-4 shrink-0" />
+        <span dir="auto" className="truncate">{text}</span>
       </div>
     </TopOverlay>
   );

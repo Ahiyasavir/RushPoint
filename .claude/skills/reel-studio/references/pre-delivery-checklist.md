@@ -37,6 +37,10 @@ Extract frames at: 0.2 s, every cut ±0.1 s, every insert, the last second. Then
       the button, a stamp (`phone_preview.py`; reel 17 v1 had the phone under the like column).
 - [ ] **Behind him: his real room, tidied** (`clean_room_rvm`), unless he asked for white or a colour.
       Every take of him has the light retouch (`retouch=True`).
+- [ ] **The one thing the viewer must do** is obvious to someone watching muted, once: the largest thing on its card from
+      the first frame, and on the last shot too. Reading it in a caption is not enough (rule 117).
+- [ ] **Every card and full screen** is declared in the timeline (`card` / `screen`), so `qa.py` checks time, captions, sound and
+      centring. Read any `screen:` warning; a flat shot left undeclared skips all four.
 - [ ] **No logo. No dates.**
 - [ ] **Last frame**: ends on the last scripted line, nothing after; if it loops, first and last
       shots in the same place and framing.
@@ -54,8 +58,9 @@ Extract frames at: 0.2 s, every cut ±0.1 s, every insert, the last second. Then
       (`bench13b.py`). A clean lav take gets the minimal chain, no enhancer.
 - [ ] I cannot hear the file. The message says so and names what waits for his ear.
 - [ ] Background noise tamed but natural (DeepFilterNet ≤ 12 dB).
+- [ ] **His voice first**: `qa.py` `voice level` and `weak lines` pass, then set the music. Louder music lowers him in the master.
 - [ ] Music: present from 0, loud enough (~-8.5 for a promo, he asked for "more present"), warm, ducks
-      under speech, unique style for this reel.
+      under speech, unique style for this reel. On a reel he narrates over cards, his voice wins (reel 41 approved at -19).
 - [ ] **Loudness**: -14 LUFS, true peak under -1 dBTP (`build` masters it, `qa.py` checks `loudness`).
 - [ ] **No phrase said twice** in one cut line (he restarts a bad opening and says it again).
 - [ ] Sound effects only where they mean something (the hook hit, a timer tick, a reveal).
@@ -70,6 +75,8 @@ Extract frames at: 0.2 s, every cut ±0.1 s, every insert, the last second. Then
 
 ## 5. The message that goes with it
 - [ ] Hebrew, short: what changed per note (numbered like his notes), what is still open.
+- [ ] **Every note is answered by what was measured or replaced.** A note about music names the old and new track, or says only the
+      level changed (rule 120). A note about his voice gives the dB. A note that was not done says so.
 - [ ] Energy matches the screen it plays on: a phone video gets hard cuts and an upbeat bed even when
       it is an instruction video (rule 57). Calm dissolves are for a classroom projector only.
 - [ ] The file renders in the chat (`display: render`); the caption, if asked, ends with exactly 5
@@ -78,4 +85,5 @@ Extract frames at: 0.2 s, every cut ±0.1 s, every insert, the last second. Then
 - [ ] Several reels: each one is sent as soon as its own chain passes, not held for the batch.
 
 ## 5. Sending
-- [ ] To his phone: a copy under 30 MiB (`engine/phone_copy.py`), the master stays on the laptop.
+- [ ] To his phone: a copy under 30 MiB (`engine/phone_copy.py`, which refuses a file that failed QA or was never checked), the
+      master stays on the laptop.

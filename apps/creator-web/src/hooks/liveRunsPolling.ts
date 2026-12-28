@@ -80,3 +80,25 @@ export function shouldShowBar({
 export function barMode(pathname: string): 'compact' | 'full' {
   return pathname.startsWith('/build/') ? 'compact' : 'full';
 }
+
+/**
+ * Where the live-run pill goes (overnight UX 15.12). It used to float over every
+ * page, and on a phone it covered half a game card with a red "end run" one tap
+ * away. Now it sits IN the header, in the document flow, so it can never cover
+ * content. The Builder has no global header, so there it floats in its empty
+ * desktop corner, and on a phone Builder it is not drawn at all (its bottom edge is
+ * the tab bar and the mission sheet).
+ */
+export function dockPlacement(pathname: string, isMobile: boolean): 'header' | 'floating' | 'none' {
+  if (barMode(pathname) === 'compact') return isMobile ? 'none' : 'floating';
+  return 'header';
+}
+
+/** Where the pill leads: the one run's console, or the overview when several are live. */
+export function livePillTarget(
+  runs: readonly LiveRunSummary[] | null | undefined,
+): { to: string; count: number } | null {
+  if (!Array.isArray(runs) || runs.length === 0) return null;
+  if (runs.length > 1) return { to: '/live', count: runs.length };
+  return { to: runConsolePath(runs[0]), count: 1 };
+}

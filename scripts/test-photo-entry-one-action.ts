@@ -35,7 +35,7 @@ check('each take button is primary until a photo exists (or while the photo on s
   takes.every((t) => /variant=\{file && !retakeFirst \? 'ghost' : 'primary'\}/.test(t)));
 // The send button exists only once there is a file.
 check('the send button renders only once a photo exists',
-  /\{file && \(\s*<Button[\s\S]{0,900}data-testid="photo-submit"/.test(body));
+  /\{file && \(\s*(?:<div[^\n]*>\s*)?<Button[\s\S]{0,900}data-testid="photo-submit"/.test(body));
 
 // With a photo, send comes BEFORE the retake controls: on a 375px phone the
 // preview pushed a send placed last below the fold, under two retake buttons.

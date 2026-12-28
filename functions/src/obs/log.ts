@@ -117,6 +117,15 @@ export function logClientEvent(ctx: Record<string, unknown>): void {
   active.info('client.event', redact(ctx));
 }
 
+/**
+ * One creator funnel step (change: creator-activation-funnel, obs/funnelEvents.ts). One record per
+ * step, `funnel`, so `docker logs | grep '"funnel"'` reads a cohort's path from built game to first
+ * player. The caller has already reduced the payload to a closed shape with the uid from the token.
+ */
+export function logFunnelEvent(ctx: Record<string, unknown>): void {
+  active.info('funnel', redact(ctx));
+}
+
 // Cost containment (change: cost-containment-max-instances): no callable in this
 // codebase has ever set maxInstances, so a runaway loop or an abuse spike can
 // scale to Google's project-wide instance ceiling and generate a real bill. Every

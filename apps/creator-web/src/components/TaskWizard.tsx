@@ -28,11 +28,10 @@ import { useT } from './LanguageContext';
 import { useIsMobile } from '../hooks/useMediaQuery';
 import { OverflowMenu } from './OverflowMenu';
 import LocationStep from './LocationStep';
-import RichTooltip from './RichTooltip';
 import QuizChoicesEditor from './QuizChoicesEditor';
 import { BuilderIcon, TRIGGER_ICON_NAME, TYPE_ICON_NAME } from './builderIcons';
 import {
-  type WizardStep, type WizardStepKey, WIZARD_STEP_ORDER, TYPE_PICKER_ORDER,
+  type WizardStep, type WizardStepKey, WIZARD_STEP_ORDER,
   stepKeyAt, stepIndexOf, canGoNext, canGoBack, taskPlacementState, isTaskInteractionValid,
 } from '../lib/wizardLogic';
 // Step 3's settings rows and which one is open (change: mission-editor-value-rows).
@@ -61,6 +60,7 @@ import {
   guidedEditorView, guidedLocationView, GUIDED_BODY_CLASS, GUIDED_KEEP_CLASS,
 } from '../lib/guidedEditor';
 import { Icon } from './Icon';
+import { typePickerGroups } from '../lib/typePickerGroups';
 import { ICON_PATHS } from '@rushpoint/shared';
 import { isAcceptedTaskMedia } from '../lib/mediaAccept';
 
@@ -241,6 +241,9 @@ export default function TaskWizard({
   const STEP_LABEL: Record<WizardStepKey, string> = {
     location: b.stepLocation, details: b.stepDetails, execution: b.stepExecution,
   };
+  const STEP_SHORT: Record<WizardStepKey, string> = {
+    location: b.stepLocationShort, details: b.stepDetailsShort, execution: b.stepExecutionShort,
+  };
   const stepKey = stepKeyAt(step);
   const lastStep = WIZARD_STEP_ORDER.length;
   // The reveal-gated messages this task would show. The finish control reveals
@@ -288,19 +291,19 @@ export default function TaskWizard({
         {WIZARD_STEP_ORDER.map((key, i) => {
           const s = (i + 1) as WizardStep;
           const active = s === step; const done = s < step;
-            // The label is always in the accessible name, so collapsing the
-            // inactive tabs to a numeral never costs a screen-reader user the
-            // step's identity.
-            const nameOnly = isMobile && !active;
+            // On a phone every tab keeps a SHORT word (change: overnight-ux-2026-12-15):
+            // collapsing the others to a bare number, or to a bare ✓ once done, left two
+            // boxes that named nothing. One word each fits a 390px row; the full name
+            // stays in the accessible name.
+            const shortName = isMobile;
             return (
             <button key={key} role="tab" aria-selected={active} onClick={() => setStep(s)}
-              aria-label={nameOnly ? STEP_LABEL[key] : undefined}
-              className={`min-w-0 rounded-lg border px-2 py-1.5 flex items-center justify-center gap-1.5 transition-colors ${
-                nameOnly ? 'shrink-0 w-11' : 'flex-1'} ${
+              aria-label={shortName ? STEP_LABEL[key] : undefined}
+              className={`min-w-0 min-h-[44px] rounded-lg border px-2 py-1.5 flex items-center justify-center gap-1.5 transition-colors flex-1 ${
                 active ? 'border-rp-fire bg-rp-fire/10 text-ink-fire'
                   : done ? 'border-rp-go/40 text-ink-go' : 'border-[--rp-border] text-[--ink-3] hover:bg-[--surface-2]'}`}>
-              <span className="text-[12px] font-semibold shrink-0">{done ? '✓' : s}</span>
-              {!nameOnly && <span className="text-[12px] font-medium truncate">{STEP_LABEL[key]}</span>}
+              <span className="text-[12px] font-semibold shrink-0" aria-hidden={done || undefined}>{done ? '✓' : s}</span>
+              <span className="text-[12px] font-medium truncate">{shortName ? STEP_SHORT[key] : STEP_LABEL[key]}</span>
             </button>
           );
         })}
@@ -449,11 +452,17 @@ export default function TaskWizard({
       {view.showFooterNav && (
       <div className="flex items-center gap-2 pt-2 shrink-0 border-t border-[--rp-border] mt-2">
         {canGoBack(step) ? (
-          <Button variant="ghost" onClick={() => setStep((s) => (s - 1) as WizardStep)}>← {b.back}</Button>
+          <Button variant="ghost" onClick={() => setStep((s) => (s - 1) as WizardStep)}>
+            {/* A drawn arrow that turns with the page direction: in Hebrew "back" points
+                right and "next" points left. A typed ← / → never turned. */}
+            <span className="inline-flex items-center gap-1.5"><Icon name="arrowUp" className="w-4 h-4 shrink-0 -rotate-90 rtl:rotate-90" />{b.back}</span>
+          </Button>
         ) : <span />}
         <div className="ms-auto flex items-center gap-2">
           {step < lastStep ? (
-            <Button onClick={next}>{b.next} →</Button>
+            <Button onClick={next}>
+              <span className="inline-flex items-center gap-1.5">{b.next}<Icon name="arrowUp" className="w-4 h-4 shrink-0 rotate-90 rtl:-rotate-90" /></span>
+            </Button>
           ) : (
             /* Never disabled: the first press reveals every unrevealed blocker and
                keeps the editor open (landing on the offending step), the next
@@ -468,6 +477,11 @@ export default function TaskWizard({
 }
 
 type B = ReturnType<typeof useT>['builder'];
+
+// A stored mission can lack `coordinates` altogether (an imported or legacy game):
+// the location step read `.lat` off undefined and crashed the whole Builder to the
+// error screen. (0,0) is the codebase's "unplaced" sentinel (lib/mapAnchor).
+const UNPLACED_COORDS = { lat: 0, lng: 0 } as const;
 
 // Opt-in group state, owned by the wizard and shared with step 3.
 type Groups = {
@@ -839,7 +853,7 @@ function LocationStepBody({ task, set, b, advOpen, setAdvOpen, gameAnchors, guid
               (change: quick-setup-one-card). Which makes the enlarge control the
               real answer to "let me see all of it", so it stops being a 28px
               translucent glyph. */}
-          <LocationStep coordinates={task.coordinates} onChange={onChange} fill anchors={gameAnchors} cooperativeGestures
+          <LocationStep coordinates={task.coordinates ?? UNPLACED_COORDS} onChange={onChange} fill anchors={gameAnchors} cooperativeGestures
             cornerControl={(
               /* A LABELLED, opaque, 44px control. It was a `w-7 h-7` ⛶ on a
                  `bg-[--surface-1]/90` wash over map tiles: 28px against the house
@@ -872,7 +886,7 @@ function LocationStepBody({ task, set, b, advOpen, setAdvOpen, gameAnchors, guid
                 className={`${TAP_TARGET} rounded-lg text-[--ink-3] hover:text-[--ink-1] hover:bg-[--surface-2] text-lg leading-none`}>✕</button>
             </div>
             <div className="flex-1 min-h-0 p-3 flex flex-col">
-              <LocationStep coordinates={task.coordinates} onChange={onChange} fill anchors={gameAnchors} />
+              <LocationStep coordinates={task.coordinates ?? UNPLACED_COORDS} onChange={onChange} fill anchors={gameAnchors} />
             </div>
           </div>
         </div>,
@@ -1116,6 +1130,8 @@ function DetailsStepBody({ task, set, b, replace, gameId, showTypePicker = true,
 }) {
   // Which type's sample list is open (only for a type that offers more than one).
   const [samplePickerFor, setSamplePickerFor] = useState<TaskType | null>(null);
+  const [moreTypesOpen, setMoreTypesOpen] = useState(false);
+  const groupsOfTypes = typePickerGroups(task.type);
   const TYPE_META = typeMetaOf(b);
 
   // Fill-in-the-sentence (change: composer-v2-sentence-setup). The template is the description as it
@@ -1199,54 +1215,79 @@ function DetailsStepBody({ task, set, b, replace, gameId, showTypePicker = true,
             cost about 70px of height and buy back the whole label. Same lesson the
             new-game path cards learned (see NewGameWizard): never truncate a
             choice. */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-          {TYPE_PICKER_ORDER.map((ty) => {
+        {/* Four kinds big, the rest folded (change: overnight-ux-2026-12-15). Nine equal
+            tiles, each carrying its own sparkle and "?", made a teacher weigh nine
+            options and eighteen tiny buttons. The help and the sample now live ONCE,
+            under the grid, for the kind that is chosen (lib/typePickerGroups). */}
+        {(() => {
+          const pick = (ty: TaskType) => set(
+            // survey (change: survey-tasks): pure data collection defaults
+            // to 0 points (only when leaving the blank-task default of 100).
+            ty === 'survey' && task.type !== 'survey' && task.pointValue === 100
+              ? { type: ty, pointValue: 0 }
+              : { type: ty },
+          );
+          const tile = (ty: TaskType, big: boolean) => {
             const active = task.type === ty;
             return (
-              <div key={ty} className="relative">
-                <button onClick={() => set(
-                    // survey (change: survey-tasks): pure data collection defaults
-                    // to 0 points (only when leaving the blank-task default of 100).
-                    ty === 'survey' && task.type !== 'survey' && task.pointValue === 100
-                      ? { type: ty, pointValue: 0 }
-                      : { type: ty },
-                  )}
-                  className={`w-full flex items-center gap-1.5 rounded-lg border px-2 pe-12 py-1.5 text-start transition-colors ${
-                    active ? 'border-rp-fire bg-rp-fire/10 text-ink-fire' : 'border-[--rp-border] text-[--ink-2] hover:bg-[--surface-2]'}`}>
-                  <BuilderIcon name={TYPE_ICON_NAME[ty]} className="w-4 h-4 shrink-0" />
-                  <span className="text-[13px] font-medium truncate">{TYPE_META[ty].label}</span>
-                </button>
-                <span className="absolute top-1/2 -translate-y-1/2 end-1 z-10 flex items-center gap-0.5">
-                  {/* Load an authored, immediately completable example of this
-                      type. The accessible name says which type it loads. */}
-                  <button type="button" onClick={() => onSampleClick(ty)}
-                    aria-label={b.loadSampleFor(TYPE_META[ty].label)} title={b.loadSampleFor(TYPE_META[ty].label)}
-                    aria-expanded={samplePickerFor === ty}
-                    className="w-6 h-6 rounded-full bg-[--surface-2] text-[--ink-3] text-[13px] leading-none flex items-center justify-center hover:text-ink-fire focus:outline-none focus:ring-1 focus:ring-rp-fire">
-                    <Icon name="sparkle" className="w-4 h-4" />
-                  </button>
-                  <RichTooltip title={TYPE_META[ty].label} body={TYPE_META[ty].desc} svg={TYPE_ANIM[ty]} />
-                </span>
-                {/* A type with several samples offers its labelled list. */}
-                {samplePickerFor === ty && (
-                  <div className="absolute z-20 top-full mt-1 start-0 min-w-full w-max max-w-[15rem] rounded-lg border border-[--rp-border] bg-[--surface-1] shadow-soft p-1">
-                    <p className="px-1.5 py-1 text-[12px] text-[--ink-3]">{b.samplePickTitle(TYPE_META[ty].label)}</p>
-                    {samplesForType(ty).map((sample) => (
-                      <button key={sample.label} type="button" dir="auto"
-                        onClick={() => void applyTypeSample(ty, sample)}
-                        className="w-full text-start rounded px-1.5 py-1 text-[13px] text-[--ink-2] hover:bg-[--surface-2] hover:text-[--ink-1] truncate">
-                        {sample.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <button key={ty} type="button" onClick={() => pick(ty)} aria-pressed={active}
+                className={`w-full min-h-[44px] flex items-center gap-2 rounded-lg border px-3 text-start transition-colors ${
+                  big ? 'py-2.5' : 'py-1.5'} ${
+                  active ? 'border-rp-fire bg-rp-fire/10 text-ink-fire' : 'border-[--rp-border] text-[--ink-2] hover:bg-[--surface-2]'}`}>
+                <BuilderIcon name={TYPE_ICON_NAME[ty]} className={`${big ? 'w-5 h-5' : 'w-4 h-4'} shrink-0`} />
+                <span className={`${big ? 'text-sm' : 'text-[13px]'} font-medium truncate`}>{TYPE_META[ty].label}</span>
+              </button>
             );
-          })}
+          };
+          const showMore = moreTypesOpen || groupsOfTypes.moreOpen;
+          return (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">{groupsOfTypes.primary.map((ty) => tile(ty, true))}</div>
+              {showMore && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 mt-1.5">{groupsOfTypes.more.map((ty) => tile(ty, false))}</div>
+              )}
+              {!groupsOfTypes.moreOpen && (
+                <button type="button" onClick={() => setMoreTypesOpen((o) => !o)} aria-expanded={showMore}
+                  className={`${TAP_TEXT} mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-[--ink-2] hover:text-[--ink-1]`}>
+                  {showMore ? b.typePickerLess : b.typePickerMore}
+                  <Icon name="chevronDown" className={`w-4 h-4 transition-transform ${showMore ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </>
+          );
+        })()}
+        {/* ONE help line for the chosen kind: its name and the full explanation, in
+            plain sight rather than behind a 16px hover-only "?", and one sample button. The caption used
+            to be the bare short form ("שאלה"), which read as an orphan label. */}
+        <div className="mt-2 rounded-lg bg-[--surface-2] px-3 py-2 flex items-center gap-3">
+          <div className="shrink-0 w-20 text-[--ink-2]" aria-hidden="true">{TYPE_ANIM[task.type]}</div>
+          <p className="flex-1 min-w-0 text-[13px] text-[--ink-2] leading-snug">
+            <span className="font-semibold text-[--ink-1]">{TYPE_META[task.type].label}: </span>{TYPE_META[task.type].desc}
+          </p>
         </div>
-        {/* The CAPTION takes the short form; the tooltip above and Step 3's note
-            keep the full sentence (change: builder-ux-round-2). */}
-        <p className="text-[13px] text-[--ink-3] leading-snug mt-1.5">{TYPE_META[task.type].short}</p>
+        {samplesForType(task.type).length > 0 && (
+          <div className="relative">
+            <button type="button" onClick={() => onSampleClick(task.type)}
+              aria-label={b.loadSampleFor(TYPE_META[task.type].label)}
+              aria-expanded={samplePickerFor === task.type}
+              className={`${TAP_TEXT} mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-fire hover:underline`}>
+              <Icon name="sparkle" className="w-4 h-4" />{b.loadSampleActive}
+            </button>
+            {/* A kind with several samples offers its labelled list. */}
+            {samplePickerFor === task.type && (
+              <div className="absolute z-20 top-full mt-1 start-0 min-w-[12rem] w-max max-w-[15rem] rounded-lg border border-[--rp-border] bg-[--surface-1] shadow-soft p-1">
+                <p className="px-1.5 py-1 text-[12px] text-[--ink-3]">{b.samplePickTitle(TYPE_META[task.type].label)}</p>
+                {samplesForType(task.type).map((sample) => (
+                  <button key={sample.label} type="button" dir="auto"
+                    onClick={() => void applyTypeSample(task.type, sample)}
+                    className="w-full min-h-[44px] text-start rounded px-1.5 py-1 text-[13px] text-[--ink-2] hover:bg-[--surface-2] hover:text-[--ink-1] truncate">
+                    {sample.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       )}
     </>
@@ -1502,7 +1543,7 @@ function MediaSection({ task, set, b, gameId, replace }: {
   );
 }
 
-// Lightweight animated SVGs — one per task type, shown inside the ? tooltip.
+// Lightweight animated SVGs, one per task type, shown beside the chosen kind's help line.
 const TYPE_ANIM: Record<TaskType, ReactNode> = {
   field: (
     <svg viewBox="0 0 120 60" className="w-full h-14">

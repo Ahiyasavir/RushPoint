@@ -3,6 +3,7 @@ import { translations } from '../i18n';
 import { loadLang } from '../store';
 import { reportError } from '../services/telemetry';
 import { Icon } from './Icon';
+import { logClientEvent } from '../lib/runEventLog';
 
 interface Props { children: React.ReactNode }
 interface State { error: Error | null; autoRetries: number }
@@ -37,6 +38,10 @@ export default class ErrorBoundary extends React.Component<Props, State> {
     // Funnel through the telemetry seam (console-only until a Sentry DSN is set) —
     // on EVERY catch, including the one that precedes an auto-retry.
     reportError(error, { boundary: 'play-root', componentStack: info.componentStack });
+    // run-event-log: a crash during a run is on the organizer's record too.
+    logClientEvent('client.crash', String(error?.message ?? 'error').slice(0, 60), {
+      message: String(error?.message ?? ''), where: 'play-root',
+    });
     // First transient throw: schedule ONE silent re-render. If the same boundary
     // catches again (autoRetries already spent) we leave the error set and the
     // crash UI with its manual try-again / reload buttons shows.

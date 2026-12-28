@@ -455,8 +455,12 @@ console.log('\nthe Builder wiring');
   const menuEnd = src.indexOf('</OverflowMenu>', menuStart);
   const menu = menuStart >= 0 && menuEnd > menuStart ? src.slice(menuStart, menuEnd) : '';
   ok('the phone overflow menu exists in the source', menu.length > 0);
+  // Since the header diet (overnight UX 15.12) the menu's items come from
+  // builderHeaderPlan; the plan is told whether steps exist and the item resumes.
   ok('the phone overflow menu offers Quick Setup when there are steps',
-    /qsSteps\.length > 0[\s\S]{0,400}dispatchQs\(\{ type: 'resume' \}\)/.test(menu));
+    /hasQuickSetup:\s*qsSteps\.length > 0/.test(src)
+      && /case 'quickSetup':[\s\S]{0,200}dispatchQs\(\{ type: 'resume' \}\)/.test(src)
+      && /headerPlan\.menu|headerMenuItem/.test(menu));
   // Router state lives in history.state, which SURVIVES a reload. Found at 375px:
   // reloading the Builder kept `rpJustCreated` and deferred the invitation again,
   // so the stamp must be consumed (replaced with no state) once it has been read.

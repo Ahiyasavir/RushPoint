@@ -14,9 +14,9 @@ test.describe('creator-web AuthGate', () => {
     await expect(page.locator('input[type="email"]')).toBeVisible();
     await expect(page.locator('input[type="password"]')).toBeVisible();
 
-    // Hebrew-first: the welcome header ("ברוך הבא") must render in Hebrew, catching the
+    // Hebrew-first: the welcome header ("צרו את החשבון שלכם": a first visit opens on sign up) must render in Hebrew, catching the
     // recurring "English text while the app is in Hebrew" / broken-i18n-mount bug.
-    await expect(page.getByText('ברוך הבא').first()).toBeVisible();
+    await expect(page.getByText('צרו את החשבון שלכם').first()).toBeVisible();
 
     // No uncaught exception tore the page down.
     expect(pageErrors, `uncaught page errors: ${pageErrors.join(' | ')}`).toHaveLength(0);
@@ -33,9 +33,11 @@ test.describe('creator-web AuthGate', () => {
       route.fulfill({ status: 200, contentType: 'application/json', body: '{"email":"creator@rushpoint.dev","kind":"identitytoolkit#GetOobConfirmationCodeResponse"}' }),
     );
 
+    // A returning visitor opens on sign in, where the forgot password link lives.
+    await page.addInitScript(() => localStorage.setItem('rp-has-account', '1'));
     await page.goto('/');
     await page.locator('input[type="email"]').fill('creator@rushpoint.dev');
-    await page.getByRole('button', { name: 'שכחת סיסמה?' }).click();
+    await page.getByRole('button', { name: 'שכחתם את הסיסמה?' }).click();
 
     // The resetSent confirmation must become visible (RED before DialogHost is mounted
     // on the auth screen, GREEN after).

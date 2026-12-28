@@ -27,6 +27,9 @@ check('alerts is in the bulk-delete set', set.includes('alerts'), JSON.stringify
 // inaccurate, not merely untidy.
 check('chat is in the bulk-delete set', set.includes('chat'), JSON.stringify(set));
 
+// The per run event log (change: run-event-log) holds what players typed: PII.
+check('events is in the bulk-delete set', set.includes('events'), JSON.stringify(set));
+
 // Guard the pre-existing location/PII subcollections so the refactor keeps purging them.
 for (const name of ['teamLocations', 'locationTrack', 'zones', 'feedItems']) {
   check(`${name} still purged`, set.includes(name));

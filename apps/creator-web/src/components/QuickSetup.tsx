@@ -361,9 +361,9 @@ export function QuickSetupBar({
       )}
       {/* ACTIONS: the primary first in reading order, then back, then a short "later". */}
       <div className="flex items-center gap-2 flex-wrap pt-0.5">
-        <Button onClick={onNext}>{q.next} →</Button>
+        <Button onClick={onNext}><span className="inline-flex items-center gap-1.5">{q.next}<Icon name="arrowUp" className="w-4 h-4 shrink-0 rotate-90 rtl:-rotate-90" /></span></Button>
         {onBack && (
-          <Button variant="ghost" onClick={onBack}>← {q.back}</Button>
+          <Button variant="ghost" onClick={onBack}><span className="inline-flex items-center gap-1.5"><Icon name="arrowUp" className="w-4 h-4 shrink-0 -rotate-90 rtl:rotate-90" />{q.back}</span></Button>
         )}
         <button
           type="button"

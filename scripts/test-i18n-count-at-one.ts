@@ -12,6 +12,7 @@
 // and a stale exception fails, so the list can only shrink.
 import { translations as CREATOR } from '../apps/creator-web/src/i18n';
 import { translations as PLAY } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail?: unknown) => {
@@ -28,6 +29,9 @@ const EN_PLURAL_AFTER_ONE = /\b1 (?:[a-z]+ )?(?!(?:is|has|was|does|needs|require
 
 /** Declared exceptions: `<app>.<lang>.<path>` → why it is fine at 1. */
 const ALLOWED: Record<string, string> = {
+  'creator.he.liveRuns.pillMany': 'shown only for two runs or more; one run has its own pill',
+  'creator.en.liveRuns.pillMany': 'shown only for two runs or more; one run has its own pill',
+  'creator.he.builder.markCorrectAria': 'the argument is the answer\'s position, not a count',
   'creator.he.adminLive.cameraLabel': 'a rating, "1 מתוך 5"',
   'creator.he.builder.difficultyAriaLabel': 'a rating, "קושי 1 מתוך 10"',
   'creator.he.gallery.valDiff': 'a rating, "1 מתוך 10"',
@@ -44,6 +48,8 @@ const ALLOWED: Record<string, string> = {
   'creator.he.builder.moreTags': '"+1 תגית" is already singular',
   'creator.he.gallery.moreTags': '"+1 תגית" is already singular',
   'play.he.promo.moreTags': '"+1 תגית" is already singular',
+  'play.he.play.stageClearedTitle': 'an ordinal, the stage number ("שלב 1" = stage one), not a count',
+  'play.en.play.stageClearedPoints': 'already singular at 1 ("+1 point this stage"); the s is "this"',
   'creator.he.builder.rows.hintOn': 'an abbreviation, "נק׳"',
   'creator.en.builder.rows.hintOn': 'an abbreviation, "pts"',
   'creator.he.builder.rows.pointsValue': 'an abbreviation, "נק׳"',

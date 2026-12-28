@@ -84,6 +84,11 @@ export function offlineSubmitGate(input: OfflineGateInput): OfflineGateResult {
   return { blocked: true, reason: 'offline', nudgedForTaskId: taskId };
 }
 
+/** The signal came back: the "you are offline" line is no longer true, so it goes. Anything else stays. */
+export function withoutOfflineNudge<T extends { text: string }>(msg: T | null, nudge: string | null): T | null {
+  return msg && nudge !== null && msg.text === nudge ? null : msg;
+}
+
 // ─── 3. Host-help affordance — re-arms on a new task ──────────────────────────
 /**
  * Whether the "ask the host for help" affordance should read as already sent.

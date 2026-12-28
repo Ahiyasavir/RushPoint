@@ -162,6 +162,11 @@ export const FIRESTORE_PATHS = {
   teamLocation: (ownerUid: string, gameId: string, runId: string, teamId: string) =>
     `users/${ownerUid}/games/${gameId}/runs/${runId}/teamLocations/${teamId}`,
 
+  // Per run event log (change: run-event-log). Append-only, Admin SDK writes only, owner read.
+  // Holds what players typed, so it is PII and dies in the 90-day prune (PII_BULK_SUBCOLLECTIONS).
+  runEventsCol: (ownerUid: string, gameId: string, runId: string) =>
+    `users/${ownerUid}/games/${gameId}/runs/${runId}/events`,
+
   stationSecret: (taskId: string) => `stationSecrets/${taskId}`,
 
   stationReview: (reviewId: string) => `stationReviews/${reviewId}`,
@@ -1274,6 +1279,9 @@ export interface RunTaskRecord {
   // An operator latched this arrival where GPS could not prove it (change: located-mission-arrival).
   // Organizer-facing only; never allow-listed to the participant.
   arrivalByOperator?: { at: string; by: string };
+  /** photo-instead-of-gps (debrief #8): a photo from the spot, sent because GPS could not prove arrival.
+   *  Opens nothing by itself; the organizer looks and lets the team in (markTeamArrived). */
+  arrivalPhoto?: { url: string; at: string; by: string };
 }
 
 export interface RunStageRecord {
@@ -1303,6 +1311,10 @@ export interface RunTeam {
   gameId: string;
   ownerUid: string;     // game owner, for path construction
   displayName: string;  // team name (team mode) or player name (individual)
+  /** Given by the server when play starts, in join order (change: jaffa-race-fixes, teamNumber.ts). */
+  teamNumber?: number;
+  /** The team tapped "we are ready" on the waiting screen (change: jaffa-race-screens). Information only. */
+  readyAt?: string;
   registrationData: Record<string, unknown>;
   memberNames?: string[];
   memberCount?: number;
@@ -1804,6 +1816,9 @@ export interface AuditLogEntry {
 export interface TeamSummary {
   id: string;
   displayName: string;
+  /** The number given when play started; null before that (change: jaffa-race-fixes). */
+  teamNumber?: number | null;
+  ready?: boolean;
   memberNames: string[];
   memberCount: number;
   status: TeamStatus;

@@ -97,30 +97,26 @@ export default function SmartBuildShapePanel({ stages, possible, labels }: Smart
         {!hasShape ? (
           <p className="text-[12px] text-[--ink-3] mt-2 text-center">{labels.empty}</p>
         ) : (
-          // One small numbered tile per stage, not a card (change:
-          // smart-build-wizard-no-scroll) — a card-per-stage list grew without
-          // bound (6-8 stages stacked into 300-400px) and forced the modal to
-          // scroll on exactly the answers that produce a bigger game. A
-          // flex-wrap row of tiles stays roughly one line tall regardless of
-          // stage count: it wraps instead of growing downward per item.
-          <ol className="mt-2 flex flex-wrap gap-1.5" aria-label={labels.title}>
+          // Plain words per stage, not bare numbers (overnight UX 15.12): a row of
+          // "1 2 3 4" tiles read as a mystery code. Two compact columns keep eight
+          // stages to four short lines, so the panel still never forces a scroll.
+          <ol className="mt-2 grid grid-cols-2 gap-1.5" aria-label={labels.title}>
             {list.map((stage, i) => {
               const slots = Math.max(0, Math.floor(stage?.slots ?? 0));
-              // Only a tile that was not there a render ago animates in.
+              // Only a row that was not there a render ago animates in.
               const isNew = i >= previousCount;
               return (
                 <li
                   key={i}
-                  title={`${labels.stage(i + 1)} · ${labels.slots(slots)}`}
                   className={[
-                    'flex h-6 min-w-[1.5rem] items-center justify-center rounded-md border border-[--rp-border]',
-                    'bg-[--surface-0] px-1.5 text-[13px] font-semibold text-[--ink-2]',
+                    'flex flex-col rounded-md border border-[--rp-border] bg-[--surface-0] px-2 py-1 leading-tight',
                     // The app's own keyframe, not a bespoke one; `motion-safe`
                     // is what honours a reduced-motion preference.
                     isNew ? 'motion-safe:animate-fade-up' : '',
                   ].join(' ')}
                 >
-                  {i + 1}
+                  <span className="text-[13px] font-semibold text-[--ink-1]">{labels.stage(i + 1)}</span>
+                  <span className="text-[12px] text-[--ink-3]">{labels.slots(slots)}</span>
                 </li>
               );
             })}

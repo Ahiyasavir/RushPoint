@@ -46,6 +46,7 @@ const HE = {
     ended: 'הריצה הסתיימה',
     endFailed: 'סיום הריצה נכשל. נסו שוב.',
     moreRuns: ({ n }: { n: number }) => (n === 1 ? 'עוד ריצה אחת' : `עוד ${n} ריצות`),
+    pillMany: ({ n }: { n: number }) => `${n} ריצות פעילות`,
     expandBar: 'הצגת פקדי הריצה החיה',
     collapseBar: 'הסתרת פקדי הריצה החיה',
   },
@@ -90,7 +91,7 @@ const HE = {
     heroLine2:  'לקבוצה שלכם',
     heroSub:    'קבוצות יוצאות לשטח, פותרות משימות מהטלפון ומתחרות על המקום הראשון. אתם בונים בדקה, הניקוד קורה לבד.',
     chipsTitle: 'מה חוגגים?',
-    ctaPrimary:   'התחילו לבנות, חינם →',
+    ctaPrimary:   'התחילו לבנות, חינם ←',
     noSignupNote: 'בלי הרשמה כדי להתחיל. שומרים את המשחק כשהוא כבר שלכם.',
     ctaSecondary: 'ראו איך זה עובד ↓',
     tryDemo:      'נסו משחק לדוגמה ←',
@@ -125,7 +126,7 @@ const HE = {
       { n: '2', title: 'השיקו', body: 'הפעילו ריצה חיה ושתפו קוד כניסה, קישור או QR. שחקנים מצטרפים מהטלפון.' },
       { n: '3', title: 'רוצו', body: 'קבוצות משחקות בעולם האמיתי; לוח התוצאות מתעדכן אוטומטית עד הסיום.' },
     ],
-    signInNav:  'כניסה →',
+    signInNav:  'כניסה ←',
     footerText: 'RushPoint · בונים ומפעילים משחקי שדה בעולם האמיתי.',
     referralBadge: (runs: number) => `הוזמנתם! הירשמו ושניכם מקבלים ${runs === 1 ? 'ריצה חינמית נוספת' : `${runs} ריצות חינמיות`}`,
     privacyLink: 'מדיניות פרטיות',
@@ -216,9 +217,9 @@ const HE = {
     email:           'אימייל',
     password:        'סיסמה',
     confirmPassword: 'אימות סיסמה',
-    signInBtn:  'כניסה →',
+    signInBtn:  'כניסה ←',
     signingIn:  'נכנס...',
-    createBtn:  'יצירת חשבון →',
+    createBtn:  'יצירת חשבון ←',
     creating:   'יוצר חשבון...',
     noAccount:    'אין לכם חשבון?',
     signUpFree:   'הרשמה חינם',
@@ -280,6 +281,10 @@ const HE = {
     winner: (name: string) => `מוביל: ${name}`,
     openConsole: 'לחדר הבקרה',
     openReport: 'לניתוח הריצה',
+    today: 'היום',
+    yesterday: 'אתמול',
+    runAgain: 'להריץ שוב',
+    runAgainHint: 'פתיחת המשחק להשקה חדשה',
     truncated: ({ n }: { n: number }) => `מוצגות ${n} הריצות האחרונות.`,
     loading: [
       'מחפשים את הריצות שלכם',
@@ -383,6 +388,16 @@ const HE = {
   },
   dashboard: {
     welcomeBack:    (name: string) => `ברוכים הבאים, ${name}`,
+    welcomeNoName:  'ברוכים הבאים',
+    // לולאת אחרי הריצה (overnight UX 15.12): רק ממה ש listMyRuns כבר מחזיר.
+    cardRecap: (n: number) => (n === 1 ? 'בריצה האחרונה שיחק שחקן אחד' : `בריצה האחרונה שיחקו ${n} שחקנים`),
+    cardRunAgain: 'להריץ שוב',
+    milestoneTitle: 'הריצה הראשונה שלכם הסתיימה!',
+    milestoneBody: (n: number, title: string) => (n === 1
+      ? `שחקן אחד שיחק ב"${title}". ככה מתחיל משהו.`
+      : `${n} שחקנים שיחקו ב"${title}". ככה מתחיל משהו.`),
+    milestoneReport: 'לניתוח הריצה',
+    milestoneClose: 'סגירת ההודעה',
     title:          'המשחקים שלי',
     subtitle:       'בונים משחק שדה, משיקים אותו בשידור חי ורואים קבוצות מתחרות בזמן אמת.',
     newGame:        '＋ משחק חדש',
@@ -424,7 +439,7 @@ const HE = {
     bannerBadge: 'הגדילו את הקהל שלכם',
     bannerTitle: 'פרסם לגלריה וזמן חברים',
     bannerBody:  'הפכו משחק לציבורי כדי שכל אחד יוכל לגלות ולשחק אותו, ותרוויחו קרדיט ארנק על כל יוצר שאתם מביאים.',
-    bannerCta1:  'עיין בגלריה →',
+    bannerCta1:  'לגלריה ←',
     bannerCta2:  'הזמינו ותרוויחו',
     quickCards: [
       { title: 'עורך המשחק',  body: 'גררו שלבים ומשימות על המפה: חידון, תמונה, צ׳ק אין אוטומטי ועוד.', cta: 'פתח את העורך' },
@@ -483,7 +498,7 @@ const HE = {
     cardTasks: (n: number) => (n === 1 ? 'משימה אחת' : `${n} משימות`),
     cardPlays: (n: number) => (n === 1 ? 'ריצה אחת' : `${n} ריצות`),
     cardEdit:     'עריכה',
-    cardLaunch:   'השקה ↗',
+    cardLaunch:   'השקה',
     cardTestRun:  'ריצת בדיקה',
     cardTestRunHint: 'ריצת חזרה חינמית עד 2 משתתפים, לא נספרת בסטטיסטיקות',
     cardPublish:  'פרסם',
@@ -526,7 +541,7 @@ const HE = {
       previewTitle: 'מה נבנה לכם',
       // Distinct from a failed LOAD: the menu arrived fine, but no template
       // declares which kind of game it is, so there is nothing honest to offer.
-      noGenreTemplates: 'אין עדיין תבניות מסומנות לאשף. אפשר להתחיל מדף ריק, או לסמן תבנית בעמוד התבניות.',
+      noGenreTemplates: 'עוד אין משחקי עלילה מוכנים. אפשר לתת לנו להרכיב לכם משחק, או להתחיל מדף ריק.',
       previewMeta:  (stages: number, tasks: number) => `${stages} שלבים · ${tasks} משימות`,
       back:         'חזרה',
       next:         'הבא',
@@ -699,6 +714,8 @@ const HE = {
         taskNotCompletable: (n: number) => (n === 1 ? 'למלא תשובה או קוד למשימה אחת' : `${n} משימות צריכות תשובה או קוד`),
         taskNotPlaced: (n: number) => (n === 1 ? 'לסמן נקודה אחת על המפה' : `לסמן ${n} נקודות על המפה`),
         taskNotNamed: (n: number) => (n === 1 ? 'לתת שם למשימה אחת' : `${n} משימות צריכות שם`),
+        taskHasPlaceholder: (n: number) => (n === 1 ? 'להשלים את ההוראות ליוצר במשימה אחת' : `להשלים הוראות ליוצר ב ${n} משימות`),
+        shortLocatedLimit: (n: number) => (n === 1 ? 'לבדוק זמן קצר במשימה אחת עם מקום' : `לבדוק זמן קצר ב ${n} משימות עם מקום`),
         stageUnwinnable: (n: number) => (n === 1 ? 'לתקן שלב אחד שאי אפשר לסיים' : `לתקן ${n} שלבים שאי אפשר לסיים`),
       },
       revealShare:      'שיתוף',
@@ -893,6 +910,12 @@ const HE = {
     detailOpen:          'הצגת פרטים',
     detailUse:           'שימוש במשימה הזו',
     detailUseHint:       'כדי להוסיף את המשימה למשחק שלכם, פתחו את ספריית המשימות בתוך הבונה.',
+    detailAddToGame:     'הוספה למשחק',
+    detailPickGame:      'לאיזה משחק להוסיף?',
+    detailNoGames:       'עוד אין לכם משחק. צרו משחק, ואז אפשר להוסיף אליו משימות מהגלריה.',
+    detailAdded:         (title: string) => `המשימה נוספה ל"${title}"`,
+    detailAddFailed:     'ההוספה נכשלה. נסו שוב.',
+    detailGamesLoading:  'טוענים את המשחקים שלכם',
     detailNoDescription: 'היוצר לא כתב תיאור למשימה הזו.',
     // רשימת המשימות של משחק ציבורי + כפתור משחק מהיר (gallery-missions-quick-play).
     detailMissions: 'המשימות',
@@ -1141,6 +1164,12 @@ const HE = {
     analyticsTitle: 'ניתוח לפי משימה',
     analyticsLoad: 'טעינת ניתוח',
     analyticsExport: 'ייצוא נתונים',
+    eventLogExport: 'יומן אירועים',
+    eventLogBusy: 'מכינים את היומן…',
+    eventLogDone: (n: number) => (n === 1 ? 'ירד אירוע אחד' : `ירדו ${n} אירועים`),
+    eventLogTruncated: (n: number) => (n === 1 ? 'ירד האירוע הראשון. היומן ארוך יותר.' : `ירדו ${n} האירועים הראשונים. היומן ארוך יותר.`),
+    eventLogEmpty: 'עדיין אין אירועים ביומן',
+    eventLogError: 'הורדת היומן נכשלה. נסו שוב.',
     heatmapTitle: 'מפת חום של תנועה',
     heatmapLoad: 'טעינת מפת חום',
     heatmapEmpty: 'אין נתוני מיקום לריצה זו.',
@@ -1478,6 +1507,13 @@ const HE = {
     teamPausedBadge: 'בהשהיה',
     letIn: 'הכנסה למשימה (בלי GPS)',
     letInDone: ({ team }: { team: string }) => `המשימה נפתחה ל${team}.`,
+    // photo-instead-of-gps (race 10.12 debrief #8)
+    arrivalPhotos: {
+      title: ({ n }: { n: number }) => (n === 1 ? 'קבוצה שלחה תמונה מהמקום ומחכה שתכניסו אותה' : `${n} קבוצות שלחו תמונה מהמקום ומחכות שתכניסו אותן`),
+      open: ({ team }: { team: string }) => `פתיחת התמונה של ${team}`,
+      alt: ({ team }: { team: string }) => `התמונה ש${team} שלחו מהמקום`,
+      letIn: 'להכניס',
+    },
     teamRemovedBadge: 'הוצאה מהמשחק',
     removedTeamsShow: ({ n }: { n: number }) => `הוצאו מהמשחק (${n})`,
     removedTeamsHide: 'הסתרת הקבוצות שהוצאו',
@@ -1517,6 +1553,8 @@ const HE = {
     },
     // review-wait-alarm
     enableSound: 'הצלילים של ההתראות כבויים. לחצו כאן כדי להפעיל אותם',
+    soundsOffLine: 'צלילי ההתראות כבויים',
+    soundsOnAction: 'הפעלה',
     reviewAlarm: ({ team, task, time, n }: { team: string; task: string; time: string; n: number }) =>
       n > 1 ? `${n} הגשות מחכות לבדיקה. הכי ותיקה: ${team}, "${task}", ${time}` : `${team} מחכים לבדיקה של "${task}" כבר ${time}`,
     reviewAlarmOpen: 'לבדיקה',
@@ -1660,6 +1698,7 @@ const HE = {
     teamSearchClear: 'ניקוי החיפוש',
     // team-dossier-and-search D3: everything about one team.
     openTeamAria: ({ team }: { team: string }) => `פתיחת כל הפרטים של ${team}`,
+    teamReadyChip: 'מוכנים',
     quickActions: {
       label: { broadcast: 'הודעה לכולם', startTeams: 'זינוק לכולם', refreshStandings: 'רענון דירוג', photoQueue: 'תמונות לבדיקה', adjustScore: 'ניקוד לקבוצה', findTeam: 'מציאת קבוצה', callContact: 'חיוג למטה' },
       customise: 'בחירת קיצורים',
@@ -1900,7 +1939,6 @@ const HE = {
       teams: ({ n }: { n: number }) => (n === 1 ? 'קבוצה אחת' : `${n} קבוצות`),
       shareLinks: ({ n }: { n: number }) => (n === 1 ? 'קישור אחד' : `${n} קישורים`),
       reports: ({ n }: { n: number }) => (n === 1 ? 'דוח אחד' : `${n} דוחות`),
-      panels: ({ n }: { n: number }) => (n === 1 ? 'כרטיס אחד' : `${n} כרטיסים`),
     },
     sectionEmptiedNotice: ({ section }: { section: string }) =>
       `המדור שהייתם בו התרוקן, אז עברנו למדור "${section}".`,
@@ -1974,11 +2012,30 @@ const HE = {
     moreActions: 'כל הפעולות',
     moreActionsAria: ({ team }: { team: string }) => `כל הפעולות לקבוצה ${team}`,
 
+    // ── ההזמנה בראש ריצה חיה (change: creator-activation-funnel) ──
+    invite: {
+      codeLabel: 'קוד הצטרפות',
+      instruction: 'שלחו את הקוד לשחקנים. הם מצטרפים מהטלפון.',
+      shareWhatsApp: 'שיתוף בוואטסאפ',
+      copyLink: 'העתקת קישור',
+      shareMessage: ({ code, link }: { code: string; link: string }) =>
+        `בואו לשחק איתנו! נכנסים כאן: ${link} (קוד: ${code})`,
+      chip: ({ code }: { code: string }) => `קוד הצטרפות: ${code}`,
+      waitingTitle: 'עוד אף אחד לא הצטרף',
+      tryAlone: 'נסו לבד',
+      tryAloneHint: 'פותח את המשחק כמו שחקן, בלי הרשמה.',
+      tryAloneFailed: 'לא הצלחנו לפתוח את המשחק. נסו שוב.',
+    },
+
     // ── שם, הסבר ומצב ריק לכל כרטיס (change: run-console-clarity) ──
     panel: {
       joinShare: {
         title: 'קוד כניסה',
         help: 'הקוד והקישור שהמשתתפים צריכים כדי להצטרף לריצה הזו.',
+      },
+      invite: {
+        title: 'הזמינו שחקנים',
+        help: 'הקוד שהשחקנים מקלידים, קוד QR לסריקה ושיתוף בלחיצה אחת.',
       },
       startTeams: {
         title: 'שליטה בריצה',
@@ -2117,6 +2174,10 @@ const HE = {
     subtitle: 'קישור לצפייה במשחק. מי שמקבל אותו רואה את כל השלבים והמשימות, בלי שהמשחק מתפרסם בגלריה.',
     menuLabel: 'שיתוף',
     createCta: 'יצירת קישור',
+    // creator-activation-funnel: a share link shows the game, it does not start one.
+    nextStepExplain: 'הקישור מראה את המשחק, הוא לא מתחיל ריצה. כדי שחברים ישחקו, הפעילו ריצה ושלחו להם את קוד ההצטרפות.',
+    nextStepLaunch: 'הפעלת ריצה עם קוד הצטרפות',
+    nextStepPlay: 'נסו את המשחק עכשיו',
     creating: 'יוצר…',
     listTitle: 'הקישורים שיצרתם',
     empty: 'עדיין לא יצרתם קישור למשחק הזה.',
@@ -2162,6 +2223,9 @@ const HE = {
     readOnlyHelp: 'זו תצוגה של המשחק כפי שהיוצר בנה אותו. שום דבר כאן לא ניתן לעריכה.',
     answersShown: 'הקישור הזה מציג גם תשובות, רמזים וקודים.',
     notFoundTitle: 'הקישור לא פעיל',
+    // creator-activation-funnel: a dead link still leads somewhere.
+    goneCreate: 'צרו משחק משלכם',
+    goneSignUpAndCreate: 'הירשמו וצרו משחק משלכם',
     notFound: 'הקישור הזה לא קיים או שהוסר. בקשו מהיוצר קישור חדש.',
     revoked: 'היוצר ביטל את הקישור הזה.',
     expired: 'פג התוקף של הקישור הזה.',
@@ -2281,7 +2345,7 @@ const HE = {
     // "Stage {n}: {name}" / "Mission {n}: {name}", joined by the caller.
     breadcrumbStage: (n: number, name: string) => `שלב ${n}: ${name}`,
     breadcrumbMission: (n: number, name: string) => `משימה ${n}: ${name}`,
-    finalTag: 'אחרון',
+    finalTag: 'סיום',
     taskCount: (n: number) => (n === 1 ? 'משימה אחת' : `${n} משימות`),
     addStage: 'הוסף שלב',
     untitledStage: 'שלב ללא שם',
@@ -2326,7 +2390,7 @@ const HE = {
     unhideTaskHelp: 'המשימה תשתתף שוב בריצות הבאות.',
     taskHiddenBadge: 'מחוץ למשחק',
     stageTitlePlaceholder: 'שם השלב',
-    finalLabel: 'אחרון',
+    finalLabel: 'שלב הסיום',
     stageSettings: 'הגדרות שלב',
     stageSettingsAria: (n: number) => (n === 1 ? 'הגדרות שלב, אחת פעילה' : `הגדרות שלב, ${n} פעילות`),
     stageSettingsIntro: 'התאמות לשלב הזה. אפשר להשאיר הכול כברירת המחדל.',
@@ -2477,6 +2541,10 @@ const HE = {
     issueTaskNotCompletable: 'למשימה חסרה תשובה או קוד',
     issueTaskNotPlaced: 'למשימה אין נקודה על המפה',
     issueTaskNotNamed: 'למשימה אין שם',
+    issueTaskHasPlaceholder: 'נשארו בטקסט הוראות ליוצר בסוגריים [ ]. השחקנים יראו אותן.',
+    issueShortLocatedLimit: 'פחות מרבע שעה למשימה עם מקום. רוב הזמן ילך על ההליכה אליה.',
+    shortLocatedLimit: (title: string) => `במשימה "${title}" יש פחות מרבע שעה, וצריך גם ללכת אליה. כדאי לתת יותר זמן.`,
+    taskHasPlaceholder: (title: string) => `במשימה "${title}" נשארו הוראות ליוצר בסוגריים [ ]. כתבו במקומן את הפרטים האמיתיים.`,
     issueStageUnwinnable: 'השלב דורש להשלים יותר משימות ממה שאפשר',
     // A grouped readiness row (change: quick-setup-reachable): one row per kind,
     // counted, instead of the same sentence once per mission.
@@ -2485,9 +2553,18 @@ const HE = {
       taskNotCompletable: (n: number) => (n === 1 ? 'משימה אחת בלי תשובה או קוד' : `${n} משימות בלי תשובה או קוד`),
       taskNotPlaced: (n: number) => (n === 1 ? 'משימה אחת בלי נקודה על המפה' : `${n} משימות בלי נקודה על המפה`),
       taskNotNamed: (n: number) => (n === 1 ? 'משימה אחת בלי שם' : `${n} משימות בלי שם`),
+      taskHasPlaceholder: (n: number) => (n === 1 ? 'במשימה אחת נשארו הוראות ליוצר בסוגריים' : `ב ${n} משימות נשארו הוראות ליוצר בסוגריים`),
+      shortLocatedLimit: (n: number) => (n === 1 ? 'משימה אחת עם מקום ופחות מרבע שעה' : `${n} משימות עם מקום ופחות מרבע שעה`),
       stageUnwinnable: (n: number) => (n === 1 ? 'שלב אחד דורש יותר משימות ממה שאפשר' : `${n} שלבים דורשים יותר משימות ממה שאפשר`),
     },
     issueGroupHint: 'לחיצה פותחת את הראשונה',
+    // launch-checks, revised 14.12: a "[placeholder]" warns before launch, it never blocks.
+    readinessWarningsTitle: 'כדאי לבדוק לפני ההשקה',
+    placeholderWarnTitle: 'נשארו הוראות בסוגריים',
+    placeholderWarnBody: (n: number, title: string) => (n === 1
+      ? `במשימה "${title}" נשארו הוראות ליוצר בסוגריים [ ], והשחקנים יראו אותן כמו שהן. להשיק בכל זאת?`
+      : `ב ${n} משימות נשארו הוראות ליוצר בסוגריים [ ], והשחקנים יראו אותן כמו שהן. להשיק בכל זאת?`),
+    placeholderWarnCta: 'להשיק בכל זאת',
     launchBlockedSeeReadiness: 'יש דברים לתקן לפני ההשקה. פתחו את לוח המוכנות בראש המסך כדי לראות את כולם.',
     testDriveNotReadyBody: (n: number) => n === 1
       ? 'המשחק עדיין לא מוכן, נשאר פריט אחד לסדר. אפשר לבדוק אותו ככה, רק שהחלק הזה לא יעבוד כמו שצריך.'
@@ -2668,7 +2745,7 @@ const HE = {
     typeStation: 'תחנה',
     typeStationDesc: 'שחקנים מוצאים ומקלידים קוד סודי באתר.',
     typeStationShort: 'קוד סודי',
-    typePhoto: 'מדיה',
+    typePhoto: 'צילום',
     typePhotoDesc: 'קבוצות שולחות תמונה, הקלטת קול או סרטון, אישור אוטומטי או צוות.',
     typePhotoShort: 'תמונה / קול / וידאו',
     typeQuiz: 'חידון',
@@ -2772,7 +2849,7 @@ const HE = {
     pinnedFirstLabel: 'תעדוף במאגר המשימות',
     pinnedFirstHint: 'המשימות של המשחק הזה יופיעו ראשונות במאגר המשימות של כל היוצרים, לפני משימות פופולריות יותר.',
     // Group the four feature toggles under one collapsed section (change: builder-settings-grouping).
-    featuresSection: 'יכולות משחק',
+    featuresSection: 'אפשרויות במהלך המשחק',
     featuresOnBadge: (n: number) => (n === 1 ? 'אחת פעילה' : `${n} פעילות`),
     instructionsSectionTitle: 'איך משחקים',
     instructionsHint: 'הסבר קצר שמוצג לשחקנים לפני תחילת המשחק ומאחורי כפתור "איך משחקים" במהלך המשחק. לא חובה.',
@@ -2803,7 +2880,7 @@ const HE = {
     storyIntroBodyHe: 'טקסט פתיחה (עברית)',
     storyOutroBodyEn: 'טקסט סיום (אנגלית)',
     storyOutroBodyHe: 'טקסט סיום (עברית)',
-    advScoring: 'הגדרות ניקוד מתקדמות',
+    advScoring: 'איך מחשבים נקודות',
     scoringPreset: 'הגדרת ניקוד',
     // Wrong-answer cost (change: wrong-answer-cost): before this, brute forcing a
     // quiz was free and therefore optimal play.
@@ -2820,7 +2897,7 @@ const HE = {
       fixed_points_speed: { name: 'נקודות + בונוס מהירות', desc: 'כל משימה מזכה בערך הנקודות הקבוע שלה. כשמפרסמים את התוצאות, הקבוצות המהירות מקבלות בונוס קטן, עד 10% מהנקודות שלהן (כשסיימו לפחות 4 קבוצות).' },
       smart_weighted: { name: 'ניקוד חכם', desc: 'ניקוד לפי רמת הקושי של המשימה ומהירות הביצוע ביחס להערכה. משימות קשות שוות יותר.' },
     },
-    advRegistration: 'שדות הרשמה מתקדמים',
+    advRegistration: 'מה שואלים בהצטרפות',
     regNameNote: '"שם" (לכל חבר) תמיד נדרש.',
     regAddField: 'הוסף שדה',
     regRequired: 'חובה',
@@ -2875,6 +2952,19 @@ const HE = {
     saveFailedBanner: 'השינויים האחרונים לא נשמרו',
     saveFailedRetry:  'נסו לשמור שוב',
     saveNow: 'שמירה',
+    // Overnight UX 15.12: header words for what used to be bare count badges, and the
+    // stage, preview and settings copy that replaced jargon.
+    readinessPill: (n: number) => (n === 1 ? 'דבר אחד לתיקון' : `${n} דברים לתיקון`),
+    readinessReadyPill: 'מוכן להשקה',
+    quickSetupChip: (n: number) => (n === 1 ? 'שדה אחד להקמה' : `${n} שדות להקמה`),
+    quickSetupChipDone: 'ההקמה הושלמה',
+    headerMoreLabel: 'עוד',
+    finalStageHint: 'כשקבוצה מסיימת את השלב הזה המשחק נגמר לה ומופיע מסך הסיום.',
+    stageMenuAria: 'פעולות לשלב',
+    noRouteLocationless: 'במשחק הזה אין משימות עם מיקום במפה, ולכן אין מסלול להציג. אפשר לשחק אותו מכל מקום.',
+    settingsGroupAbout: 'על המשחק',
+    settingsGroupRules: 'חוקים והצטרפות',
+    settingsAdvancedGroup: 'מתקדם',
     pastRuns: 'ריצות קודמות',
     pastRunsHint: 'לראות איך קבוצות קודמות הסתדרו עם המשימות האלה',
     saveNowHint: 'שמרו את המשחק עכשיו, בכל מצב שהוא',
@@ -2893,6 +2983,20 @@ const HE = {
     difficultyOutOfTen: (n: number) => `קושי ${n}/10`,
     difficultyAriaLabel: (n: number) => `קושי ${n} מתוך 10`,
     estimatedMinutesTitle: 'דקות משוערות',
+    // Units and levels on the mission card speak Hebrew (change: overnight-ux-2026-12-15).
+    difficultyWord: (n: number): string => (n <= 3 ? 'קל' : n <= 6 ? 'בינוני' : 'קשה'),
+    // Type picker: four big kinds, the rest folded; one help line and one sample button for the chosen kind.
+    typePickerMore: 'עוד סוגים',
+    typePickerLess: 'פחות סוגים',
+    loadSampleActive: 'מלאו בדוגמה',
+    // Quiz: the "correct" toggle names its row for a screen reader.
+    markCorrectAria: (n: number) => `תשובה ${n} נכונה`,
+    // Short step names for a phone, where three full names do not fit.
+    stepLocationShort: 'מיקום',
+    stepDetailsShort: 'תיאור',
+    stepExecutionShort: 'ביצוע',
+    // The location map refuses a pin while zoomed out to a whole city or country.
+    mapZoomInToPlace: 'התקרבו כדי לבחור נקודה',
     minutesTile: (n: number) => (n === 1 ? 'דקה' : `${n} דק׳`),
     pointsTitle: 'נקודות',
     libraryTitle: 'הוספה מספריית המשימות',
@@ -3164,7 +3268,7 @@ const HE = {
     welcomeTitle: 'נבנה את זה ביחד, שלב אחר שלב?',
     welcomeBody: (n: number) => (n === 1 ? 'נשאר דבר קטן אחד להשלים. נלווה אתכם אליו, ותראו בדיוק איפה ללחוץ.' : `נשארו ${n} דברים קטנים להשלים. נלווה אתכם לכל אחד מהם, ותראו בדיוק לאן ללחוץ.`),
     welcomeCta: 'קדימה, בואו נתחיל',
-    welcomeSkip: 'אעשה זאת עצמאית',
+    welcomeSkip: 'נסתדר לבד',
 
     // ── כרטיס מעבר: מוצג לפני שנוגעים בשדה, לא בתוכו ──
     // בלי "תחנה": במשחק עם מיקומים תחנה היא נקודה במפה, והמילה עמדה ליד "זו התחנה של השלב".
@@ -3756,6 +3860,7 @@ const EN: typeof HE = {
     ended: 'Run ended',
     endFailed: 'Could not end the run. Try again.',
     moreRuns: ({ n }: { n: number }) => `+${n} more`,
+    pillMany: ({ n }: { n: number }) => `${n} live runs`,
     expandBar: 'Show live run controls',
     collapseBar: 'Hide live run controls',
   },
@@ -3978,6 +4083,10 @@ const EN: typeof HE = {
     winner: (name: string) => `Leader: ${name}`,
     openConsole: 'Open console',
     openReport: 'Open analysis',
+    today: 'Today',
+    yesterday: 'Yesterday',
+    runAgain: 'Run it again',
+    runAgainHint: 'Open the game for a new launch',
     truncated: ({ n }: { n: number }) => `Showing your ${n} most recent runs.`,
     loading: [
       'Looking up your runs',
@@ -4081,6 +4190,15 @@ const EN: typeof HE = {
   },
   dashboard: {
     welcomeBack:    (name: string) => `Welcome back, ${name}`,
+    welcomeNoName:  'Welcome back',
+    cardRecap: (n: number) => (n === 1 ? '1 player in the last run' : `${n} players in the last run`),
+    cardRunAgain: 'Run it again',
+    milestoneTitle: 'Your first run is done!',
+    milestoneBody: (n: number, title: string) => (n === 1
+      ? `1 player played "${title}". That is how it starts.`
+      : `${n} players played "${title}". That is how it starts.`),
+    milestoneReport: 'See the run report',
+    milestoneClose: 'Dismiss',
     title:          'My Games',
     subtitle:       'Build a field game, launch it live, and watch teams compete in real time.',
     newGame:        '＋ New game',
@@ -4176,7 +4294,7 @@ const EN: typeof HE = {
     cardTasks: (n: number) => (n === 1 ? '1 mission' : `${n} missions`),
     cardPlays: (n: number) => (n === 1 ? '1 play' : `${n} plays`),
     cardEdit:      'Edit',
-    cardLaunch:    'Launch ↗',
+    cardLaunch:    'Launch',
     cardTestRun:   'Test run',
     cardTestRunHint: 'Free rehearsal, up to 2 players, not counted in your stats',
     cardPublish:   'Publish',
@@ -4215,7 +4333,7 @@ const EN: typeof HE = {
       previewTitle: 'What we will build',
       // Distinct from a failed LOAD: the menu arrived fine, but no template
       // declares which kind of game it is, so there is nothing honest to offer.
-      noGenreTemplates: 'No templates are tagged for the wizard yet. You can start from a blank page, or tag one on the templates page.',
+      noGenreTemplates: 'There are no ready story games yet. We can put a game together for you, or you can start from a blank page.',
       previewMeta:  (stages: number, tasks: number) => `${stages} stages · ${tasks} missions`,
       back:         'Back',
       next:         'Next',
@@ -4361,6 +4479,8 @@ const EN: typeof HE = {
         taskNotCompletable: (n: number) => (n === 1 ? 'Fill in an answer or code for one mission' : `Fill in answers or codes for ${n} missions`),
         taskNotPlaced: (n: number) => (n === 1 ? 'Place one point on the map' : `Place ${n} points on the map`),
         taskNotNamed: (n: number) => (n === 1 ? 'Name one mission' : `Name ${n} missions`),
+        taskHasPlaceholder: (n: number) => (n === 1 ? 'Fill in the creator notes in one mission' : `Fill in the creator notes in ${n} missions`),
+        shortLocatedLimit: (n: number) => (n === 1 ? 'Check a short time limit on one located mission' : `Check short time limits on ${n} located missions`),
         stageUnwinnable: (n: number) => (n === 1 ? 'Fix one stage that cannot be finished' : `Fix ${n} stages that cannot be finished`),
       },
       revealShare:      'Share',
@@ -4535,6 +4655,12 @@ const EN: typeof HE = {
     detailOpen:          'View details',
     detailUse:           'Use this mission',
     detailUseHint:       'To add this mission to your game, open the mission library inside the builder.',
+    detailAddToGame:     'Add to a game',
+    detailPickGame:      'Which game should it go in?',
+    detailNoGames:       'You have no games yet. Create one, then you can add missions to it from the gallery.',
+    detailAdded:         (title: string) => `Mission added to "${title}"`,
+    detailAddFailed:     'Could not add it. Try again.',
+    detailGamesLoading:  'Loading your games',
     detailNoDescription: 'The author wrote no description for this mission.',
     // Public game mission list + quick play (change: gallery-missions-quick-play).
     detailMissions: 'Missions',
@@ -4776,6 +4902,12 @@ const EN: typeof HE = {
     analyticsTitle: 'Per mission analytics',
     analyticsLoad: 'Load analytics',
     analyticsExport: 'Export CSV',
+    eventLogExport: 'Event log',
+    eventLogBusy: 'Preparing the log…',
+    eventLogDone: (n: number) => (n === 1 ? 'Downloaded 1 event' : `Downloaded ${n} events`),
+    eventLogTruncated: (n: number) => (n === 1 ? 'Downloaded the first event. The log is longer.' : `Downloaded the first ${n} events. The log is longer.`),
+    eventLogEmpty: 'No events in the log yet',
+    eventLogError: 'Could not download the log. Try again.',
     heatmapTitle: 'Movement heatmap',
     heatmapLoad: 'Load heatmap',
     heatmapEmpty: 'No location data for this run.',
@@ -5113,6 +5245,12 @@ const EN: typeof HE = {
     teamPausedBadge: 'Paused',
     letIn: 'Let them in (no GPS)',
     letInDone: ({ team }: { team: string }) => `The mission opened for ${team}.`,
+    arrivalPhotos: {
+      title: ({ n }: { n: number }) => (n === 1 ? 'A team sent a photo from the spot and is waiting to be let in' : `${n} teams sent a photo from the spot and are waiting to be let in`),
+      open: ({ team }: { team: string }) => `Open the photo from ${team}`,
+      alt: ({ team }: { team: string }) => `The photo ${team} sent from the spot`,
+      letIn: 'Let them in',
+    },
     teamRemovedBadge: 'Out of the game',
     removedTeamsShow: ({ n }: { n: number }) => `Taken out of the game (${n})`,
     removedTeamsHide: 'Hide the teams taken out',
@@ -5150,6 +5288,8 @@ const EN: typeof HE = {
     },
     // review-wait-alarm
     enableSound: 'Alert sounds are off. Click here to turn them on',
+    soundsOffLine: 'Alert sounds are off',
+    soundsOnAction: 'Turn on',
     reviewAlarm: ({ team, task, time, n }: { team: string; task: string; time: string; n: number }) =>
       n > 1 ? `${n} submissions are waiting for review. Oldest: ${team}, "${task}", ${time}` : `${team} has waited ${time} for a review of "${task}"`,
     reviewAlarmOpen: 'Review',
@@ -5293,6 +5433,7 @@ const EN: typeof HE = {
     teamSearchClear: 'Clear search',
     // team-dossier-and-search D3: everything about one team.
     openTeamAria: ({ team }: { team: string }) => `Open everything about ${team}`,
+    teamReadyChip: 'Ready',
     quickActions: {
       label: { broadcast: 'Message everyone', startTeams: 'Start all teams', refreshStandings: 'Refresh standings', photoQueue: 'Photos to review', adjustScore: 'Points for a team', findTeam: 'Find a team', callContact: 'Call HQ' },
       customise: 'Choose shortcuts',
@@ -5526,7 +5667,6 @@ const EN: typeof HE = {
       teams: ({ n }: { n: number }) => (n === 1 ? '1 team' : `${n} teams`),
       shareLinks: ({ n }: { n: number }) => (n === 1 ? '1 link' : `${n} links`),
       reports: ({ n }: { n: number }) => (n === 1 ? '1 report' : `${n} reports`),
-      panels: ({ n }: { n: number }) => (n === 1 ? '1 card' : `${n} cards`),
     },
     sectionEmptiedNotice: ({ section }: { section: string }) =>
       `The section you were on is empty now, so we moved you to "${section}".`,
@@ -5600,11 +5740,30 @@ const EN: typeof HE = {
     moreActions: 'All actions',
     moreActionsAria: ({ team }: { team: string }) => `All actions for ${team}`,
 
+    // ── The invite that leads a live run (change: creator-activation-funnel) ──
+    invite: {
+      codeLabel: 'Join code',
+      instruction: 'Send this code to your players. They join on their phone.',
+      shareWhatsApp: 'Share on WhatsApp',
+      copyLink: 'Copy link',
+      shareMessage: ({ code, link }: { code: string; link: string }) =>
+        `Come play with us! Join here: ${link} (code: ${code})`,
+      chip: ({ code }: { code: string }) => `Join code: ${code}`,
+      waitingTitle: 'Nobody has joined yet',
+      tryAlone: 'Try it alone',
+      tryAloneHint: 'Opens the game as a player, no sign up.',
+      tryAloneFailed: 'We could not open the game. Try again.',
+    },
+
     // ── A name, an explanation and an empty state per card (change: run-console-clarity) ──
     panel: {
       joinShare: {
         title: 'Access code',
         help: 'The code and link participants need in order to join this run.',
+      },
+      invite: {
+        title: 'Invite players',
+        help: 'The code players type, a QR to scan, and one tap sharing.',
       },
       startTeams: {
         title: 'Run controls',
@@ -5743,6 +5902,10 @@ const EN: typeof HE = {
     subtitle: 'A link that opens the game for reading. Whoever gets it sees every stage and mission, without the game being published to the gallery.',
     menuLabel: 'Share',
     createCta: 'Create a link',
+    // creator-activation-funnel: a share link shows the game, it does not start one.
+    nextStepExplain: 'This link shows the game, it does not start a run. To have friends play, launch a run and send them the join code.',
+    nextStepLaunch: 'Launch a run with a join code',
+    nextStepPlay: 'Try the game now',
     creating: 'Creating...',
     listTitle: 'Your links',
     empty: 'You have not created a link for this game yet.',
@@ -5788,6 +5951,9 @@ const EN: typeof HE = {
     readOnlyHelp: 'This is the game as its creator built it. Nothing here can be edited.',
     answersShown: 'This link also shows answers, hints and station codes.',
     notFoundTitle: 'This link is not active',
+    // creator-activation-funnel: a dead link still leads somewhere.
+    goneCreate: 'Create your own game',
+    goneSignUpAndCreate: 'Sign up and create your own game',
     notFound: 'This link does not exist, or it was removed. Ask the creator for a new one.',
     revoked: 'The creator turned this link off.',
     expired: 'This link has expired.',
@@ -5908,7 +6074,7 @@ const EN: typeof HE = {
     // "Stage {n}: {name}" / "Mission {n}: {name}", joined by the caller.
     breadcrumbStage: (n: number, name: string) => `Stage ${n}: ${name}`,
     breadcrumbMission: (n: number, name: string) => `Mission ${n}: ${name}`,
-    finalTag: 'final',
+    finalTag: 'finale',
     taskCount: (n: number) => (n === 1 ? '1 mission' : `${n} missions`),
     addStage: 'Add stage',
     untitledStage: 'Untitled stage',
@@ -5953,7 +6119,7 @@ const EN: typeof HE = {
     unhideTaskHelp: 'The mission will take part in future runs again.',
     taskHiddenBadge: 'Out of play',
     stageTitlePlaceholder: 'Stage name',
-    finalLabel: 'final',
+    finalLabel: 'Finale stage',
     stageSettings: 'Stage settings',
     stageSettingsAria: (n: number) => `Stage settings, ${n} active`,
     stageSettingsIntro: 'Fine tune this stage. Leave it all at the default if you like.',
@@ -6103,15 +6269,28 @@ const EN: typeof HE = {
     issueTaskNotCompletable: 'Mission has no answer or code',
     issueTaskNotPlaced: 'Mission has no point on the map',
     issueTaskNotNamed: 'Mission has no name',
+    issueTaskHasPlaceholder: 'Creator notes in [ ] are still in the text. Players would see them.',
+    issueShortLocatedLimit: 'Under 15 minutes for a mission with a place. Most of it goes on walking there.',
+    shortLocatedLimit: (title: string) => `"${title}" has under 15 minutes, and teams have to walk there too. Consider more time.`,
+    taskHasPlaceholder: (title: string) => `"${title}" still has creator notes in [ ]. Replace them with the real details.`,
     issueStageUnwinnable: 'Stage requires completing more missions than it can yield',
     issueGroup: {
       stageHasNoTask: (n: number) => (n === 1 ? '1 stage with no missions' : `${n} stages with no missions`),
       taskNotCompletable: (n: number) => (n === 1 ? '1 mission has no answer or code' : `${n} missions have no answer or code`),
       taskNotPlaced: (n: number) => (n === 1 ? '1 mission has no point on the map' : `${n} missions have no point on the map`),
       taskNotNamed: (n: number) => (n === 1 ? '1 mission has no name' : `${n} missions have no name`),
+      taskHasPlaceholder: (n: number) => (n === 1 ? '1 mission still has creator notes in brackets' : `${n} missions still have creator notes in brackets`),
+      shortLocatedLimit: (n: number) => (n === 1 ? '1 located mission has under 15 minutes' : `${n} located missions have under 15 minutes`),
       stageUnwinnable: (n: number) => (n === 1 ? '1 stage requires more missions than it can yield' : `${n} stages require more missions than they can yield`),
     },
     issueGroupHint: 'Tap to open the first one',
+    // launch-checks, revised 14.12: a "[placeholder]" warns before launch, it never blocks.
+    readinessWarningsTitle: 'Worth checking before launch',
+    placeholderWarnTitle: 'Notes in brackets are still there',
+    placeholderWarnBody: (n: number, title: string) => (n === 1
+      ? `"${title}" still has creator notes in [ ], and players will see them as written. Launch anyway?`
+      : `${n} missions still have creator notes in [ ], and players will see them as written. Launch anyway?`),
+    placeholderWarnCta: 'Launch anyway',
     launchBlockedSeeReadiness: 'Some things need fixing before launch. Open launch readiness at the top of the screen to see them all.',
     testDriveNotReadyBody: (n: number) => n === 1
       ? 'This game is not finished yet. One item still needs attention, so that part will not work properly in the rehearsal.'
@@ -6296,7 +6475,7 @@ const EN: typeof HE = {
     typeStation: 'Station',
     typeStationDesc: 'Players find and enter a secret code on site.',
     typeStationShort: 'Secret code',
-    typePhoto: 'Media',
+    typePhoto: 'Photo',
     typePhotoDesc: 'Teams submit a photo, audio recording or video, auto or staff approved.',
     typePhotoShort: 'Photo / audio / video',
     typeQuiz: 'Quiz',
@@ -6402,7 +6581,7 @@ const EN: typeof HE = {
     pinnedFirstLabel: 'Priority in the mission library',
     pinnedFirstHint: 'This game’s missions show up first in every creator’s mission library, ahead of more popular ones.',
     // Group the four feature toggles under one collapsed section (change: builder-settings-grouping).
-    featuresSection: 'Game features',
+    featuresSection: 'Options during the game',
     featuresOnBadge: (n: number) => `${n} on`,
     instructionsSectionTitle: 'How to play',
     instructionsHint: 'A short primer shown to players before the game starts and behind a "How to play" button during the game. Optional.',
@@ -6433,7 +6612,7 @@ const EN: typeof HE = {
     storyIntroBodyHe: 'Intro text (Hebrew)',
     storyOutroBodyEn: 'Outro text (English)',
     storyOutroBodyHe: 'Outro text (Hebrew)',
-    advScoring: 'Advanced scoring settings',
+    advScoring: 'How points are counted',
     scoringPreset: 'Scoring preset',
     wrongAnswerCost: 'Cost of a wrong answer',
     wrongAnswerCostHint: 'With no cost, guessing every option is the cheapest way to solve a quiz. Choose what a wrong answer should cost.',
@@ -6448,7 +6627,7 @@ const EN: typeof HE = {
       fixed_points_speed: { name: 'Points + Speed Bonus', desc: 'Each mission earns its fixed point value. When the results are published, faster teams get a small bonus, up to 10% of their points (once at least 4 teams finished).' },
       smart_weighted: { name: 'Smart Score', desc: 'Score based on mission difficulty and how fast each mission was completed relative to its estimate. Harder missions are worth more.' },
     },
-    advRegistration: 'Advanced registration fields',
+    advRegistration: 'What players are asked when joining',
     regNameNote: '"Name" (per member) is always required.',
     regAddField: 'Add field',
     regRequired: 'req',
@@ -6502,6 +6681,17 @@ const EN: typeof HE = {
     saveFailedBanner: 'Your latest changes were not saved',
     saveFailedRetry:  'Try saving again',
     saveNow: 'Save',
+    readinessPill: (n: number) => (n === 1 ? '1 thing to fix' : `${n} things to fix`),
+    readinessReadyPill: 'Ready to launch',
+    quickSetupChip: (n: number) => (n === 1 ? '1 setup field' : `${n} setup fields`),
+    quickSetupChipDone: 'Setup complete',
+    headerMoreLabel: 'More',
+    finalStageHint: 'When a team finishes this stage, its game ends and the finish screen appears.',
+    stageMenuAria: 'Stage actions',
+    noRouteLocationless: 'No mission in this game has a map location, so there is no route to show. It can be played from anywhere.',
+    settingsGroupAbout: 'About the game',
+    settingsGroupRules: 'Rules and joining',
+    settingsAdvancedGroup: 'Advanced',
     pastRuns: 'Past runs',
     pastRunsHint: 'See how earlier groups did with these missions',
     saveNowHint: 'Save the game right now, whatever state it is in',
@@ -6520,6 +6710,15 @@ const EN: typeof HE = {
     difficultyOutOfTen: (n: number) => `Difficulty ${n}/10`,
     difficultyAriaLabel: (n: number) => `Difficulty ${n} of 10`,
     estimatedMinutesTitle: 'Estimated minutes',
+    difficultyWord: (n: number) => (n <= 3 ? 'Easy' : n <= 6 ? 'Medium' : 'Hard'),
+    typePickerMore: 'More kinds',
+    typePickerLess: 'Fewer kinds',
+    loadSampleActive: 'Fill with a sample',
+    markCorrectAria: (n: number) => `Answer ${n} is correct`,
+    stepLocationShort: 'Location',
+    stepDetailsShort: 'Details',
+    stepExecutionShort: 'Execution',
+    mapZoomInToPlace: 'Zoom in to choose a point',
     minutesTile: (n: number) => `${n} min`,
     pointsTitle: 'Points',
     libraryTitle: 'Insert from mission library',
@@ -6782,7 +6981,7 @@ const EN: typeof HE = {
     welcomeTitle: 'Want to build it together, step by step?',
     welcomeBody: (n: number) => (n === 1 ? 'There is 1 small thing left to finish. We\'ll walk you to it, and show you exactly where to click.' : `There are ${n} small things left to finish. We'll walk you to each one, and show you exactly where to click.`),
     welcomeCta: "Let's get started",
-    welcomeSkip: "I'll do it myself",
+    welcomeSkip: "We'll manage on our own",
 
     // ── Transition card: shown BEFORE touching a field, never inside one ──
     introEyebrow: (n: number, total: number) => `${n} of ${total}`,

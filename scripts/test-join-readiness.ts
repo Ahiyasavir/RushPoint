@@ -89,6 +89,13 @@ console.log('\n[join readiness] the verdict is total');
     'a missing emptyFieldIds array is treated as nothing missing');
 }
 
+console.log('\n[join readiness] a team name that is only a number (jaffa-race-fixes)');
+{
+  const v = joinReadiness({ ...base, isSolo: false, members: ['a'], teamName: 'מספר אחד', emptyFieldIds: [] });
+  ok(!v.ready && v.reason === 'numberOnlyName' && v.focusId === 'teamName', 'it is refused, with its own reason, on the name field');
+  ok(joinReadiness({ ...base, isSolo: true, members: ['a'], teamName: '7', emptyFieldIds: [] }).ready, 'a solo player has no team name to refuse');
+}
+
 console.log('\n[join readiness] no duplicate ids reach the highlight set');
 {
   const v = joinReadiness({ ...base, emptyFieldIds: ['phone', 'phone', 'teamName'] });

@@ -212,6 +212,12 @@ service cloud.firestore {
             allow read:  if isOwner(uid);
             allow write: if false;
           }
+          // Per run event log (run-event-log): what players typed, why an arrival failed.
+          // Owner read only; written by the Admin SDK only (a phone goes through logRunEvents).
+          match /events/{eventId} {
+            allow read:  if isOwner(uid);
+            allow write: if false;
+          }
           // A staff member may read their OWN code (staff-capabilities): the console listens to it
           // to notice an edit. It holds the PIN, which that person already typed.
           match /staffInvites/{docId} {

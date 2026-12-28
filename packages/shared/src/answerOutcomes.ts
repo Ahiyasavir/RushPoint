@@ -7,6 +7,8 @@
 // SERVER-SECRET: accepted texts and points never reach a player (the participant sanitizer
 // derives only button labels). Pure and total: garbage in is "unmatched", never a throw.
 
+import { normalizeAnswerText } from './answerText';
+
 export interface AnswerOutcome {
   /** Stable, for the report and the answer log. */
   id: string;
@@ -45,7 +47,9 @@ export const UNMATCHED_OUTCOME_ID = 'unmatched';
  * whitespace, and strip Hebrew niqqud and cantillation (U+0591-U+05C7) so "זַעְתָּר" is "זעתר".
  */
 export function normalizeOutcomeText(raw: string): string {
-  return raw.replace(/[֑-ׇ]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+  // lenient-answers: the one shared normalization (punctuation and final letters too). A text
+  // made only of symbols keeps the old form, so such an outcome can still be matched at all.
+  return normalizeAnswerText(raw) || raw.replace(/[֑-ׇ]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function acceptsOf(o: AnswerOutcome): string[] {

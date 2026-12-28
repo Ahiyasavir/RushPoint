@@ -393,7 +393,7 @@ function assertTaskPayloadAllowlisted(label, task) {
 // attention signals are asserted PRESENT separately below, because an allowlist
 // alone cannot catch a field being silently dropped.
 const ALLOWED_RUN_TEAM_ROW_KEYS = new Set([
-  'id', 'displayName', 'memberNames', 'memberCount', 'status', 'score',
+  'id', 'displayName', 'teamNumber', 'ready', 'memberNames', 'memberCount', 'status', 'score',
   'bonusPenalty', 'completedStages', 'pendingReviews', 'activeStageOrder',
   'finished', 'launched', 'startedAt', 'finishedAt', 'outOfBounds',
   // run-console-attention: three freshness/attention clocks. None is a position
@@ -536,8 +536,12 @@ function assertAllFinite(label, payload) {
 function assertScoreConservation(label, team) {
   const tasks = (team?.stages ?? []).flatMap((s) => s.tasks ?? []);
   const sum = tasks.reduce((a, t) => a + (t.earnedScore ?? 0), 0);
-  check(`${label}: Σ task earnedScore == team.score`, sum === team?.score,
-    `sum=${sum} score=${team?.score}`);
+  // 14.12 (race 10.12 follow up): the phone's score is the BOARD's points, Σ earned minus
+  // bonusPenalty (hints charged, bonuses granted), so the header and the finish screen agree.
+  const bp = Number.isFinite(team?.bonusPenalty) ? team.bonusPenalty : 0;
+  check(`${label}: team.score == Σ task earnedScore − bonusPenalty (the board's points)`,
+    Math.max(0, sum - bp) === team?.score,
+    `sum=${sum} bonusPenalty=${bp} score=${team?.score}`);
   const badBreakdown = tasks.filter(
     (t) => t.status === 'completed' && t.scoreBreakdown && t.scoreBreakdown.total !== t.earnedScore,
   );
@@ -868,6 +872,15 @@ async function main() {
   check('claimController restores control to the founding device',
     state?.myRole === 'controller' && state?.team?.controllerUid === playerCred.user.uid,
     state?.team?.controllerUid);
+  {
+    // run-event-log: hand-overs of the answering phone are on the record (debrief מ13).
+    const evs = await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`);
+    check('run-event-log: a transfer is logged as controller.transferred (from, to)',
+      evs.some((e) => e.type === 'controller.transferred' && e.data?.fromUid === playerCred.user.uid && e.data?.toUid === device2Cred.user.uid),
+      JSON.stringify(evs.filter((e) => e.type.startsWith('controller.')).map((e) => [e.type, e.data])));
+    check('run-event-log: a claim is logged as controller.claimed (from)',
+      evs.some((e) => e.type === 'controller.claimed' && e.deviceUid === playerCred.user.uid && e.data?.fromUid === device2Cred.user.uid));
+  }
 
   // ── 7. Wrong code is rejected, correct code advances ────────────────────────
   let wrongRejected = false;
@@ -880,6 +893,33 @@ async function main() {
     wrongRejected = /incorrect code/i.test(e.message);
   }
   check('verifyStationCode rejects a wrong code', wrongRejected);
+
+  // lenient-answers (race 10.12, 38 of 41 refused): a code one letter off is refused with a
+  // near-miss detail that names the word, never the code itself.
+  let nearMissDetail = null;
+  try {
+    await player.call('verifyStationCode', {
+      ownerUid: creatorCred.user.uid, gameId, runId,
+      teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: 'ZIOM',
+    });
+  } catch (e) {
+    nearMissDetail = e.details?.nearMiss ?? null;
+  }
+  check('lenient-answers: a code one letter off is refused with details.nearMiss {word, index 1}',
+    nearMissDetail?.kind === 'word' && nearMissDetail?.index === 1, JSON.stringify(nearMissDetail));
+
+  // run-event-log (race 10.12 debrief מ15): the wrong code is in the run's event log, with what was
+  // typed and how it was compared, and NO event carries the station's secret.
+  const eventsPath = `users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`;
+  const evWrong = (await creator.getColAt(eventsPath))
+    .filter((e) => e.type === 'answer.wrong' && e.taskId === CODE_TASK_ID);
+  check('run-event-log: a wrong station code is logged with typed + normalized + nearMiss',
+    evWrong.some((e) => e.data?.typed === 'ZIOM' && e.data?.normalized === 'ziom' && e.data?.nearMiss === 'word'
+      && e.teamId === playerCred.user.uid && e.source === 'server' && typeof e.at === 'string'),
+    JSON.stringify(evWrong.map((e) => e.data)));
+  let eventsDenied = false;
+  try { await player.getColAt(eventsPath); } catch { eventsDenied = true; }
+  check('run-event-log: a participant cannot read the event log', eventsDenied);
 
   // [anti-cheat row 38] a participant may NOT act on another team — a payload
   // teamId that isn't the caller is rejected with permission-denied (IDOR fix).
@@ -927,9 +967,19 @@ async function main() {
 
   const verifyRes = await player.call('verifyStationCode', {
     ownerUid: creatorCred.user.uid, gameId, runId,
-    teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: 'zion', // case-insensitive
+    // lenient-answers: case, spacing and punctuation do not decide (the key is 'ZION').
+    teamId: playerCred.user.uid, taskId: CODE_TASK_ID, code: '  zion! ',
   });
-  check('verifyStationCode accepts the correct code', verifyRes?.verified === true);
+  check('verifyStationCode accepts the correct code (case, spaces and "!" ignored)', verifyRes?.verified === true);
+  {
+    const evs = await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`);
+    check('run-event-log: the right code is logged as answer.right',
+      evs.some((e) => e.type === 'answer.right' && e.taskId === CODE_TASK_ID && e.data?.normalized === 'zion'));
+    // Every logged answer here was typed by the player; none is the key itself, and no event has
+    // a field holding the secret under another name.
+    check('run-event-log: no event carries a secretCode field',
+      evs.every((e) => !JSON.stringify(e).includes('secretCode')), JSON.stringify(evs.map((e) => Object.keys(e.data ?? {}))));
+  }
 
   // ── 8. Stage 1 done → stage 2 should unlock ─────────────────────────────────
   state = await player.call('getMyTeamState', { code: accessCode });
@@ -1184,6 +1234,19 @@ async function main() {
       });
     } catch (e) { viewerCode = e?.message ?? ''; }
     check('a viewing phone still cannot ANSWER (answers stay on one phone)', /not-controller/.test(viewerCode ?? ''), viewerCode);
+    // any-phone-arrives (race 10.12 debrief #5, מ3): arrival is a non scoring latch, so a viewing
+    // phone may prove it. A team whose answering phone lost GPS was stuck at the door on 10.12.
+    let viewerArrival = null;
+    try {
+      viewerArrival = await device2.call('reportArrival', {
+        ownerUid: creatorCred.user.uid, gameId, runId, taskId: PHOTO_TASK_ID, lat: 31.7767, lng: 35.2345, accuracyMeters: 8,
+      });
+    } catch (e) { viewerArrival = { error: `${e?.code} ${e?.message}` }; }
+    check('any-phone-arrives: a viewing phone may report arrival (no not-controller refusal)',
+      !/not-controller/.test(viewerArrival?.error ?? ''), JSON.stringify(viewerArrival));
+    check('run-event-log: the refused viewing phone is logged as controller.rejected',
+      (await creator.getColAt(`users/${creatorCred.user.uid}/games/${gameId}/runs/${runId}/events`))
+        .some((e) => e.type === 'controller.rejected' && e.deviceUid === device2Cred.user.uid && e.teamId === playerCred.user.uid));
     let strangerSubmit = null;
     try {
       await stranger.call('submitStationPhoto', {
@@ -2009,6 +2072,15 @@ async function main() {
   const afterAgain = await player3.call('getMyTeamState', { code: c3 });
   check('bonusPenalty unchanged after re-request', afterAgain?.team?.bonusPenalty === 30, String(afterAgain?.team?.bonusPenalty));
 
+  // 14.12 (race 10.12 follow up): solve it, then the phone's own score must be the board's
+  // points, earned MINUS the hint, never the bare earned sum (which the finish screen undercut).
+  await player3.call('verifyStationCode', { ownerUid: creatorCred.user.uid, gameId: g3, runId: r3, taskId: 'h-1', code: 'OLIVE' });
+  const solved = await player3.call('getMyTeamState', { code: c3 });
+  const earnedH = (solved?.team?.stages ?? []).flatMap((s) => s.tasks ?? []).reduce((a, t) => a + (t.earnedScore ?? 0), 0);
+  check('after solving, the phone shows earned minus the paid hint (the board\'s points)',
+    earnedH > 30 && solved?.team?.score === earnedH - 30,
+    JSON.stringify({ earned: earnedH, score: solved?.team?.score }));
+
   }); // scenario: paid hints
 
   await scenario('wrong answers cost (escalate, cap, cooldown, replay, preset)', async () => {
@@ -2151,6 +2223,49 @@ async function main() {
   // A correct answer after all that still completes the task.
   const wbCorrect = await pWB.call('submitTaskAnswer', { ...wbCtx, taskId: 'wb-1', answer: 'olive' });
   check('the correct answer after six wrong ones still completes the task', wbCorrect?.correct === true, JSON.stringify(wbCorrect));
+  {
+    // run-event-log: quiz answers are on the record too, with what was typed and how it compared.
+    const evs = await creator.getColAt(`users/${ownerUid}/games/${gWB}/runs/${rWB}/events`);
+    const wrong = evs.filter((e) => e.type === 'answer.wrong' && e.taskId === 'wb-1');
+    check('run-event-log: every wrong quiz answer is logged (typed, callable)',
+      wrong.length === 6 && wrong.every((e) => e.data?.callable === 'submitTaskAnswer') && wrong.some((e) => e.data?.typed === 'g3'),
+      JSON.stringify(wrong.map((e) => e.data)));
+    check('run-event-log: the right quiz answer is logged',
+      evs.some((e) => e.type === 'answer.right' && e.taskId === 'wb-1' && e.data?.normalized === 'olive'));
+
+    // logRunEvents: a phone may add client.* diagnostics, never a server verdict.
+    const logged = await pWB.call('logRunEvents', { ...wbCtx, events: [
+      { type: 'client.gps', data: { error: 'denied', clientAt: '2026-12-14T10:00:00Z', secret: 'x' } },
+      { type: 'answer.right', taskId: 'wb-1', data: { typed: 'forged' } },
+    ] });
+    check('logRunEvents: client events are stored, forged server types are dropped',
+      logged?.stored === 1 && logged?.dropped === 1, JSON.stringify(logged));
+    const evs2 = await creator.getColAt(`users/${ownerUid}/games/${gWB}/runs/${rWB}/events`);
+    const gps = evs2.find((e) => e.type === 'client.gps');
+    check('logRunEvents: the stored event is source=client, keyed to the caller\'s team, unknown keys dropped',
+      gps?.source === 'client' && gps?.data?.error === 'denied' && gps?.data?.secret === undefined && typeof gps?.teamId === 'string',
+      JSON.stringify(gps));
+    check('logRunEvents: no forged answer.right reached the log',
+      !evs2.some((e) => e.data?.typed === 'forged'));
+    const strangerLog = makeParty('eventLogStranger');
+    await signInAnonymously(strangerLog.auth);
+    await expectError('logRunEvents: a stranger to the run cannot write to its log',
+      strangerLog.call('logRunEvents', { ...wbCtx, events: [{ type: 'client.gps', data: {} }] }),
+      { codeIn: ['functions/permission-denied', 'functions/not-found'] });
+    await expectError('logRunEvents: a batch over the cap is refused',
+      pWB.call('logRunEvents', { ...wbCtx, events: Array.from({ length: 51 }, () => ({ type: 'client.gps', data: {} })) }),
+      { codeIn: ['functions/invalid-argument'] });
+
+    // exportRunEvents: the organizer downloads the log as CSV; a player cannot.
+    const exp = await creator.call('exportRunEvents', { gameId: gWB, runId: rWB });
+    check('exportRunEvents: the owner gets a CSV with a header and every event',
+      typeof exp?.csv === 'string' && exp.csv.includes('answer.wrong') && exp.csv.includes('client.gps')
+      && exp.count === evs2.length && exp.truncated === false && exp.counts?.['answer.wrong'] === 6,
+      JSON.stringify({ count: exp?.count, truncated: exp?.truncated, counts: exp?.counts }));
+    await expectError('exportRunEvents: a participant cannot export the log',
+      pWB.call('exportRunEvents', { gameId: gWB, runId: rWB, ownerUid }),
+      { codeIn: ['functions/permission-denied'] });
+  }
 
   // The penalty must be visible identically on the live and the final board, and
   // must not break the ranking oracle (it rides bonusPenalty, never buildRankings).
@@ -3019,19 +3134,28 @@ async function main() {
   const uidB = svB.auth.currentUser.uid;
 
   // Sanitized payload: surveyChoices present, allowlist green.
+  // routing-spread: the two survey tasks tie, so which one a team gets first is not fixed, and only
+  // the ASSIGNED task ships and can be completed. Hand each team the one this scenario reads.
+  await handTo(creator, CTX, uidA, 'sv-choice');
+  await handTo(creator, CTX, uidB, 'sv-text');
   const stateA0 = await svA.call('getMyTeamState', { code: cS });
-  const choiceTask = stateA0?.activeStageTasks?.find((t) => t.id === 'sv-choice');
+  const stateB0 = await svB.call('getMyTeamState', { code: cS });
+  const choiceTask = [...(stateA0?.activeStageTasks ?? []), ...(stateB0?.activeStageTasks ?? [])]
+    .find((t) => t.id === 'sv-choice');
   check('survey choice task exposes surveyChoices to the participant',
     Array.isArray(choiceTask?.surveyChoices) && choiceTask.surveyChoices.length === 3, JSON.stringify(choiceTask?.surveyChoices));
   assertTaskPayloadAllowlisted('sanitizer(survey)', choiceTask);
-  const textTask = stateA0?.activeStageTasks?.find((t) => t.id === 'sv-text');
+  const textTask = stateB0?.activeStageTasks?.find((t) => t.id === 'sv-text');
   check('free-text survey task carries no surveyChoices', textTask?.surveyChoices === undefined, JSON.stringify(textTask?.surveyChoices));
 
   // Team A picks C1, Team B picks C2; both send free-text.
   const rA1 = await svA.call('submitTaskAnswer', { ...CTX, taskId: 'sv-choice', answer: C1 });
   check('choice survey completes correct for team A', rA1?.correct === true, JSON.stringify(rA1));
+  await handTo(creator, CTX, uidB, 'sv-choice');
   const rB1 = await svB.call('submitTaskAnswer', { ...CTX, taskId: 'sv-choice', answer: C2 });
   check('choice survey completes correct for team B', rB1?.correct === true, JSON.stringify(rB1));
+  await handTo(creator, CTX, uidA, 'sv-text'); // no-op when routing already moved it there
+  await handTo(creator, CTX, uidB, 'sv-text');
   await svA.call('submitTaskAnswer', { ...CTX, taskId: 'sv-text', answer: '  We loved the fountain!  ' });
   await svB.call('submitTaskAnswer', { ...CTX, taskId: 'sv-text', answer: 'Best day ever' });
 
@@ -4427,6 +4551,8 @@ async function main() {
     const xs0 = await pX.call('getMyTeamState', { code: cX });
     for (const t of xs0?.activeStageTasks ?? []) assertTaskPayloadAllowlisted('exclusive: task payload', t);
 
+    // All three tie, so which one routing hands out is not fixed (routing-spread).
+    await handTo(creator, CX, pX.auth.currentUser.uid, 'x-a');
     await pX.call('completeTask', { ...CX, taskId: 'x-a' });
 
     // The losing sibling is SKIPPED (never failed), so it counts as terminal.
@@ -4446,6 +4572,7 @@ async function main() {
       lateThrew === null, lateThrew ? `${lateThrew.code}: ${lateThrew.message}` : 'no-op');
 
     // The team can still finish: 1 completed + 1 skipped + C reaches the ceiling.
+    await handTo(creator, CX, pX.auth.currentUser.uid, 'x-c');
     await pX.call('completeTask', { ...CX, taskId: 'x-c' });
     const xs2 = await pX.call('getMyTeamState', { code: cX });
     check('exclusive: team finishes despite the retired sibling (not stranded)',
@@ -4555,7 +4682,7 @@ async function main() {
   }); // scenario: video mission duration range
 
   await scenario('task expiry (timed close + in-flight auto-skip)', async () => {
-    // A 2-task stage where E expires 12s after launch (fractional minutes are
+    // A 2-task stage where E expires 30s after launch (fractional minutes are
     // honored exactly so tests don't wait whole minutes; the window still leaves
     // room for the join/start round-trips — launchedAt is set at launchRun). E is
     // at the team's location so routing picks it first; F is far away with a
@@ -4571,10 +4698,13 @@ async function main() {
         { id: 'xs0', order: 0, title: 'Pop-up stations', isFinal: true, tasks: [
           { id: 'x-e', title: 'Flash bonus', type: 'field', triggerMode: 'instant',
             coordinates: { lat: 0, lng: 0 }, difficulty: 2, estimatedMinutes: 1, pointValue: 50, maxConcurrentTeams: 9,
-            expiresAfterMinutes: 0.2 }, // 12s
+            expiresAfterMinutes: 0.5 }, // 30s
+          // routing-spread: startTeams routes with no fix, so two open stations tie and the per
+          // team tie break may hand out either. x-f opens 15 s after launch, so at the start only
+          // the flash task is open, and x-f is there to route to once the flash window closes.
           { id: 'x-f', title: 'Steady station', type: 'field', triggerMode: 'instant',
             coordinates: { lat: 1, lng: 1 }, difficulty: 2, estimatedMinutes: 1, pointValue: 50, maxConcurrentTeams: 9,
-            expiresAfterMinutes: 120 },
+            releaseAfterMinutes: 0.25, expiresAfterMinutes: 120 },
         ] },
       ],
     });
@@ -4595,7 +4725,12 @@ async function main() {
     // assertion reads x-e (the assigned flash task) instead of the unassigned x-f.
     // Same contract: expiresAfterMinutes reaches the client for the countdown UI.
     const fTask = s0?.activeStageTasks?.find((t) => t.id === 'x-e');
-    check('expiry: expiresAfterMinutes survives the sanitizer', fTask?.expiresAfterMinutes === 0.2, fTask?.expiresAfterMinutes);
+    check('expiry: expiresAfterMinutes survives the sanitizer', fTask?.expiresAfterMinutes === 0.5, fTask?.expiresAfterMinutes);
+    // expiry-countdown-from-server (race 10.12 debrief מ2): the window ships as a DURATION on the
+    // server's clock, so a phone with a drifted clock shows the same countdown as every other.
+    check('expiry: activeTaskExpiresInMs is a duration within the 30 s window',
+      typeof s0?.activeTaskExpiresInMs === 'number' && s0.activeTaskExpiresInMs > 0 && s0.activeTaskExpiresInMs <= 30_000,
+      s0?.activeTaskExpiresInMs);
     check('expiry: the unassigned sibling task is absent from the payload',
       s0?.activeStageTasks?.find((t) => t.id === 'x-f') === undefined,
       JSON.stringify((s0?.activeStageTasks ?? []).map((t) => t.id)));
@@ -4604,7 +4739,7 @@ async function main() {
     // Let the flash window close (server clock decides, not the client). Wait
     // relative to the run's actual launchedAt, not a blind sleep.
     const launchedMs = Date.parse((await creator.getDocAt(`users/${OWNER}/games/${gX}/runs/${rX}`)).data?.launchedAt);
-    const closeAt = launchedMs + 0.2 * 60_000 + 500; // +0.5s server-clock margin
+    const closeAt = launchedMs + 0.5 * 60_000 + 500; // +0.5s server-clock margin
     if (Date.now() < closeAt) await new Promise((r) => setTimeout(r, closeAt - Date.now()));
 
     // A closed task cannot be completed even by a direct call.
@@ -7518,8 +7653,11 @@ async function main() {
     //    completeTask AGAIN with identical args (as a client would after a lost
     //    response) — the already-completed guard should make this a pure no-op:
     //    no second release, no second (extra) assignment.
-    const cDone = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, lat: 31.78, lng: 35.21 });
-    const cRetry = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, lat: 31.78, lng: 35.21 });
+    // routing-spread: startTeams routes with no fix, so the two stations tie and the per team tie
+    // break may hand out either one. Complete it standing at the station that was really assigned.
+    const at = first.taskId === 'rt-b' ? { lat: 31.79, lng: 35.22 } : { lat: 31.78, lng: 35.21 };
+    const cDone = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, ...at });
+    const cRetry = await retrier.call('completeTask', { taskId: first.taskId, ownerUid: OWNER, gameId: rg, runId: rr, code: rc, ...at });
     check('retry completeTask: duplicate call is a no-op (no nextTaskId)',
       cRetry?.nextTaskId == null, JSON.stringify({ cDone, cRetry }));
     // WO-3: the no-op replay is now OBSERVABLE — a duplicate returns already:true
@@ -7742,6 +7880,7 @@ async function main() {
 
     // Positive control: once stage 1 is active, grading works normally again.
     await p.call('completeTask', { ...CS, taskId: 'or-warm' }); // completes stage 0 → stage 1 active
+    await handTo(creator, CS, p.auth.currentUser.uid, 'or-quiz'); // tied tasks: hand it the quiz
     const wrongNow = await grab(p.call('submitTaskAnswer', { ...CS, taskId: 'or-quiz', answer: 'nope' }));
     const rightNow = await grab(p.call('submitTaskAnswer', { ...CS, taskId: 'or-quiz', answer: '42' }));
     check('WO-2 positive control: active-stage wrong quiz returns {correct:false}',
@@ -10145,6 +10284,76 @@ async function main() {
   // moment its clock stands still, the console's row says it is waiting, and when the station
   // frees the wait is settled and comes off its time on the board. A team that never waited
   // carries nothing.
+  // launch-checks (race 10.12 debrief #9), revised 14.12 by Ahiya: a "[placeholder]" left in a mission
+  // is a WARNING in the Builder and the Dashboard, never a server refusal. A creator who means the
+  // brackets can launch, so launchRun must accept the game as written.
+  await scenario('launch-checks: a game with a [placeholder] still launches (warning only)', async () => {
+    const { gameId: pg } = await creator.call('createGame', { title: 'Placeholder Game', mode: 'individual' });
+    await creator.call('updateGame', { gameId: pg, stages: [{ id: 'ph-s', order: 0, title: 'S', isFinal: true, tasks: [
+      { id: 'ph-t', title: 'Find the sign', type: 'self_report', description: 'Walk to [street name] and look up', locationless: true,
+        difficulty: 1, estimatedMinutes: 5, pointValue: 10 },
+    ] }] });
+    let res = null, err = null;
+    try { res = await creator.call('launchRun', { gameId: pg }); } catch (e) { err = e; }
+    check('launch-checks: launchRun accepts a game with a placeholder', typeof res?.runId === 'string',
+      JSON.stringify({ code: err?.code, message: err?.message }));
+  });
+
+  // photo-instead-of-gps (race 10.12 debrief #8) + gps-preflight (#7). A team at the right door with
+  // no usable GPS sends a photo of the spot; the organizer sees it and lets them in. The request opens
+  // nothing by itself. And the waiting screen learns whether the game uses location at all.
+  await scenario('photo arrival: a photo from the spot asks the organizer to let the team in', async () => {
+    const OWNER = creatorCred.user.uid;
+    const SPOT = { lat: 31.7800, lng: 35.2100 };
+    const PHOTO = (path) =>
+      `http://127.0.0.1:${EMU.storage}/v0/b/rushpoint-pwa-7daaa.appspot.com/o/${encodeURIComponent(path)}?alt=media&token=e2e-token`;
+    const { gameId: pg } = await creator.call('createGame', { title: 'Photo Arrival Game', mode: 'individual' });
+    await creator.call('updateGame', { gameId: pg, scoringPreset: 'fixed_points_speed', stages: [
+      { id: 'pa-s', order: 0, title: 'S', isFinal: true, tasks: [
+        { id: 'pa-q', title: 'At the gate', type: 'quiz', choices: ['Yes', 'No'], answers: ['Yes'], coordinates: { ...SPOT },
+          geofenceRadiusMeters: 40, difficulty: 1, estimatedMinutes: 2, pointValue: 20, maxConcurrentTeams: 50 },
+      ] },
+    ] });
+    const { runId: pr, accessCode: pc } = await creator.call('launchRun', { gameId: pg });
+    const P = { ownerUid: OWNER, gameId: pg, runId: pr };
+    const pp = makeParty('photoArrival');
+    const ppUid = (await signInAnonymously(pp.auth)).user.uid;
+    await pp.call('joinRun', { code: pc, displayName: 'Indoors Team' });
+    const waiting = await pp.call('getMyTeamState', P);
+    check('gps-preflight: a game with a pinned mission says it uses location', waiting?.game?.usesLocation === true, JSON.stringify(waiting?.game?.usesLocation));
+    const own = PHOTO(`runs/${pr}/teams/${ppUid}/arrival-pa-q.jpg`);
+    await expectError('photo arrival: refused before the team holds that mission',
+      pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: own }), { codeIn: ['functions/failed-precondition'] });
+    await creator.call('startTeams', { gameId: pg, runId: pr });
+    const rec = async () => ((await creator.getDocAt(`users/${OWNER}/games/${pg}/runs/${pr}/teams/${ppUid}`)).data?.stages ?? [])
+      .flatMap((s) => s.tasks ?? []).find((r) => r.taskId === 'pa-q');
+    await expectError('photo arrival: a photo from someone else\'s folder is refused',
+      pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: PHOTO(`runs/${pr}/teams/SOMEONE_ELSE/x.jpg`) }),
+      { codeIn: ['functions/invalid-argument'] });
+    const sent = await pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: own });
+    const r1 = await rec();
+    check('photo arrival: the request is recorded on the mission for the organizer', sent?.ok === true && r1?.arrivalPhoto?.url === own && typeof r1?.arrivalPhoto?.at === 'string', JSON.stringify({ sent, r1 }));
+    check('photo arrival: the request alone opens nothing', r1?.arrivedAt == null);
+    await creator.call('markTeamArrived', { ...P, teamId: ppUid, taskId: 'pa-q', reason: 'photo' });
+    const r2 = await rec();
+    check('photo arrival: the organizer lets them in', typeof r2?.arrivedAt === 'string' && r2?.arrivalByOperator != null);
+    const again = await pp.call('requestArrivalByPhoto', { ...P, taskId: 'pa-q', photoUrl: own });
+    check('photo arrival: once in, another photo changes nothing', again?.ok === true && again?.alreadyArrived === true, JSON.stringify(again));
+    const ev = await creator.call('exportRunEvents', P);
+    check('photo arrival: the event log records the photo request', String(ev?.csv ?? '').includes('arrival.photo'));
+
+    const { gameId: lg } = await creator.call('createGame', { title: 'Indoor Only', mode: 'individual' });
+    await creator.call('updateGame', { gameId: lg, stages: [{ id: 'l-s', order: 0, title: 'S', isFinal: true, tasks: [
+      { id: 'l-t', title: 'Anywhere', type: 'self_report', locationless: true, difficulty: 1, estimatedMinutes: 2, pointValue: 5 },
+    ] }] });
+    const { runId: lr, accessCode: lc } = await creator.call('launchRun', { gameId: lg });
+    const lp = makeParty('noGpsGame');
+    await signInAnonymously(lp.auth);
+    await lp.call('joinRun', { code: lc, displayName: 'Living Room' });
+    const ls = await lp.call('getMyTeamState', { ownerUid: OWNER, gameId: lg, runId: lr });
+    check('gps-preflight: a game with no places says it does not use location', ls?.game?.usesLocation === false, JSON.stringify(ls?.game?.usesLocation));
+  });
+
   await scenario('station wait: a full station stops the waiting team\'s clock', async () => {
     const OWNER = creatorCred.user.uid;
     const { gameId: gw } = await creator.call('createGame', { title: 'Station Wait', mode: 'individual' });
@@ -10175,6 +10384,11 @@ async function main() {
 
     const full = await waiter.call('requestNextTask', { code: cw });
     check('the second team is told every station is full', full?.reason === 'stationsFull', JSON.stringify(full));
+    {
+      const evs = await creator.getColAt(`users/${OWNER}/games/${gw}/runs/${rw}/events`);
+      check('run-event-log: the start of a station wait is logged as routing.waiting',
+        evs.filter((e) => e.type === 'routing.waiting' && e.teamId === waiterUid).length === 1, JSON.stringify(evs.map((e) => e.type)));
+    }
     const waiting = await waiter.call('getMyTeamState', { code: cw });
     const since = waiting?.team?.stationWaitSince;
     check('the waiting team\'s phone is given the start of its wait', typeof since === 'string' && Number.isFinite(Date.parse(since)), JSON.stringify(since));
@@ -12400,6 +12614,13 @@ async function main() {
     check('time limit: the mission is skipped for this team as time up, with no points',
       qRec?.status === 'skipped' && qRec?.skipCause === 'timeLimit' && (qRec?.earnedScore ?? 0) === 0 && (tTeam.score ?? 0) === 0, JSON.stringify({ qRec, score: tTeam.score }));
     check('time limit: the team was routed on to the next mission', s1?.team?.activeTaskId === 'tl-other', String(s1?.team?.activeTaskId));
+    {
+      const evs = await creator.getColAt(`users/${OWNER}/games/${tg}/runs/${tr}/events`);
+      const exp = evs.filter((e) => e.type === 'task.expired' && e.taskId === 'tl-quiz');
+      check('run-event-log: the time-up is logged once as task.expired, with its limit',
+        exp.length === 1 && exp[0].teamId === tUid && exp[0].data?.limitMin === LIMIT && typeof exp[0].data?.assignedAt === 'string',
+        JSON.stringify(exp));
+    }
     check('time limit: the phone is told why', s1?.team?.timeUpNotice?.taskId === 'tl-quiz' && s1.team.timeUpNotice.title === 'Mission tl-quiz', JSON.stringify(s1?.team?.timeUpNotice));
     check('time limit: a mission without a limit sends no countdown', s1?.activeTaskTimeLeftMs === null, JSON.stringify(s1?.activeTaskTimeLeftMs));
     await tp.call('completeTask', { ...T, taskId: 'tl-other' });
@@ -12830,6 +13051,7 @@ async function main() {
 
     // An ORDINARY handset fix — 18m, which is a good one outdoors — against a 4m
     // authored radius. Before the floor this was refused on every press, forever.
+    await handTo(creator, T, pj.teamId, 'tr-a'); // both tasks sit on one spot, so the first is not fixed
     const tight = await pinpoint.call('completeTask', {
       ...T, taskId: 'tr-a', lat: 31.7683, lng: 35.2137, accuracyMeters: 18,
     }).catch((e) => ({ error: String(e?.code ?? e) }));
@@ -12843,6 +13065,7 @@ async function main() {
       tightRec?.arrivalUnverified === undefined, JSON.stringify(tightRec?.arrivalUnverified));
 
     // Now the hopeless-reception case, on the 40m mission: a 300m fix.
+    await handTo(creator, T, pj.teamId, 'tr-b'); // no-op when routing already moved it there
     const refused = await pinpoint.call('completeTask', {
       ...T, taskId: 'tr-b', lat: 31.7683, lng: 35.2137, accuracyMeters: 300,
     }).then(() => ({ code: 'accepted' })).catch((e) => ({ code: String(e?.code ?? e) }));
@@ -13012,6 +13235,15 @@ async function main() {
           coordinates: { lat: 0, lng: 0 }, difficulty: 2, estimatedMinutes: 1, pointValue: 50, maxConcurrentTeams: 3 },
       ] }],
     });
+    // jaffa-race-fixes: saving a game must not glue a mission's paragraphs together.
+    {
+      const { gameId: pgId } = await creator.call('createGame', { title: 'Paragraphs', mode: 'individual' });
+      await creator.call('updateGame', { gameId: pgId, stages: [{ id: 'p-s', order: 0, title: 'S', isFinal: true, tasks: [
+        { id: 'p-a', title: 'A', description: 'one\n\ntwo', type: 'field', triggerMode: 'instant', coordinates: { lat: 0, lng: 0 },
+          difficulty: 1, estimatedMinutes: 1, pointValue: 10, maxConcurrentTeams: 3 }] }] });
+      const saved = (await creator.getDocAt(`users/${OWNER}/games/${pgId}`)).data?.stages?.[0]?.tasks?.[0]?.description;
+      check('mission text: paragraphs survive a save', saved === 'one\n\ntwo', JSON.stringify(saved));
+    }
     const { runId: sr, accessCode: sc } = await creator.call('launchRun', { gameId: sg });
     const S = { ownerUid: OWNER, gameId: sg, runId: sr };
     const sRunPath = `users/${OWNER}/games/${sg}/runs/${sr}`;
@@ -13150,6 +13382,60 @@ async function main() {
     const counts2 = (await creator.getDocAt(`users/${OWNER}/games/${sg}/runs/${sr2}`)).data?.taskCounts ?? {};
     check('skip-all: every station counter is back to zero (no leaked capacity)',
       Object.values(counts2).every((n) => (n ?? 0) === 0), JSON.stringify(counts2));
+
+    // ── jaffa-race-fixes: the operator skips a mission the team is NOT on. The one it IS on must
+    //    stay on the phone. It used to vanish: activeTaskId was cleared for every skip.
+    {
+      const { runId: sr4, accessCode: sc4 } = await creator.call('launchRun', { gameId: sg });
+      const S4 = { ownerUid: OWNER, gameId: sg, runId: sr4 };
+      const first4 = makeParty('skipOther1');
+      const second4 = makeParty('skipOther2');
+      for (const [p, name] of [[first4, 'Eagles'], [second4, 'Foxes']]) {
+        await signInAnonymously(p.auth);
+        await p.call('joinRun', { code: sc4, displayName: name });
+      }
+      // jaffa-race-screens: "we are ready" reaches the organizer, and only the team itself may say it.
+      await first4.call('setTeamReady', S4);
+      const readyRows = (await creator.call('listRunTeams', { gameId: sg, runId: sr4 }))?.teams ?? [];
+      check('team-ready: only the team that said so is ready', JSON.stringify(readyRows.map((r) => [r.displayName, r.ready]).sort()) === '[["Eagles",true],["Foxes",false]]',
+        JSON.stringify(readyRows.map((r) => [r.displayName, r.ready])));
+      const outsider4 = makeParty('readyOutsider');
+      await signInAnonymously(outsider4.auth);
+      let outsiderRefused = false;
+      try { await outsider4.call('setTeamReady', S4); } catch { outsiderRefused = true; }
+      check('team-ready: someone with no team is refused', outsiderRefused);
+      await creator.call('startTeams', { gameId: sg, runId: sr4 });
+      const teamDoc4 = async (p) => (await creator.getDocAt(`users/${OWNER}/games/${sg}/runs/${sr4}/teams/${p.auth.currentUser.uid}`)).data ?? {};
+      const uid4 = first4.auth.currentUser.uid;
+      const holding = (await teamDoc4(first4)).activeTaskId;
+      const other = ['sk-a', 'sk-b', 'sk-c'].find((id) => id !== holding);
+      const res4 = await creator.call('skipTaskForTeam', { ...S4, teamId: uid4, taskId: other, reason: 'closed' });
+      check('skip-other: the requested mission is the one skipped', res4?.taskId === other, JSON.stringify(res4));
+      const seen4 = (await first4.call('getMyTeamState', { code: sc4 }))?.team;
+      check('skip-other: the team still holds the mission it was on', !!holding && seen4?.activeTaskId === holding,
+        JSON.stringify({ holding, now: seen4?.activeTaskId }));
+      check('skip-other: no "closed" screen for a mission the team was not on', !seen4?.closedTaskNotice, JSON.stringify(seen4?.closedTaskNotice));
+      const counts4 = (await creator.getDocAt(`users/${OWNER}/games/${sg}/runs/${sr4}`)).data?.taskCounts ?? {};
+      const held2 = (await teamDoc4(second4)).activeTaskId;
+      check('skip-other: the held station slot is kept, once',
+        (counts4[holding] ?? 0) === (held2 === holding ? 2 : 1), JSON.stringify(counts4));
+      check('team-number: numbers follow the join order and reach the player',
+        seen4?.teamNumber === 1 && (await teamDoc4(second4)).teamNumber === 2, JSON.stringify(seen4?.teamNumber));
+      const rows4 = (await creator.call('listRunTeams', { gameId: sg, runId: sr4 }))?.teams ?? [];
+      check('team-number: the organizer list carries it',
+        rows4.find((r) => r.id === uid4)?.teamNumber === 1, JSON.stringify(rows4.map((r) => [r.displayName, r.teamNumber])));
+      await first4.call('completeTask', { ...S4, taskId: holding });
+      check('skip-other: the kept mission can be completed',
+        (await teamDoc4(first4)).stages?.[0]?.tasks?.find((t) => t.taskId === holding)?.status === 'completed');
+      const uid42 = second4.auth.currentUser.uid;
+      const heldNow = (await teamDoc4(second4)).activeTaskId;
+      await creator.call('skipTaskForTeam', { ...S4, teamId: uid42, reason: 'closed' });
+      const told = (await second4.call('getMyTeamState', { code: sc4 }))?.team;
+      check('skip-held: the team is told which mission was closed, and has a next one',
+        told?.closedTaskNotice?.taskId === heldNow && !!told.closedTaskNotice.title && !!told.activeTaskId && told.activeTaskId !== heldNow,
+        JSON.stringify([heldNow, told?.closedTaskNotice, told?.activeTaskId]));
+      await creator.call('finalizeRun', { gameId: sg, runId: sr4 });
+    }
 
     // ── A finished run refuses further skips (same rule as every grading path).
     await creator.call('finalizeRun', { gameId: sg, runId: sr2 });
@@ -14373,7 +14659,8 @@ async function main() {
     }
 
     tmState = await tmPlayer.call('getMyTeamState', { code: tc });
-    const q1Rec = tmState?.team?.stages?.[0]?.tasks?.find((t) => t.taskId === 'tm-q1');
+    // routing-spread: two tied tasks are split per team, so the first one is whichever was assigned.
+    const q1Rec = tmState?.team?.stages?.[0]?.tasks?.find((t) => t.taskId === firstTask.taskId);
     check('test mode: a WRONG answer still completes the task', q1Rec?.status === 'completed', q1Rec?.status);
     const nextTask = tmState?.team?.stages?.[0]?.tasks?.find((t) => t.status === 'assigned');
     check('test mode: the participant is routed onward after a wrong answer', !!nextTask, nextTask?.taskId);
@@ -14387,7 +14674,7 @@ async function main() {
         // CORRECT this time, so the scenario covers both scoring outcomes — and it
         // still proves the cap never armed, because the old rule refuses even a
         // correct answer once a task is locked.
-        const r2 = await tmPlayer.call('submitTaskAnswer', { code: tc, taskId: nextTask.taskId, answer: 'x' });
+        const r2 = await tmPlayer.call('submitTaskAnswer', { code: tc, taskId: nextTask.taskId, answer: nextTask.taskId === 'tm-q1' ? 'a' : 'x' });
         check('test mode: a second answer is accepted with the same neutral shape',
           r2?.recorded === true && !('correct' in r2), JSON.stringify(r2));
       } catch (e) { secondThrew = e?.code ?? String(e); }
@@ -14407,7 +14694,7 @@ async function main() {
     const ownerTeamDoc = (await tmDb
       .collection(`users/${OWNER}/games/${tg}/runs/${tr}/teams`).get()).docs[0]?.data();
     const ownerRecs = (ownerTeamDoc?.stages ?? []).flatMap((st) => st.tasks ?? []);
-    const gradedRec = ownerRecs.find((r) => r.taskId === 'tm-q1');
+    const gradedRec = ownerRecs.find((r) => r.taskId === firstTask.taskId);
     check('test mode: the owner can read WHAT the participant answered',
       gradedRec?.submittedAnswer === 'definitely-wrong', JSON.stringify(gradedRec?.submittedAnswer));
     check('test mode: the owner can read WHETHER it was correct',
@@ -15494,6 +15781,34 @@ async function main() {
       stranger.call('reportClientEvent', { kind: 'authLost', outcome: 'reinstated', phase: 'join', msSinceSignIn: 1, userAgent: 'x' }),
       { codeIn: ['functions/unauthenticated'] });
   }); // scenario: reportClientEvent
+
+  // change: creator-activation-funnel. The console reports a CLOSED set of funnel steps so a cohort's
+  // path from built game to first player can be read from the log. Signed-in callers only, one log
+  // line, no document: the module imports no database handle at all (pinned structurally, with the
+  // payload checks, by scripts/test-funnel-events.ts), so "zero writes" holds by construction rather
+  // than by an op count this suite cannot see.
+  await scenario('recordFunnelEvent (creator funnel steps)', async () => {
+    const funnelCreator = makeParty('funnel-creator');
+    await signInAnonymously(funnelCreator.auth);
+    for (const event of ['builder_opened', 'launch_clicked', 'invite_shown', 'join_code_copied', 'join_code_shared',
+      'share_link_created', 'share_link_copied', 'try_alone_clicked', 'lobby_empty_seen']) {
+      const res = await funnelCreator.call('recordFunnelEvent', { event, gameId: 'g-e2e', runId: 'r-e2e' });
+      check(`recordFunnelEvent: ${event} is accepted`, res?.ok === true, JSON.stringify(res));
+    }
+    await expectError('recordFunnelEvent: an unknown event is refused',
+      funnelCreator.call('recordFunnelEvent', { event: 'game_deleted' }),
+      { codeIn: ['functions/invalid-argument'] });
+    await expectError('recordFunnelEvent: an over long id is refused',
+      funnelCreator.call('recordFunnelEvent', { event: 'invite_shown', runId: 'x'.repeat(129) }),
+      { codeIn: ['functions/invalid-argument'] });
+    await expectError('recordFunnelEvent: a free text field is refused, never logged',
+      funnelCreator.call('recordFunnelEvent', { event: 'builder_opened', note: 'Dana from school' }),
+      { codeIn: ['functions/invalid-argument'] });
+    const stranger = makeParty('funnel-stranger'); // never signed in
+    await expectError('recordFunnelEvent: a caller with no sign-in is refused',
+      stranger.call('recordFunnelEvent', { event: 'builder_opened' }),
+      { codeIn: ['functions/unauthenticated'] });
+  }); // scenario: recordFunnelEvent
 
   await scenario('route after: a full station waits for its slot, never vanishes', async () => {
     // Found by the 8 team load sim (22.10, 2 runs in 7): a team sent to a station "after this mission"

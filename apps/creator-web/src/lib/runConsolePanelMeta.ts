@@ -31,6 +31,7 @@ export type PanelCopy = {
 export const PANEL_COPY: Record<PanelId, PanelCopy> = {
   // ── Always on screen ──
   joinShare: { icon: 'key', hasHelp: true, hasEmpty: false },
+  invite: { icon: 'users', hasHelp: true, hasEmpty: false },
   startTeams: { icon: 'play', hasHelp: true, hasEmpty: false },
   alerts: { icon: 'sos', hasHelp: true, hasEmpty: false },
   broadcast: { icon: 'megaphone', hasHelp: true, hasEmpty: false },

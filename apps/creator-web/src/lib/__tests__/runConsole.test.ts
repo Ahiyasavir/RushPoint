@@ -80,7 +80,8 @@ function emptyState(status: RunConsoleState['status']): RunConsoleState {
 // controls the widest part of the page for the whole event.
 // run-console-tabs-up-front: the join card, the broadcast and the live map moved
 // into sections too, so the tabs are no longer two phone screens down.
-const PRIMARY_PANELS: PanelId[] = ['startTeams', 'alerts'];
+// + invite (creator-activation-funnel): the join code leads a live run, a chip once teams are in.
+const PRIMARY_PANELS: PanelId[] = ['startTeams', 'alerts', 'invite'];
 
 describe('buildRunConsolePlan — catalogue totality', () => {
   it('assigns every panel to exactly one group', () => {
@@ -97,12 +98,12 @@ describe('buildRunConsolePlan — catalogue totality', () => {
   it('catalogues exactly the documented set of panels', () => {
     expect([...ALL_PANEL_IDS].sort()).toEqual([
       'alerts', 'analytics', 'broadcast', 'chat', 'feed', 'feedback', 'finalStandings',
-      'flashMission', 'heatmap', 'hotZone', 'inbox', 'joinShare', 'liveMap', 'liveStandings',
+      'flashMission', 'heatmap', 'hotZone', 'inbox', 'invite', 'joinShare', 'liveMap', 'liveStandings',
       'mediaGallery', 'photoReview', 'runSummary', 'shareScreens', 'staffChannel', 'staffInvite',
       'startTeams', 'stationQr', 'survey', 'taskAvailability', 'teams', 'trackables',
       'zones',
     ]);
-    expect(ALL_PANEL_IDS.length).toBe(27); // + inbox (run-console-simplify)
+    expect(ALL_PANEL_IDS.length).toBe(28); // + inbox (run-console-simplify), + invite (creator-activation-funnel)
   });
 
   it('renders every catalogued panel somewhere across the three run statuses', () => {
@@ -1040,12 +1041,13 @@ describe('buildRunSignals — every signal leads somewhere', () => {
 
 // ── P2: every rail entry states its state ────────────────────────────────────
 describe('summaryChips — no mute rail entry', () => {
-  it('gives every section of every run status at least one chip', () => {
+  // overnight-ux-2026-12-15: a quiet section may say nothing (no more "7 cards"),
+  // but every chip it does show must be well formed.
+  it('gives every chip of every section a finite value and a known tone', () => {
     for (const status of ['draft', 'live', 'finished'] as RunStatus[]) {
       for (const state of [fullState(status), emptyState(status)]) {
         for (const section of buildRunConsoleSections(buildRunConsolePlan(state))) {
           const chips = summaryChips(section.summary);
-          expect(chips.length, `${status}/${section.id}`).toBeGreaterThan(0);
           for (const chip of chips) {
             expect(Number.isFinite(chip.value), `${section.id}/${chip.key}`).toBe(true);
             expect(['neutral', 'warn', 'alert'], chip.key).toContain(chip.tone);
@@ -1076,8 +1078,8 @@ describe('summaryChips — no mute rail entry', () => {
     expect(after?.summary.reportCount).toBe(after?.panels.length);
   });
 
-  it('falls back to the panel count rather than rendering nothing', () => {
-    expect(summaryChips({ panelCount: 3 })).toEqual([{ key: 'panels', value: 3, tone: 'neutral' }]);
+  it('never counts cards for a quiet section', () => {
+    expect(summaryChips({ panelCount: 3 })).toEqual([]);
   });
 });
 
@@ -1473,9 +1475,10 @@ describe('run-console-tabs-up-front: a small pinned zone', () => {
     expect(PANEL_GROUP.liveMap).toBe('teamsAndScores');
   });
 
-  it('pins only the control bar during play when nothing is wrong', () => {
+  // creator-activation-funnel: plus the invite, which is a one row chip once teams are in.
+  it('pins only the control bar and the invite chip during play when nothing is wrong', () => {
     const plan = buildRunConsolePlan({ ...fullState('live'), alertCount: 0 });
-    expect(pinnedPanels(plan)).toEqual(['startTeams']);
+    expect(pinnedPanels(plan)).toEqual(['startTeams', 'invite']);
   });
 
   it('pins alerts only while there is one', () => {

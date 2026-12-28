@@ -21,6 +21,7 @@ import {
   gpsRetryDelayMs, offlineSubmitGate, helpAlreadySent, blockedGuidance,
   canCompleteWithoutLocation,
   GPS_RETRY_BASE_MS, GPS_RETRY_MAX_MS, BLOCKED_HELP_KEY,
+  withoutOfflineNudge,
 } from '../apps/play-web/src/lib/stuckGuards';
 
 let failures = 0;
@@ -274,6 +275,13 @@ check(
   'the geofence escape hatch no longer needs a distance to appear',
   !/const stuckOutside = dist != null && dist > radius && stuckTooLong/.test(runner),
 );
+
+// player-ux-night-1227: the "you are offline" line stayed on the card after the signal came back.
+check('back online removes the offline nudge', withoutOfflineNudge({ text: 'אין קליטה' }, 'אין קליטה') === null);
+const other = { text: 'תשובה שגויה' };
+check('back online keeps any other message', withoutOfflineNudge(other, 'אין קליטה') === other);
+check('no nudge was shown: nothing changes', withoutOfflineNudge(other, null) === other && withoutOfflineNudge(null, null) === null);
+check('the card listens for the signal coming back', /addEventListener\('online'/.test(runner) && /withoutOfflineNudge\(/.test(runner));
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `${failures} FAILURE(S)`}`);
 process.exit(failures === 0 ? 0 : 1);

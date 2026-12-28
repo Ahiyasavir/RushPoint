@@ -46,6 +46,7 @@
 //   npx tsx scripts/test-play-web-i18n-dictionary.ts
 // ─────────────────────────────────────────────────────────────────────────────
 import { translations } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 
 let passed = 0;
 let failed = 0;
@@ -79,7 +80,7 @@ const HEBREW = /[֐-׿]/;
 // copy, the language-toggle label, and the structural direction values.
 // Kept in sync with scripts/check-i18n.ts (the authoritative gate).
 const LATIN_WHITELIST = [
-  'RushPoint', 'Creator Pro', 'Pro', 'QR', 'SOS', 'GPS', 'Google', 'YouTube', 'PWA',
+  'RushPoint', 'Creator Pro', 'Pro', 'QR', 'SOS', 'GPS', 'Google', 'YouTube', 'PWA', 'Safari', 'Chrome',
   'English', 'rtl', 'ltr', '₪',
 ];
 // Hebrew allowed inside English copy: a language's own name in the toggle.

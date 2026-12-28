@@ -232,6 +232,10 @@ export const RATE_LIMITS: Record<string, RateBudget> = {
   recordEngagement: { max: 20, windowMs: MIN },
   // change: self-healing-entry. A phone reports a lost sign-in at most a few times; 10/min is generous.
   reportClientEvent: { max: 10, windowMs: MIN },
+  // Creator funnel steps (change: creator-activation-funnel). A creator clicking through the
+  // builder, the share dialog and a run console emits a handful a minute at most; 30/min is
+  // generous and still bounds a render loop. Each call is one log line, no document.
+  recordFunnelEvent: { max: 30, windowMs: MIN },
   // Admin roster read: expensive (2 Firestore reads per creator) and used by one person
   // clicking refresh, so it never needs a generous budget.
   listPlatformUsers: { max: 20, windowMs: MIN },
@@ -271,4 +275,10 @@ export const RATE_LIMITS: Record<string, RateBudget> = {
   contributeToTask: { max: 60, windowMs: MIN },
   transferController: { max: 20, windowMs: MIN },
   claimController: { max: 20, windowMs: MIN },
+  setTeamReady: { max: 20, windowMs: MIN },
+  // run-event-log: a phone flushes its diagnostics in batches of <= 50, so 20 flushes a
+  // minute is far above anything honest and still bounds a flood.
+  logRunEvents: { max: 20, windowMs: MIN },
+  requestArrivalByPhoto: { max: 6, windowMs: MIN },
+  exportRunEvents: { max: 10, windowMs: MIN },
 };

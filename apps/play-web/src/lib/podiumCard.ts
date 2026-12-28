@@ -6,6 +6,7 @@ import { computePodiumLayout, type PodiumEntry } from '@rushpoint/shared';
 import { stampBrand } from './brandWatermark';
 import { routeShare, type ShareOutcome } from './shareLadder';
 import { drawMedal } from './canvasIcon';
+import { drawText } from './canvasText';
 
 const W = 1080;
 const H = 1080;
@@ -37,11 +38,11 @@ export async function buildPodiumCard(podium: PodiumEntry[], opts: { gameName: s
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 64px Outfit, Inter, sans-serif';
-  ctx.fillText(opts.title ?? 'Podium', W / 2, 110);
+  drawText(ctx, opts.title ?? 'Podium', W / 2, 110);
   const gnSize = fit(ctx, opts.gameName, W - 160, 44);
   ctx.font = `600 ${gnSize}px Inter, sans-serif`;
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillText(opts.gameName, W / 2, 175);
+  drawText(ctx, opts.gameName, W / 2, 175);
 
   // Podium blocks sit in the lower band, above the brand stamp.
   const blocks = computePodiumLayout({ width: W, height: H * 0.72, count: podium.length });
@@ -54,9 +55,9 @@ export async function buildPodiumCard(podium: PodiumEntry[], opts: { gameName: s
     drawMedal(ctx, b.place, b.x + b.w / 2, b.y - 128, 96);
     const nameSize = fit(ctx, entry.teamName, b.w - 16, 34);
     ctx.font = `700 ${nameSize}px Inter, sans-serif`;
-    ctx.fillText(entry.teamName, b.x + b.w / 2, b.y - 30);
+    drawText(ctx, entry.teamName, b.x + b.w / 2, b.y - 30);
     ctx.font = '800 56px Outfit, Inter, sans-serif';
-    ctx.fillText(String(entry.score), b.x + b.w / 2, b.y + 70);
+    drawText(ctx, String(entry.score), b.x + b.w / 2, b.y + 70);
   }
 
   await stampBrand(ctx, {

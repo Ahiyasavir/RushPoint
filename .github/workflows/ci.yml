@@ -109,6 +109,16 @@ jobs:
 
       - run: npm ci
 
+      # The Functions emulator keeps one Node process per function, and e2e calls every one of
+      # them: ~175 processes, more than the runner's 16 GB. Without swap the runner freezes or is
+      # shut down mid run (measured 27.12: 16 GB used plus 4 GB of swap).
+      - name: Extra swap
+        run: |
+          sudo fallocate -l 20G /mnt/e2e.swap
+          sudo chmod 600 /mnt/e2e.swap
+          sudo mkswap /mnt/e2e.swap
+          sudo swapon /mnt/e2e.swap
+
       # Cache the downloaded emulator binaries to shave boot time on reruns.
       - name: Cache Firebase emulator binaries
         uses: actions/cache@v4

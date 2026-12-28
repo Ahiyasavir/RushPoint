@@ -43,7 +43,7 @@ const PLAY_POLICY = {
   label: 'play-web',
   entryJs: /^assets\/index-[^/]*\.js$/,
   entryCss: /^assets\/index-[^/]*\.css$/,
-  maxEntryGzipBytes: 255_000,
+  maxEntryGzipBytes: 256_000,
   // Held at the original 975_000. It was briefly moved to 980_000 when the
   // rehearsal control pushed the entry 45 B over, then moved BACK when the real
   // cause turned up: PlayScreen — and TaskRunner with it, ~2.2k lines of gameplay
@@ -67,7 +67,18 @@ const PLAY_POLICY = {
   // chat with any team, the video in the instructions) added their Hebrew and English copy, 1,332 B
   // over. Looked again: every lazy boundary still holds (maplibre, jsqr, qrcode absent from the
   // entry); the growth is dictionary text. The English-dictionary split above is still the lever.
-  maxInitialGzipBytes: 265_000,
+  // 265_000 → 266_000 (2026-12-14): race 10.12 debrief (GPS check and ask again, photo instead of
+  // GPS, video sound, the player-feel pass: answer verdicts, stage cleared, leaderboard hook, finish
+  // count up) landed 447 B over, almost all of it Hebrew and English copy plus ~1 KB raw of CSS
+  // keyframes. Every lazy boundary still holds. The English-dictionary split remains the lever.
+  // 266_000 → 268_000 (2026-12-15): overnight UX pass (join code boxes, mission peak banner and
+  // arrival veil, goal gradient, rank and close race lines, real urgency, finish reveal) landed 846 B
+  // over. Copy plus a few small pure helpers and keyframes; every lazy boundary still holds.
+  // 268_000 → 269_000, and the entry 255_000 → 256_000 (2026-12-25): jaffa-race-screens landed 608 B
+  // over. Looked first: the new screens are in the PlayScreen chunk, and making two of them lazy moved
+  // the entry by 7 B. The growth is Hebrew and English copy; four unused strings were removed.
+  // The English-dictionary split is still the lever.
+  maxInitialGzipBytes: 269_000,
   // Size alone is not enough: the smallest deferred heavy dependency (qrcode,
   // 10,118 gzip bytes) is smaller than any useful headroom, so it could drift
   // into the entry chunk unnoticed. These markers are matched case-insensitively

@@ -15,10 +15,13 @@ Checks, each printed with its denominator so "nothing found" is never "nothing l
   loop       last frame vs first frame difference (and the last + first caption lines,
              printed together so a human reads them as one sentence)
   todo       every TODO still in the timeline/config, and every placeholder shot
+  voice      his level after gains, and no line far under the others
+  screens    centred; a card stays long enough, carries no caption, has sound under it
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -30,12 +33,15 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
 from lib import graphics  # noqa: E402
+from lib import reelchecks as rc  # noqa: E402
 from lib.captions import caption_boxes, dash_problems  # noqa: E402
 from lib.common import (CFG, H, W, apply_opening, ffmpeg_bin, ffprobe, is_todo,  # noqa: E402
                         load_timeline, reel_dir, run)
 
 V = CFG["video"]
 TOP, BOT = CFG["safe_zone"]["top"], H - CFG["safe_zone"]["bottom"]
+VOICE_MIN_DB = -18.5
+FLAT_SCREEN = 0.55
 
 
 def todos(obj, path="") -> list[str]:
@@ -51,6 +57,10 @@ def todos(obj, path="") -> list[str]:
     elif isinstance(obj, str) and "TODO" in obj:
         out.append(f"{path} = {obj!r}")
     return out
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def frame(video: Path, at: str, tmp: Path, name: str) -> np.ndarray:
@@ -305,9 +315,6 @@ def check(reel: str, opening: str | None, final: bool) -> int:
     banned_re = re.compile(r"סחט")
     banned = [txt_(c)[:30] for c in caps if banned_re.search(txt_(c))]
     (fails if banned else ok).append(f"wording: {len(banned)} of {len(caps)} captions carry a word he ruled out (rule 79) {banned[:3] if banned else ''}")
-    # music loud enough ("תחזק קצת את המוזיקה", twice): -11 is his level
-    if mu and float(mu.get("gain", -13)) < -12.5:
-        warns.append(f"music gain {mu.get('gain')} dB: he asked for louder twice, use about -11")
     # audio/video drift: every source that brings its own sound, and the render itself, must
     # end its audio and its picture together (acrossfade joins once ate 0.7 s over 12 cuts)
     def stream_durs(path):
@@ -408,6 +415,51 @@ def check(reel: str, opening: str | None, final: bool) -> int:
         good = -15.5 <= li <= -12.5 and ltp <= -0.8
         (ok if good else (fails if final else warns)).append(f"loudness: {li:.1f} LUFS, true peak {ltp:.1f} dBTP (want -14 ±1.5, peak ≤ -1)")
 
+    # ── 2026-11-02, reel 41: notes no check could have caught (lessons-2026-11-02.md) ──────────────
+    # (f) his voice: a mix can hit -14 LUFS with him too quiet in it ("הקול שלי חלש מידי"), and one
+    #     line can sit far under the others. Measured on the stems, with the timeline's gains.
+    def mono(path):
+        return np.frombuffer(_sp2.run([ffmpeg_bin(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
+                                      capture_output=True).stdout, np.float32)
+    lines = [x for x in tl.get("sfx", []) if str(x["file"]).startswith("voice/")]
+    if (tl.get("voice") or {}).get("file"):
+        lines.append(tl["voice"])
+    levels = {}
+    for x in lines:
+        if (rdir / x["file"]).exists():
+            lv = rc.active_level_db(mono(rdir / x["file"]), 8000)
+            if lv is not None:
+                levels[Path(x["file"]).stem] = lv + float(x.get("gain", 0))
+    if levels:
+        vmid = float(np.median(list(levels.values())))
+        (ok if vmid >= VOICE_MIN_DB else (fails if final else warns)).append(
+            f"voice level: {vmid:.1f} dB, median of {len(levels)} lines after gains (want ≥ {VOICE_MIN_DB}: reel 23 -17.8 passed, reel 41 -19.1 was too weak)")
+        weak = rc.weak_lines(levels)
+        (fails if weak else ok).append(f"weak lines: {len(weak)} of {len(levels)} over {rc.WEAK_LINE_DB:g} dB under the median {weak or ''}")
+    # (g) screens: a card must stay, carry no caption, have sound under it; every designed screen is
+    #     centred on the frame. A flat shot nobody declared is reported, so a card cannot skip all this.
+    spans = [(float(x["at"]), float(x["at"]) + len(mono(rdir / x["file"])) / 8000) for x in tl.get("sfx", []) if (rdir / x["file"]).exists()]
+    screens = 0
+    for s_ in tl["shots"]:
+        a_, b_, card = float(s_["start"]), float(s_["end"]), s_.get("card")
+        f = grab(b_ - 0.1, "270:480").reshape(480, 270)
+        if not card and not s_.get("screen"):
+            if rc.flat_share(f) >= FLAT_SCREEN:
+                warns.append(f"screen: {s_['id']} looks like a designed card ({rc.flat_share(f):.0%} flat). Declare \"card\": {{\"items\": n}} or \"screen\": true")
+            continue
+        screens += 1
+        cx = rc.content_centre(f)
+        off = 0 if cx is None else (cx - 0.5) * W
+        (fails if abs(off) > rc.OFF_CENTRE_PX else ok).append(f"centred: {s_['id']} content {off:+.0f}px from the frame's centre (limit {rc.OFF_CENTRE_PX})")
+        if card:
+            need = rc.card_min_seconds(card.get("items", 0))
+            (fails if b_ - a_ < need - 0.01 else ok).append(f"card time: {s_['id']} {b_ - a_:.1f}s for {card.get('items', 0)} items (needs {need:.1f}s)")
+            over = [c for c in caps if float(c["start"]) < b_ and float(c["end"]) > a_]
+            (fails if over else ok).append(f"card captions: {len(over)} captions over {s_['id']}")
+            quiet = rc.quiet_stretches(spans, a_, b_)
+            (fails if quiet else ok).append(f"card sound: {len(quiet)} stretches of {rc.QUIET_STRETCH_S:g}s+ with only the bed under {s_['id']} {quiet or ''}")
+    ok.append(f"screens: {screens} declared of {len(tl['shots'])} shots looked at")
+
     # todo + placeholders
     t = todos(tl)
     if is_todo(CFG["money"]["usd_ils_rate"]) and "receipt" in tl:
@@ -429,7 +481,7 @@ def check(reel: str, opening: str | None, final: bool) -> int:
     if miss:
         print("  missing:\n    " + "\n    ".join(miss))
     report = rdir / "build" / f"{reel}_{op}.qa.json"
-    report.write_text(json.dumps({"ok": ok, "warn": warns, "fail": fails, "todo": t, "missing": miss},
+    report.write_text(json.dumps({"video_sha256": sha256_of(video), "ok": ok, "warn": warns, "fail": fails, "todo": t, "missing": miss},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"  → {'FAIL' if fails else 'PASS'} ({len(ok)} ok, {len(warns)} warn, {len(fails)} fail)")
     return 1 if fails else 0

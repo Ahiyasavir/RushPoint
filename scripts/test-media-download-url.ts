@@ -73,8 +73,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const LOCAL_HREF_OK: { file: string; href: string; why: string }[] = [
-  { file: 'apps/play-web/src/components/TaskRunner.tsx', href: 'preview',
-    why: 'the player\'s own photo, an object url of the captured file' },
+  // The photo's "save to phone" link was removed (player-simplify C), so its entry went with it.
   { file: 'apps/play-web/src/components/TaskRunner.tsx', href: 'previewUrl',
     why: 'the player\'s own clip, an object url of the recorded blob' },
 ];

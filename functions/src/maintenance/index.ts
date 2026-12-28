@@ -75,6 +75,7 @@ export const PII_BULK_SUBCOLLECTIONS = [
   'feedItems',
   'alerts',
   'chat',
+  'events', // run-event-log: holds what players typed
 ] as const;
 
 interface PruneResult {

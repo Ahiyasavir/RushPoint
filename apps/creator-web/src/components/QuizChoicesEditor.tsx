@@ -1,7 +1,7 @@
 // Dynamic Quiz answer editor (change: v2.1-builder-shell-redesign).
 //
 // Replaces the two newline-split textareas with a list of isolated choice rows —
-// each its own text input, with a "correct" checkbox and a delete button, plus an
+// each its own text input, with a "correct" toggle and a delete button, plus an
 // Add choice action. Maps to the unchanged `Task.choices` / `Task.answers` arrays
 // via the pure helpers in lib/quizFields.ts, so the on-disk schema is identical
 // and the change is fully backward-compatible.
@@ -23,6 +23,7 @@ import {
 import { Button, Input, Label } from './ui';
 import { useT } from './LanguageContext';
 import { TAP_INLINE } from '../lib/interaction';
+import { Icon } from './Icon';
 
 export default function QuizChoicesEditor({
   task,
@@ -62,19 +63,21 @@ export default function QuizChoicesEditor({
       <div className="space-y-1">
         {rows.map((row, i) => (
           <div key={row.id} className="flex items-center gap-2">
-            <label
-              className="flex items-center gap-1 text-[13px] text-[--ink-2] shrink-0 cursor-pointer select-none"
-              title={b.correct}
+            {/* A branded toggle, not the OS checkbox (change: overnight-ux-2026-12-15):
+                the native box rendered as a blue 14px square, a target nobody could hit
+                on a phone and a colour from outside the product. 44px, a drawn check,
+                and aria-pressed says the state. */}
+            <button
+              type="button"
+              aria-pressed={row.correct}
+              aria-label={b.markCorrectAria(i + 1)}
+              onClick={() => apply(toggleCorrect(rows, row.id))}
+              className={`shrink-0 min-h-[44px] min-w-[44px] px-2.5 rounded-lg border inline-flex items-center justify-center gap-1 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rp-fire/60 ${
+                row.correct ? 'border-rp-go bg-rp-go/15 text-ink-go' : 'border-[--rp-border] bg-[--surface-1] text-[--ink-3] hover:text-[--ink-1] hover:bg-[--surface-2]'}`}
             >
-              <input
-                type="checkbox"
-                className="w-3.5 h-3.5 shrink-0"
-                checked={row.correct}
-                onChange={() => apply(toggleCorrect(rows, row.id))}
-                aria-label={`${b.correct} ${i + 1}`}
-              />
-              {b.correct}
-            </label>
+              <Icon name="check" className={`w-4 h-4 ${row.correct ? '' : 'opacity-40'}`} />
+              <span>{b.correct}</span>
+            </button>
             <Input
               value={row.text}
               onChange={(e) => apply(setChoiceText(rows, row.id, e.target.value))}

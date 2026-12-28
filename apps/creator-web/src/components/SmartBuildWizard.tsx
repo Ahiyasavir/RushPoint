@@ -325,8 +325,8 @@ export default function SmartBuildWizard({ busy, onLeave, onFinish, recentBankKe
     // question (a second column at 390px would squeeze both into uselessness);
     // from `lg` it becomes the trailing column, which in the RTL default leaves
     // the questions in the reading-start position.
-    <div className="flex flex-col gap-2 lg:flex-row-reverse lg:items-start lg:gap-5">
-      {!quick && <div className="lg:w-64 lg:shrink-0">
+    <div className="flex flex-col gap-2 flex-1 lg:flex-row-reverse lg:gap-5">
+      {!quick && <div className="lg:w-64 lg:shrink-0 lg:self-start">
         <SmartBuildShapePanel
           stages={shape.stages}
           possible={shape.possible}
@@ -342,7 +342,7 @@ export default function SmartBuildWizard({ busy, onLeave, onFinish, recentBankKe
 
       {/* min-w-0 so a long question cannot push the flex row wider than the
           viewport and start the page scrolling sideways. */}
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 flex flex-col">
         <SteppedWizard
           steps={steps}
           index={Math.min(state.index, order.length - 1)}

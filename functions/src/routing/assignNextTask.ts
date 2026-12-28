@@ -109,6 +109,61 @@ export function priorityScore(
 }
 
 
+// ─── Spread across teams (change: routing-spread) ────────────────────────────
+// Race 10.12: every team that reached the city stage got the same 4 missions and 14 of 18
+// were never played. Locationless missions all score the same, and a stable sort hands the
+// first one to everybody. Two terms fix it, both deliberately small next to the real signals
+// (load 0.5, transit 0.3), so a full station or a far walk still decides:
+//   • spread: a mission the run already gave to many teams loses up to SPREAD_WEIGHT,
+//     scaled to the most-given candidate (run.taskAssignTotals, never decremented);
+//   • tie break: a stable per-team jitter in [0, TIE_BREAK_EPSILON), so exact ties break
+//     differently per team but the same way on a retried request.
+export const SPREAD_WEIGHT = 0.25;
+export const TIE_BREAK_EPSILON = 0.001;
+
+function spreadPenalty(task: Task, assignTotals: Record<string, number>, maxTotal: number): number {
+  if (maxTotal <= 0) return 0;
+  const given = assignTotals[task.id] ?? 0;
+  return SPREAD_WEIGHT * (Number.isFinite(given) ? Math.max(0, given) : 0) / maxTotal;
+}
+
+/** FNV-1a over teamId + taskId → [0, TIE_BREAK_EPSILON). Pure and stable. */
+export function teamTieBreak(teamId: string, taskId: string): number {
+  let h = 0x811c9dc5;
+  const s = `${teamId}\u0000${taskId}`;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return (h / 0x1_0000_0000) * TIE_BREAK_EPSILON;
+}
+
+export interface ChooseContext {
+  teamId: string;
+  teamLocation: GeoPoint;
+  skillRatio: number;
+  taskCounts: Record<string, number>;
+  assignTotals: Record<string, number>;
+  hotZone?: HotZone | null;
+  nowMs: number;
+}
+
+/** The candidate assignTask hands out. Pure; `candidates` must be non-empty and already gated. */
+export function chooseTask(candidates: Task[], c: ChooseContext): Task {
+  const maxTotal = candidates.reduce((m, t) => Math.max(m, c.assignTotals[t.id] ?? 0), 0);
+  let best = candidates[0];
+  let bestScore = -Infinity;
+  for (const t of candidates) {
+    const score =
+      priorityScore(t, c.teamLocation, c.skillRatio, c.taskCounts, c.hotZone, c.nowMs)
+      - spreadPenalty(t, c.assignTotals, maxTotal)
+      + teamTieBreak(c.teamId, t.id);
+    if (score > bestScore) { best = t; bestScore = score; }
+  }
+  return best;
+}
+
+
 // ─── Skill ratio ─────────────────────────────────────────────────────────────
 // Historical performance ratio S_i ∈ [-1, 1].
 // Negative = consistently faster than estimate; positive = slower.
@@ -355,6 +410,8 @@ export async function assignTask(
   ownerUid: string,
   gameId: string,
   runId: string,
+  // routing-spread: the team being routed, for the stable per-team tie break. Trailing and
+  // optional; absent = one shared tie break.
   stageTasks: Task[] = tasks,
   teamId = '',
 ): Promise<{ taskId?: string; taskIndex?: number; reason?: NoAssignmentReason }> {
@@ -371,8 +428,12 @@ export async function assignTask(
       launchedAt?: string;
       hotZone?: HotZone | null;
       taskStatusOverrides?: TaskStatusOverrides;
+      taskAssignTotals?: Record<string, number>;
     } | undefined;
     const taskCounts = runData?.taskCounts ?? {};
+    // routing-spread: how many teams this run has EVER been given each task (never decremented,
+    // unlike taskCounts, which is live occupancy and is 0 again once a team finishes).
+    const assignTotals = runData?.taskAssignTotals ?? {};
     const launchedAt = runData?.launchedAt;
     const hotZone = runData?.hotZone ?? null;
     // Live task availability (change: live-task-pause) — read from the run doc this
@@ -400,14 +461,14 @@ export async function assignTask(
       return { reason: reason === 'expired' ? 'none' : reason };
     }
 
-    const chosen = stickToPlaceTrack(candidates, stageTasks, completedTaskIds, { taskCounts, spreadKey: teamId }).sort(
-      (a, b) =>
-        priorityScore(b, teamLocation, skillRatio, taskCounts, hotZone, nowMs) -
-        priorityScore(a, teamLocation, skillRatio, taskCounts, hotZone, nowMs),
-    )[0];
+    const chosen = chooseTask(stickToPlaceTrack(candidates, stageTasks, completedTaskIds, { taskCounts, spreadKey: teamId }), {
+      teamId, teamLocation, skillRatio, taskCounts, assignTotals, hotZone, nowMs,
+    });
 
+    // tx.update with a dotted key IS a nested path (unlike set+merge), as taskCounts always was.
     tx.update(runRef, {
       [`taskCounts.${chosen.id}`]: FieldValue.increment(1),
+      [`taskAssignTotals.${chosen.id}`]: FieldValue.increment(1),
     });
 
     return { taskId: chosen.id, taskIndex: tasks.indexOf(chosen) };
@@ -470,7 +531,11 @@ export async function claimSpecificTask(
       return { ok: false, reason: 'stationsFull' as const };
     }
 
-    tx.update(runRef, { [`taskCounts.${task.id}`]: FieldValue.increment(1) });
+    tx.update(runRef, {
+      [`taskCounts.${task.id}`]: FieldValue.increment(1),
+      // routing-spread: an operator-directed claim is still "a team was given this task".
+      [`taskAssignTotals.${task.id}`]: FieldValue.increment(1),
+    });
     return { ok: true };
   }));
 }

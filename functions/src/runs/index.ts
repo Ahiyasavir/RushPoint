@@ -12,6 +12,10 @@ import { planRunLimits, runHasRoomForPeople, type CreatorPlanDoc } from '@rushpo
 import { randomInt, randomBytes } from 'node:crypto';
 import * as functions from 'firebase-functions';
 import { loggedCallable, logBestEffort } from '../obs/log';
+import { recordRunEvent } from '../obs/runEvents';
+import type { RunEventTarget } from '../obs/runEvents';
+import { buildRunEvent, isRunEventType, eventsToCsv, normalizeAnswerText, answerTextMatches, type RunEvent, gameUsesLocation, requireStorageUrl } from '@rushpoint/shared';
+import { storageOriginOpts } from '../storageOriginOpts';
 import { enforceRateLimit } from '../rateLimitStore';
 import { db, docCachePolicy } from '../firebase';
 import { notifyCreator } from '../notify';
@@ -109,7 +113,7 @@ import {
   timeLimitClockStart,
   isUnlocked,
   lockedTaskIds,
-  unreachableTaskIds,
+  unreachableTaskIds, expiresInMs,
   // skip-keeps-the-stage: completed + operator-skipped, the ids that satisfy an unlock gate.
   gateSatisfiedTaskIds,
   // send-team-back: the pure rewind plan and the organizer-facing score ledger.
@@ -212,7 +216,9 @@ import { shouldFeedTask } from '../feedVisibility';
 import { applyStageCompletion } from './helpers';
 // Skipping ONE mission for ONE team (change: skip-single-task): the pure decision
 // plus the durable trail every privileged override leaves.
-import { planTaskSkip } from '@rushpoint/shared';
+import {
+  planTaskSkip, activeTaskIdAfterSkip, assignTeamNumbers, teamNumberOf,
+} from '@rushpoint/shared';
 import {
   writeAuditLog, auditBestEffort, AUDIT_TASK_SKIPPED,
   AUDIT_TEAM_HELD, AUDIT_TEAM_RESUMED, AUDIT_TEAM_REMOVED, AUDIT_TEAM_RESTORED, AUDIT_TEAM_RENAMED,
@@ -664,6 +670,9 @@ function assertGameLaunchable(game: Game): void {
       }
     }
   }
+  // launch-checks (race 10.12 debrief #9): a "[placeholder]" left in a mission is NOT refused here.
+  // Ahiya decided (14.12) it is a warning the creator sees in the Builder and the Dashboard before
+  // launching, never a wall (apps/creator-web/src/lib/gameReadiness.ts computeGameWarnings).
 }
 
 /**
@@ -1390,6 +1399,9 @@ export const startTeams = loggedCallable('startTeams', async (data, context) => 
   const heldForMembers = ready.filter((w) => teamShouldWaitForMembers(w, game));
   const targets = membersReady.map((w) => w.doc);
 
+  // jaffa-race-fixes: every starting team gets its number, in join order.
+  const teamNumbers = assignTeamNumbers(teamsSnap.docs.map((d) => ({ ...(d.data() as RunTeam), id: d.id })), targets.map((d) => d.id));
+
   const batch = db.batch();
   for (const doc of targets) {
     // A team's stages were built when it REGISTERED (joinRun). One that has not played yet
@@ -1403,7 +1415,10 @@ export const startTeams = loggedCallable('startTeams', async (data, context) => 
       ...s,
       ...(i === 0 ? { startedAt: now } : {}),
     }));
-    batch.update(doc.ref, { launched: true, startedAt: now, status: 'active', stages, updatedAt: now });
+    batch.update(doc.ref, {
+      launched: true, startedAt: now, status: 'active', stages, updatedAt: now,
+      ...(teamNumbers[doc.id] ? { teamNumber: teamNumbers[doc.id] } : {}),
+    });
   }
   await batch.commit();
 
@@ -2411,7 +2426,10 @@ export const skipTaskForTeam = loggedCallable('skipTaskForTeam', async (data, co
         }]),
       } : {}),
       ...(allDone ? { status: 'finished', finishedAt: now } : {}),
-      activeTaskId: null,
+      // jaffa-race-fixes: skipping a mission the team is not on must not take away the one it is on.
+      activeTaskId: activeTaskIdAfterSkip(stages, team.activeTaskId),
+      // jaffa-race-screens: the mission this team was standing on is gone, so its phone says so.
+      ...(targetId === team.activeTaskId && !allDone ? { closedTaskNotice: { taskId: targetId, title: taskTitle, at: now } } : {}),
       updatedAt: now,
     });
   });
@@ -3574,6 +3592,62 @@ export const getRunOutline = loggedCallable('getRunOutline', async (data, contex
 // Compute ranked standings for a run from the current team state. Used by both
 // finalizeRun (terminal) and refreshLeaderboard (live, mid-run) so the two can
 // never drift. `now` is the reference time for not-yet-finished teams.
+// The points a board ranks a team on, before the published speed bonus (fair-final-score):
+// the preset's mission points, then bonusPenalty (hints charged, bonuses granted) applied.
+// ONE function, read by buildRankings and by participantPoints, so the phone and the board
+// cannot disagree (race 10.12 follow up, 14.12: 252 in play, 245 at the finish).
+function rankedRawScore(game: Game, team: RunTeam, excludedMs: number): number {
+  let rawScore = 0;
+  switch (game.scoringPreset) {
+    case 'time_only':
+      rawScore = 0;
+      break;
+    case 'fixed_points_speed':
+      // Gate the speed bonus on REAL completion. Passing `team.finishedAt ?? now`
+      // scored an unfinished (started, no finishedAt) team as if it had finished at
+      // `now`, so its speed bonus decayed as wall-clock advanced — a phantom score
+      // that shrank between refreshes and broke live/final parity. Only a genuinely
+      // finished team feeds a finishedAt into the bonus math; otherwise
+      // scoreFixedPointsSpeed short-circuits to taskPoints (time-invariant).
+      // fix-fixed-points-speed-template-drift: the ROUTE EXPECTED-TOTAL is likewise
+      // summed from the per-task expectedDurationMinutesAtCompletion stamps the
+      // server wrote at each record's terminal transition (with a template fallback
+      // for legacy records), NOT re-reduced over game.stages — so a mid-run edit to
+      // a task's expected duration cannot retroactively re-score a finished team.
+      //
+      // fair-final-score (2026-10-05): the route speed bonus is no longer added at ranking. It
+      // never reached team.score, so the organizer's board disagreed with the phones. Passing
+      // no finishedAt makes scoreFixedPointsSpeed return the task points alone; the only time
+      // reward is finalSpeedBonus below, the same for every preset.
+      rawScore = scoreFixedPointsSpeed(team.stages, team.startedAt, undefined, game, excludedMs);
+      break;
+    case 'smart_weighted':
+      rawScore = scoreSmartWeighted(team.stages);
+      break;
+  }
+
+  // No completion bonus (fair-final-score): +500 for finishing turned 100 and 50 on the phones
+  // into 600 and 550 before the Z-score even started.
+  // Default a missing bonusPenalty to 0 (every other read of it in this file
+  // does) — the auto-refresh path reads teams with a raw cast (no parseRunTeam),
+  // so an absent field here would otherwise yield NaN in run.leaderboard.
+  const penalty = Number.isFinite(team.bonusPenalty) ? (team.bonusPenalty as number) : 0;
+  return applyPenalties(rawScore, penalty);
+}
+
+/**
+ * The score the team's own phone shows: exactly the board's points (before the speed bonus that
+ * only a published or final board adds). team.score counts mission points and operator adjustments
+ * only, so a paid hint or a flash, power up or zone bonus moved the board but not the phone.
+ * time_only boards rank on time; there the stored score is kept (the phone shows a clock).
+ */
+export function participantPoints(game: Game, team: RunTeam): number {
+  if (game.scoringPreset === 'time_only') return team.score ?? 0;
+  const excludedMs = teamExcludedMs(team.stages) + teamHeldExclusionMs(team) + teamStationWaitMs(team);
+  const v = rankedRawScore(game, team, excludedMs);
+  return Number.isFinite(v) ? v : (team.score ?? 0);
+}
+
 /**
  * @param opts.speedBonus  add finalSpeedBonus (fair-final-score): true for a PUBLISHED board and
  *   for finalizeRun, false (the default) for the organizer's unpublished live view. Ahiya,
@@ -3610,40 +3684,7 @@ export function buildRankings(game: Game, teams: RunTeam[], now: string, opts: {
     // team got one. The same argument again: a stored total, never `now`.
     const excludedMs = teamExcludedMs(team.stages) + teamHeldExclusionMs(team) + teamStationWaitMs(team);
 
-    switch (game.scoringPreset) {
-      case 'time_only':
-        rawScore = 0;
-        break;
-      case 'fixed_points_speed':
-        // Gate the speed bonus on REAL completion. Passing `team.finishedAt ?? now`
-        // scored an unfinished (started, no finishedAt) team as if it had finished at
-        // `now`, so its speed bonus decayed as wall-clock advanced — a phantom score
-        // that shrank between refreshes and broke live/final parity. Only a genuinely
-        // finished team feeds a finishedAt into the bonus math; otherwise
-        // scoreFixedPointsSpeed short-circuits to taskPoints (time-invariant).
-        // fix-fixed-points-speed-template-drift: the ROUTE EXPECTED-TOTAL is likewise
-        // summed from the per-task expectedDurationMinutesAtCompletion stamps the
-        // server wrote at each record's terminal transition (with a template fallback
-        // for legacy records), NOT re-reduced over game.stages — so a mid-run edit to
-        // a task's expected duration cannot retroactively re-score a finished team.
-        //
-        // fair-final-score (2026-10-05): the route speed bonus is no longer added at ranking. It
-        // never reached team.score, so the organizer's board disagreed with the phones. Passing
-        // no finishedAt makes scoreFixedPointsSpeed return the task points alone; the only time
-        // reward is finalSpeedBonus below, the same for every preset.
-        rawScore = scoreFixedPointsSpeed(team.stages, team.startedAt, undefined, game, excludedMs);
-        break;
-      case 'smart_weighted':
-        rawScore = scoreSmartWeighted(team.stages);
-        break;
-    }
-
-    // No completion bonus (fair-final-score): +500 for finishing turned 100 and 50 on the phones
-    // into 600 and 550 before the Z-score even started.
-    // Default a missing bonusPenalty to 0 (every other read of it in this file
-    // does) — the auto-refresh path reads teams with a raw cast (no parseRunTeam),
-    // so an absent field here would otherwise yield NaN in run.leaderboard.
-    rawScore = applyPenalties(rawScore, team.bonusPenalty ?? 0);
+    rawScore = rankedRawScore(game, team, excludedMs);
 
     // Gate the emitted duration on REAL completion, exactly as the fixed_points_speed
     // score above does. Passing `team.finishedAt ?? now` made an unfinished (started,
@@ -5340,6 +5381,8 @@ export const listRunTeams = loggedCallable('listRunTeams', async (data, context)
     return {
       id: t.id,
       displayName: t.displayName,
+      teamNumber: teamNumberOf(t),
+      ready: typeof t.readyAt === 'string',
       memberNames: t.memberNames ?? [],
       memberCount: t.memberCount ?? 1,
       status: t.status,
@@ -5519,7 +5562,16 @@ export async function resolveCallerTeam(
       team = q.docs[0].data() as RunTeam;
     }
   }
-  if (opts.requireController) assertController(team, uid);
+  if (opts.requireController) {
+    try {
+      assertController(team, uid);
+    } catch (err) {
+      // run-event-log (race 10.12 debrief מ13, #23): a phone that is not the team's sending phone
+      // tried to act. Logged so the debrief can count it, then refused exactly as before.
+      await recordRunEvent(ctx, 'controller.rejected', { teamId: team.id, deviceUid: uid, data: {} });
+      throw err;
+    }
+  }
   return { ctx, teamId: team.id, team, teamRef };
 }
 
@@ -5770,7 +5822,7 @@ export const transferController = loggedCallable('transferController', async (da
   };
   if (!toUid?.trim()) throw new functions.https.HttpsError('invalid-argument', 'toUid required');
 
-  const { teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const { teamRef, ctx: transferCtx } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(teamRef);
     if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
@@ -5780,6 +5832,9 @@ export const transferController = loggedCallable('transferController', async (da
       throw new functions.https.HttpsError('invalid-argument', 'Target device is not part of this team');
     }
     tx.update(teamRef, { controllerUid: toUid, updatedAt: new Date().toISOString() });
+  });
+  await recordRunEvent(transferCtx, 'controller.transferred', {
+    teamId: teamRef.id, deviceUid: uid, data: { fromUid: uid, toUid },
   });
   return { ok: true, controllerUid: toUid };
 });
@@ -5794,6 +5849,34 @@ export const claimController = loggedCallable('claimController', async (data, co
 
   // Any attached device may take control — the never-stuck fallback when the
   // controlling phone dies. Trust boundary stays at team level (attached uids).
+  const { teamRef, ctx: claimCtx } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const fromUid = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(teamRef);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
+    const team = snap.data() as RunTeam;
+    if (!attachedDeviceUids(team).includes(uid)) {
+      throw new functions.https.HttpsError('permission-denied', 'Not part of this team');
+    }
+    const prior = controllerUidOf(team);
+    if (prior !== uid) {
+      tx.update(teamRef, { controllerUid: uid, updatedAt: new Date().toISOString() });
+      return prior ?? null;
+    }
+    return undefined; // already the controller: nothing happened, nothing to log
+  });
+  if (fromUid !== undefined) {
+    await recordRunEvent(claimCtx, 'controller.claimed', { teamId: teamRef.id, deviceUid: uid, data: { fromUid } });
+  }
+  return { ok: true, controllerUid: uid };
+});
+
+// jaffa-race-screens: "we are ready" on the waiting screen. Any phone of the team, once, before the
+// start. Information for the organizer: nothing waits for it.
+export const setTeamReady = loggedCallable('setTeamReady', async (data, context) => {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Sign in required');
+  const uid = context.auth.uid;
+  await enforceRateLimit(uid, 'setTeamReady');
+  const { ownerUid, gameId, runId, code } = data as { ownerUid?: string; gameId?: string; runId?: string; code?: string };
   const { teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(teamRef);
@@ -5802,11 +5885,11 @@ export const claimController = loggedCallable('claimController', async (data, co
     if (!attachedDeviceUids(team).includes(uid)) {
       throw new functions.https.HttpsError('permission-denied', 'Not part of this team');
     }
-    if (controllerUidOf(team) !== uid) {
-      tx.update(teamRef, { controllerUid: uid, updatedAt: new Date().toISOString() });
-    }
+    if (team.removed === true || team.launched || team.readyAt) return;
+    const now = new Date().toISOString();
+    tx.update(teamRef, { readyAt: now, updatedAt: now });
   });
-  return { ok: true, controllerUid: uid };
+  return { ok: true };
 });
 
 // Assign the next unassigned task within the team's active stage. Single-task
@@ -5888,6 +5971,27 @@ function sweepExpiredInFlight(
   return { stages, expiredTaskId: assignedRec.taskId, timeUp, title: gameTask.title ?? '' };
 }
 
+/** What the event log records about a swept mission (change: run-event-log). */
+export interface ExpiredInfo { taskId: string; timeUp: boolean; assignedAt: string | null; limitMin: number | null }
+function expiredInfo(
+  swept: { expiredTaskId: string; timeUp: boolean },
+  rec: { startedAt?: string } | undefined,
+  task: { timeLimitMinutes?: number; expiresAfterMinutes?: number } | undefined,
+): ExpiredInfo {
+  const limit = swept.timeUp ? task?.timeLimitMinutes : task?.expiresAfterMinutes;
+  return {
+    taskId: swept.expiredTaskId, timeUp: swept.timeUp,
+    assignedAt: typeof rec?.startedAt === 'string' ? rec.startedAt : null,
+    limitMin: typeof limit === 'number' && Number.isFinite(limit) ? limit : null,
+  };
+}
+async function recordExpired(target: RunEventTarget, teamId: string, e: ExpiredInfo): Promise<void> {
+  await recordRunEvent(target, 'task.expired', {
+    teamId, taskId: e.taskId,
+    data: { assignedAt: e.assignedAt, limitMin: e.limitMin, cause: e.timeUp ? 'timeLimit' : 'expired' },
+  });
+}
+
 // Advance a team's state on a POLL (getMyTeamState) — scheduled-release unlock and
 // task-expiry sweep (change: fix-getmyteamstate-hotpath-writes). getMyTeamState is
 // the hottest callable (every attached device, every few seconds); doing these
@@ -5912,6 +6016,8 @@ export async function advanceTeamStateOnPoll(args: {
   persist: (patch: Record<string, unknown>) => Promise<unknown>;
   release: (taskId: string) => Promise<unknown>;
   onPersistError: (op: string, err: unknown) => void;
+  /** run-event-log: told once, after a sweep was PERSISTED (so a racing poll cannot log twice). */
+  onExpired?: (e: ExpiredInfo) => Promise<unknown>;
 }): Promise<void> {
   const { team, game, launchedAt, nowMs, isController } = args;
   const nowIso = new Date(nowMs).toISOString();
@@ -5953,6 +6059,7 @@ export async function advanceTeamStateOnPoll(args: {
             updatedAt: nowIso,
           });
           await args.release(swept.expiredTaskId);
+          if (args.onExpired) await args.onExpired(expiredInfo(swept, assignedRec, gt));
         } catch (e) { args.onPersistError('poll.sweep', e); }
       }
     }
@@ -5986,16 +6093,16 @@ function stationWaitSettlePatch(team: RunTeam, nowIso: string): Record<string, u
 async function stampStationWait(teamRef: FirebaseFirestore.DocumentReference, nowIso: string): Promise<void> {
   const nowMs = Date.parse(nowIso);
   try {
-    await db.runTransaction(async (tx) => {
+    const opened = await db.runTransaction(async (tx): Promise<boolean> => {
       const snap = await tx.get(teamRef);
-      if (!snap.exists) return;
+      if (!snap.exists) return false;
       const team = snap.data() as RunTeam;
-      if (team.held === true || team.status === 'finished') return;
+      if (team.held === true || team.status === 'finished') return false;
       const holding = (team.stages ?? []).some((s) => s.status === 'active' && s.tasks.some((t) => t.status === 'assigned'));
-      if (holding) return;
+      if (holding) return false;
       const verdict = stationWaitStamp(team, nowMs);
-      if (verdict === 'none') return;
-      if (verdict === 'beat') { tx.update(teamRef, { stationWaitSeenAt: nowIso }); return; }
+      if (verdict === 'none') return false;
+      if (verdict === 'beat') { tx.update(teamRef, { stationWaitSeenAt: nowIso }); return false; }
       // 'restart': the phone was quiet past the allowance. Keep what the old wait earned.
       const earned = verdict === 'restart' ? settleStationWait(team, nowMs) : null;
       tx.update(teamRef, {
@@ -6003,7 +6110,13 @@ async function stampStationWait(teamRef: FirebaseFirestore.DocumentReference, no
         stationWaitSeenAt: nowIso,
         ...(earned ? { stationWaitMs: earned.totalMs } : {}),
       });
+      return true;
     });
+    // run-event-log: a wait that OPENS is logged once (a heartbeat 'beat' is not an event).
+    if (opened) {
+      const seg = teamRef.path.split('/'); // users/{o}/games/{g}/runs/{r}/teams/{t}
+      await recordRunEvent({ ownerUid: seg[1], gameId: seg[3], runId: seg[5] }, 'routing.waiting', { teamId: teamRef.id, data: {} });
+    }
   } catch (e) {
     logBestEffort('stationWait.stamp', { teamId: teamRef.id }, e);
   }
@@ -6087,6 +6200,7 @@ export async function assignNextInActiveStage(
           updatedAt: now,
         });
         await releaseTask(swept.expiredTaskId, ownerUid, gameId, runId);
+        await recordExpired({ ownerUid, gameId, runId }, teamId, expiredInfo(swept, assignedRec, gt));
         team.stages = swept.stages;
       }
     }
@@ -6669,6 +6783,47 @@ export const markTeamArrived = loggedCallable('markTeamArrived', async (data, co
   return { ok: true, changed };
 });
 
+// ─── requestArrivalByPhoto (change: photo-instead-of-gps, race 10.12 debrief #8) ─
+//
+// GPS fails indoors and between tall buildings, and on 10.12 teams stood at the right door unable to
+// open the mission. Any phone of the team may send a photo of the spot; it is stored on the mission
+// record as `arrivalPhoto` for the organizer, who looks and lets them in with markTeamArrived. The
+// request itself opens nothing. The photo must be the caller's own upload for this run (the same
+// IDOR guard as submitStationPhoto).
+export const requestArrivalByPhoto = loggedCallable('requestArrivalByPhoto', async (data, context) => {
+  const uid = requireAuth(context);
+  await enforceRateLimit(uid, 'requestArrivalByPhoto');
+  const { taskId, photoUrl, ownerUid, gameId, runId, code } = data as {
+    taskId?: string; photoUrl?: string; ownerUid?: string; gameId?: string; runId?: string; code?: string;
+  };
+  const cleanTaskId = validate(() => requireString(taskId, 'taskId', MAX_ID_LEN));
+  const { ctx, teamId, teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const url = validate(() => requireStorageUrl(photoUrl, ctx.runId, uid, storageOriginOpts()));
+  const now = new Date().toISOString();
+  let alreadyArrived = false;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(teamRef);
+    if (!snap.exists) throw new functions.https.HttpsError('not-found', 'Team not found');
+    const team = snap.data() as RunTeam;
+    let held = false;
+    const stages = team.stages.map((s) => ({
+      ...s,
+      tasks: s.tasks.map((r) => {
+        if (r.taskId !== cleanTaskId || r.status !== 'assigned') return r;
+        held = true;
+        if (r.arrivedAt != null) { alreadyArrived = true; return r; }
+        return { ...r, arrivalPhoto: { url, at: now, by: uid } };
+      }),
+    }));
+    if (!held) throw new functions.https.HttpsError('failed-precondition', 'The team is not on that mission');
+    if (!alreadyArrived) tx.update(teamRef, { stages, updatedAt: now });
+  });
+  if (!alreadyArrived) {
+    await recordRunEvent(ctx, 'arrival.photo', { teamId, deviceUid: uid, taskId: cleanTaskId, data: { url } });
+  }
+  return { ok: true, alreadyArrived };
+});
+
 // ─── reportArrival (unseal a hidden-location task once the team is there) ─────
 // change: play-task-gating (wave D).
 //
@@ -6689,6 +6844,18 @@ export const markTeamArrived = loggedCallable('markTeamArrived', async (data, co
 // The verdict is LATCHED (`RunTaskRecord.arrivedAt`) rather than re-evaluated per
 // read: arrival must survive a reload, a GPS dropout, and an offline spell. A
 // per-read evaluation would re-seal the task in the player's hands mid-play.
+// run-event-log: "too far" arrival probes are logged at most once per ARRIVAL_MISS_LOG_MS per
+// team and mission. In process (telemetry only: several processes would just log a little more).
+const ARRIVAL_MISS_LOG_MS = 60_000;
+const lastArrivalMissLog = new Map<string, number>();
+function shouldLogArrivalMiss(key: string, nowMs: number): boolean {
+  const last = lastArrivalMissLog.get(key);
+  if (last !== undefined && nowMs - last < ARRIVAL_MISS_LOG_MS) return false;
+  if (lastArrivalMissLog.size > 20_000) lastArrivalMissLog.clear();
+  lastArrivalMissLog.set(key, nowMs);
+  return true;
+}
+
 export const reportArrival = loggedCallable('reportArrival', async (data, context) => {
   const uid = requireAuth(context);
   await enforceRateLimit(uid, 'reportArrival');
@@ -6700,9 +6867,10 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
   };
   if (!taskId) throw new functions.https.HttpsError('invalid-argument', 'taskId required');
   assertCoordIfPresent(lat, lng);
-  const { ctx, teamId, team, teamRef } = await resolveCallerTeam(
-    uid, { ownerUid, gameId, runId, code }, { requireController: true },
-  );
+  // any-phone-arrives (race 10.12 debrief #5, מ3): ANY attached phone may prove arrival. It is a
+  // latch that scores nothing (answers still need the controller), and on 10.12 teams stood at the
+  // spot while the one phone allowed to say so had no fix.
+  const { ctx, teamId, team, teamRef } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
   assertTeamMayAdvance(team); // staff-console-field-ops — a held team cannot unseal
 
   // The game template cannot change mid-run, and this is a hot participant path
@@ -6718,6 +6886,9 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
   // arrival-needs-a-usable-fix: did the grace window let a coarse fix unseal this?
   // Recorded on the latch below, organizer-facing only.
   let unsealUnverified = false;
+  // run-event-log (race 10.12: 323 attempts, 15 unsealed, no reason kept for the rest).
+  const eventTarget = { ownerUid: ctx.ownerUid, gameId: ctx.gameId, runId: ctx.runId };
+  let arrivalMeasure: { distanceM: number; accuracyM: number | null; radiusM: number } | null = null;
 
   // located-mission-arrival: a located mission of a gated run is checked exactly like a hidden one
   // (same fix, radius, accuracy and grace rules). Anything else has nothing to unseal — a no-op
@@ -6740,6 +6911,11 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
       }
     } else {
       const distM = haversineKm({ lat, lng }, c!) * 1000;
+      arrivalMeasure = {
+        distanceM: Math.round(distM),
+        accuracyM: typeof accuracyMeters === 'number' && Number.isFinite(accuracyMeters) ? Math.round(accuracyMeters) : null,
+        radiusM: task.geofenceRadiusMeters ?? defaultRadiusFor(mode),
+      };
       // A coarse fix must not UNSEAL a hidden mission either (change:
       // arrival-needs-a-usable-fix) - revealing the spot to someone who is not there
       // is the same defect wearing the treasure-hunt costume. Retriable, and the
@@ -6769,6 +6945,9 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
             { merge: true },
           ).catch(() => undefined);
         }
+        await recordRunEvent(eventTarget, 'arrival.attempt', {
+          teamId, deviceUid: uid, taskId, data: { ...arrivalMeasure, outcome: 'low_accuracy' },
+        });
         return { arrived: false, retriable: true, reason: 'Hold still for a moment so we can see where you are' };
       }
       unsealUnverified = fix.unverified;
@@ -6781,6 +6960,13 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
         // Reason strings for hidden tasks are digit-free by contract; never fall
         // back to a message that carries the distance. A VISIBLE located mission's point is on
         // the map already, so the distance is no secret there (located-mission-arrival).
+        // The phone probes while walking, so "too far" is logged at most once a minute per team
+        // and mission (a write per probe would cost thousands at 100 teams).
+        if (shouldLogArrivalMiss(`${ctx.runId}:${teamId}:${taskId}`, nowMs)) {
+          await recordRunEvent(eventTarget, 'arrival.attempt', {
+            teamId, deviceUid: uid, taskId, data: { ...arrivalMeasure, outcome: 'too_far' },
+          });
+        }
         return {
           arrived: false,
           reason: verdict.reason ?? (task.hideLocation ? 'Not here yet — keep following the clue' : 'Not here yet — walk to the point on the map'),
@@ -6788,6 +6974,12 @@ export const reportArrival = loggedCallable('reportArrival', async (data, contex
         };
       }
     }
+  }
+
+  if (arrivalMeasure) {
+    await recordRunEvent(eventTarget, 'arrival.attempt', {
+      teamId, deviceUid: uid, taskId, data: { ...arrivalMeasure, outcome: 'unsealed' },
+    });
   }
 
   // Latch. Read-modify-write of the WHOLE stages array — never a dotted-path
@@ -6976,6 +7168,14 @@ async function evaluateTeamOutOfBounds(
   } catch {
     return { outOfBounds: false, reason: 'unverifiable', metersOutside: null };
   }
+}
+
+/** Time until the held mission's window closes, or null (no held mission, no window). */
+function activeTaskExpiresInMs(team: RunTeam, game: Game, launchedAt: string | undefined, nowMs: number): number | null {
+  const stage = (team.stages ?? []).find((st) => st.status === 'active');
+  const rec = stage?.tasks?.find((r) => r.status === 'assigned');
+  if (!rec) return null;
+  return expiresInMs(findGameTask(game, rec.taskId), launchedAt, nowMs);
 }
 
 /** The held mission's remaining time for this team, or null (no held mission, no limit). */
@@ -7278,6 +7478,18 @@ export const submitTaskAnswer = loggedCallable('submitTaskAnswer', async (data, 
     : ordering
       ? matchesOrderedAnswer(task.orderItems as string[], orderedAnswer)
       : matchesTaskAnswer(task, String(answer));
+  // run-event-log: what was typed and how it compared, for the debrief (מ15). Logged outside any
+  // transaction, so a retried transaction cannot log twice.
+  {
+    const typed = ordering ? JSON.stringify(orderedAnswer ?? null) : String(answer ?? '');
+    await recordRunEvent(ctx, correct ? 'answer.right' : 'answer.wrong', {
+      teamId, deviceUid: uid, taskId,
+      data: {
+        typed, normalized: ordering ? typed : normalizeAnswerText(typed), callable: 'submitTaskAnswer',
+        attempt: (team.taskAttempts?.[taskId] ?? 0) + 1,
+      },
+    });
+  }
   if (!correct) {
     // Record the wrong attempt under a real nested map (not a dotted key).
     // Tracked when ANY consumer needs it: the attempt-limit cap (row 42), hint
@@ -7472,8 +7684,15 @@ export const submitSequenceStep = loggedCallable('submitSequenceStep', async (da
   }
 
   const step = task.steps[stepIndex];
-  const expected = step.answer?.trim().toLowerCase();
-  const ok = !expected || (answer ?? '').trim().toLowerCase() === expected; // no answer = tap-to-confirm
+  const expected = step.answer?.trim();
+  // lenient-answers (debrief #20): a sequence step is judged like every other typed answer.
+  const ok = !expected || answerTextMatches(answer ?? '', expected); // no answer = tap-to-confirm
+  if (expected) {
+    await recordRunEvent(ctx, ok ? 'answer.right' : 'answer.wrong', {
+      teamId, deviceUid: uid, taskId,
+      data: { typed: String(answer ?? ''), normalized: normalizeAnswerText(String(answer ?? '')), callable: 'submitSequenceStep', attempt: stepIndex + 1 },
+    });
+  }
   // Normal run: a wrong step stops here and says so. Sealed run: it FALLS THROUGH and
   // advances like any other answer — being told nothing while also being blocked is
   // the stuck-player-with-no-signal failure this mode must never create.
@@ -7648,6 +7867,7 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
     persist: (patch) => db.doc(teamPath(ctx.ownerUid, ctx.gameId, ctx.runId, team.id)).update(patch),
     release: (taskId) => releaseTask(taskId, ctx.ownerUid, ctx.gameId, ctx.runId),
     onPersistError: (op, e) => logBestEffort(op, { runId: ctx.runId, teamId: team.id }, e),
+    onExpired: (e) => recordExpired(ctx, team.id, e),
   });
 
   // Build a map of taskId → sanitized content for tasks in the active stage.
@@ -7883,7 +8103,15 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
   // stripped in both modes (they are simply never allow-listed), because a stored
   // `wasCorrect` has no participant use in any game and would void this feature.
   return {
-    team: sanitizeTeamForParticipant(team, sealed),
+    // The phone's score is the board's points (participantPoints), so a paid hint or a bonus
+    // shows the moment it lands and the finish screen says the same number. A sealed run keeps
+    // whatever the projection allows (no live score at all).
+    team: (() => {
+      const projected = sanitizeTeamForParticipant(team, sealed);
+      return !sealed && typeof (projected as { score?: unknown }).score === 'number'
+        ? { ...projected, score: participantPoints(game, team) }
+        : projected;
+    })(),
     // Seconds since each of this team's phones last asked (team-phones-simple D5). Only uids the
     // team already knows; an unknown phone is simply absent, which the verdict reads as NOT quiet.
     devicePresence: devicePresence.list(presenceKey, Date.now())
@@ -7947,11 +8175,18 @@ export const getMyTeamState = loggedCallable('getMyTeamState', async (data, cont
       // card/modal content. Cleaned at the echo boundary so even a legacy/hand-edited
       // doc with a non-https image is https-guarded on the way out. null when unset.
       instructions: cleanGameInstructions(game.instructions) ?? null,
+      // gps-preflight (race 10.12 debrief #7): the waiting screen offers a GPS check only when the
+      // game will need one. Before the start no mission is handed out, so the phone cannot tell.
+      usesLocation: gameUsesLocation(game),
     },
     activeStageTasks,
     // mission-time-limit: how long this team has left on the mission it holds, on the SERVER's
     // clock, as a DURATION (the phone counts it down from when it received it). null = no limit.
     activeTaskTimeLeftMs: activeTaskTimeLeftMs(team, game, Date.now(), run.arrivalGate === true),
+    // expiry-countdown-from-server (race 10.12 debrief מ2): the held mission's WINDOW (expiresAt /
+    // expiresAfterMinutes), also as a duration on the server's clock. The phone used to compute
+    // closesAt - Date.now() itself, and phones with a drifted clock showed different times.
+    activeTaskExpiresInMs: activeTaskExpiresInMs(team, game, run.launchedAt, Date.now()),
     // wave-f (next-task-regression, Bug A): ids of active-stage tasks that are
     // genuinely release/unlock-gated (routing cannot hand them out yet). The play
     // UI uses this — NOT the presence of omitted content — to decide "all
@@ -8384,4 +8619,68 @@ export const getRunSurveyResults = loggedCallable('getRunSurveyResults', async (
   });
 
   return { results };
+});
+
+// ─── Run event log: phone diagnostics and the organizer's export (change: run-event-log) ──────
+//
+// Race 10.12 debrief (מ15, #26): after the race nobody could tell WHY a phone could not get a GPS
+// fix, a camera refused, an upload retried. A phone now flushes those diagnostics here in small
+// batches; `buildRunEvent` accepts only `client.*` from a phone, so it can never forge an answer
+// or an arrival verdict. The organizer downloads the whole log as CSV.
+
+export const RUN_EVENT_CLIENT_BATCH_MAX = 50;
+export const RUN_EVENT_EXPORT_MAX = 20_000;
+
+export const logRunEvents = loggedCallable('logRunEvents', async (data, context) => {
+  const uid = requireAuth(context);
+  await enforceRateLimit(uid, 'logRunEvents');
+  const { events, ownerUid, gameId, runId, code } = (data ?? {}) as {
+    events?: unknown; ownerUid?: string; gameId?: string; runId?: string; code?: string;
+  };
+  if (!Array.isArray(events) || events.length === 0) return { stored: 0, dropped: 0 };
+  if (events.length > RUN_EVENT_CLIENT_BATCH_MAX) {
+    throw new functions.https.HttpsError('invalid-argument', `At most ${RUN_EVENT_CLIENT_BATCH_MAX} events per call`);
+  }
+  // Any attached phone may report (a viewer's GPS failing is exactly what we need to see).
+  const { ctx, teamId } = await resolveCallerTeam(uid, { ownerUid, gameId, runId, code });
+  const nowIso = new Date().toISOString();
+  const built = events.map((raw) => {
+    const e = (raw && typeof raw === 'object' ? raw : {}) as { type?: unknown; taskId?: unknown; data?: unknown };
+    return isRunEventType(e.type)
+      ? buildRunEvent(e.type, {
+        source: 'client', teamId, deviceUid: uid,
+        taskId: typeof e.taskId === 'string' ? e.taskId : undefined,
+        data: e.data && typeof e.data === 'object' ? e.data as Record<string, unknown> : {},
+      }, nowIso)
+      : null;
+  });
+  const keep = built.filter((e): e is NonNullable<typeof e> => e !== null);
+  if (keep.length > 0) {
+    const col = db.collection(FIRESTORE_PATHS.runEventsCol(ctx.ownerUid, ctx.gameId, ctx.runId));
+    const batch = db.batch();
+    for (const e of keep) batch.set(col.doc(), e);
+    await batch.commit();
+  }
+  return { stored: keep.length, dropped: built.length - keep.length };
+});
+
+export const exportRunEvents = loggedCallable('exportRunEvents', async (data, context) => {
+  const callerUid = requireAuth(context);
+  await enforceRateLimit(callerUid, 'exportRunEvents');
+  const { gameId, runId, ownerUid: ownerIn } = (data ?? {}) as { gameId?: string; runId?: string; ownerUid?: string };
+  if (typeof gameId !== 'string' || !gameId || typeof runId !== 'string' || !runId) {
+    throw new functions.https.HttpsError('invalid-argument', 'gameId and runId required');
+  }
+  const ownerUid = typeof ownerIn === 'string' && ownerIn ? ownerIn : callerUid;
+  assertOwnerOrPlatformAdmin(context, ownerUid);
+  const snap = await db.collection(FIRESTORE_PATHS.runEventsCol(ownerUid, gameId, runId))
+    .orderBy('at').limit(RUN_EVENT_EXPORT_MAX + 1).get();
+  const all = snap.docs.map((d) => d.data() as RunEvent);
+  const truncated = all.length > RUN_EVENT_EXPORT_MAX;
+  const events = truncated ? all.slice(0, RUN_EVENT_EXPORT_MAX) : all;
+  const counts: Record<string, number> = {};
+  for (const e of events) counts[e.type] = (counts[e.type] ?? 0) + 1;
+  // The log holds what players typed: who downloaded it, and when, must stay answerable.
+  await auditBestEffort({ ownerUid, gameId, runId, operatorId: callerUid, actionType: 'run_events_exported', newValue: events.length });
+  return { csv: eventsToCsv(events), count: events.length, truncated, counts };
 });

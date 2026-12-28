@@ -1,14 +1,15 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { ensureAuth } from './services/firebase';
-import { clearSession, loadSession, loadStaffSession, type Session } from './store';
+import { clearSession, loadSession, loadSound, loadStaffSession, type Session } from './store';
 import JoinScreen from './screens/JoinScreen';
 import ConnectionBanner from './components/ConnectionBanner';
-import BackgroundUploads from './components/BackgroundUploads';
+import BackgroundUploadsGate from './components/BackgroundUploadsGate';
 import { DialogHost } from './components/dialog';
 import { Spinner } from './components/Spinner';
 import { LoadingView } from './components/LoadingView';
 import { I18nProvider, useT } from './i18nContext';
 import { unlockAudio } from './lib/sound';
+import { haptic } from './lib/haptics';
 import { resolvePlayRoute, resumeOrJoin, stripStaffParams } from './lib/playRoute';
 import { demoPromoSearch, shouldOfferDemo } from './lib/demoEntry';
 import { lazyWithRetry } from './lib/lazyWithRetry';
@@ -117,6 +118,17 @@ function AppInner() {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
     };
+  }, []);
+
+  // player-ux-hooked: a tiny buzz under every tapped button (Android; muted with the sound toggle,
+  // silent under reduced motion). On click, not pointerdown, so scrolling never buzzes.
+  useEffect(() => {
+    const tap = (e: Event) => {
+      const button = (e.target as Element | null)?.closest?.('button');
+      if (button && !button.disabled && loadSound()) haptic('tap');
+    };
+    document.addEventListener('click', tap, true);
+    return () => document.removeEventListener('click', tap, true);
   }, []);
 
   // Leaving staff mode MUST rewrite the URL. Otherwise the same address
@@ -296,7 +308,7 @@ function AppInner() {
     <>
       <ConnectionBanner />
       {/* background-media-upload: approved media still uploading, from any screen of the run. */}
-      {session && <BackgroundUploads />}
+      {session && <BackgroundUploadsGate />}
       {bottom === 'play' && session
         ? (
           <Suspense fallback={routeFallback}>

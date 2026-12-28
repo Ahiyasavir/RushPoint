@@ -22,6 +22,10 @@ to read it each time: the parts that drive decisions are condensed in `reference
    any rule here.
 3. `references/gates.md`: the hard gates and the scored checks. You run these in step 5.
 
+4. `references/cool-vs-troll.md`: what "cool" and "troll" mean for 14 to 17 (tests, evidence
+   grades) and the **originality rule** (new mechanic, not new topic). Read it for any teen batch,
+   and whenever he asks for originals.
+
 Read these when the step needs them:
 - `references/foundations.md`: why teens engage, the research in one page (step 2)
 - `references/categories.md`: the 16 mission categories with seeds (step 2)
@@ -62,6 +66,10 @@ different categories**, one line each, and mark each one `typical` / `uncommon` 
 likely another hunt app would already have it). **Drop the typical ones**, unless it is a known
 format with a twist that removes what made it typical. Keep 1.5 to 2 times more survivors than
 you need, because steps 5 and 6 kill some.
+
+**Also write the mechanic in four words per concept and compare it with the bank** (dump with
+`dump_bank.ts`): if an existing entry has the same four words, it is not original (lessons L49;
+families the bank lacks are in `references/cool-vs-troll.md` section 4).
 
 Use the category seeds and the "what makes it good" line in `references/categories.md`.
 Real formats beat invented ones: Taskmaster, Jet Lag, the Amazing Race, GISH, Cruel 2 B Kind, the

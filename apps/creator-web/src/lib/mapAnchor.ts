@@ -10,9 +10,22 @@
 // .tsx is decided unobserved. See scripts/test-map-anchor.ts.
 import { isValidCoord } from '@rushpoint/shared';
 
-/** Central Israel — the view a game with nothing placed anywhere still opens on. */
-export const DEFAULT_CENTER: [number, number] = [35.21, 31.77];
-export const DEFAULT_ZOOM = 8;
+/**
+ * Jerusalem at CITY zoom: the view a game with nothing placed anywhere, and no
+ * granted position, opens on (change: overnight-ux-2026-12-15). It used to be zoom 8
+ * over the whole country, where one click dropped a pin in the middle of nowhere.
+ */
+export const DEFAULT_CENTER: [number, number] = [35.2137, 31.7683];
+export const CITY_ZOOM = 13;
+export const DEFAULT_ZOOM = CITY_ZOOM;
+/** The creator's own position (only when the browser had ALREADY granted it). */
+export const HERE_ZOOM = 15;
+/**
+ * Street level: below this a click does not place a pin, it zooms toward the click.
+ * At 14 a pixel is about 8 m in Israel, close enough that the draggable pin is a
+ * fine adjustment rather than a relocation.
+ */
+export const MIN_PIN_ZOOM = 14;
 /** Unchanged from before this change: a mission that has its own pin opens on it. */
 export const SELF_ZOOM = 14;
 
@@ -24,6 +37,11 @@ export const MIN_ANCHOR_ZOOM = 8;
  * to identify, not easier — and the derived zoom exceeds it on tall containers.
  */
 export const MAX_ANCHOR_ZOOM = 18;
+/**
+ * The camera never OPENS past 17: OpenTopoMap's street tiles stop there, so 18 drew a
+ * blurred, overzoomed raster of rooftops (overnight UX pass, 2026-12-15).
+ */
+export const OPEN_MAX_ZOOM = 17;
 /**
  * Small on purpose: fitBounds padding is applied to BOTH sides, and the shortest
  * container the picker is given is `h-44` (176px). Anything generous inverts the
@@ -108,6 +126,8 @@ const defaultView = (): InitialView => ({ kind: 'point', center: [...DEFAULT_CEN
 export function resolveInitialView(opts?: {
   self?: LatLng | null;
   anchors?: readonly (LatLng | null | undefined)[];
+  /** The creator's position, ONLY if geolocation was already granted. Never prompt for it. */
+  here?: LatLng | null;
   viewportPx?: number;
 }): InitialView {
   if (!opts || typeof opts !== 'object') return defaultView();
@@ -117,7 +137,10 @@ export function resolveInitialView(opts?: {
   }
 
   const placed = Array.isArray(opts.anchors) ? opts.anchors.filter(isPlacedCoord) : [];
-  if (placed.length === 0) return defaultView();
+  if (placed.length === 0) {
+    if (isPlacedCoord(opts.here)) return { kind: 'point', center: [opts.here.lng, opts.here.lat], zoom: HERE_ZOOM };
+    return defaultView();
+  }
 
   let west = placed[0].lng;
   let east = placed[0].lng;
@@ -135,7 +158,20 @@ export function resolveInitialView(opts?: {
     bounds: [[west, south], [east, north]],
     // A CEILING on how far fitBounds may zoom in — it governs the single-pin and
     // tight-cluster cases, and is simply not reached by a spread-out game.
-    maxZoom: neighbourhoodZoom((south + north) / 2, opts.viewportPx as number),
+    maxZoom: Math.min(OPEN_MAX_ZOOM, neighbourhoodZoom((south + north) / 2, opts.viewportPx as number)),
     padding: ANCHOR_PADDING_PX,
   };
+}
+
+export type PinPlacementVerdict = { kind: 'place' } | { kind: 'zoomIn'; zoom: number };
+
+/**
+ * May a click at this zoom drop a pin? Below street level it may not: the map zooms
+ * toward the click instead and says so. Fails OPEN on an unreadable zoom, since the
+ * pin is draggable and blocking a creator on a measuring glitch would be worse.
+ */
+export function pinPlacementVerdict(zoom: unknown): PinPlacementVerdict {
+  if (typeof zoom !== 'number' || !Number.isFinite(zoom)) return { kind: 'place' };
+  if (zoom >= MIN_PIN_ZOOM) return { kind: 'place' };
+  return { kind: 'zoomIn', zoom: Math.min(MAX_ANCHOR_ZOOM, Math.max(zoom + 1, MIN_PIN_ZOOM + 1)) };
 }

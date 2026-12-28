@@ -536,9 +536,7 @@ function Landing({ authCard, onStart }: { authCard: ReactNode; onStart: (occasio
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-3 mt-4">
-              <a href={DEMO_URL} target="_blank" rel="noreferrer">
-                <Button variant="ghost" className="!px-6 !py-3 !text-base">{l.tryDemo}</Button>
-              </a>
+              <a href={DEMO_URL} target="_blank" rel="noreferrer" className="text-sm font-semibold text-ink-fire hover:bg-rp-fire/10 px-3 py-2.5 rounded-xl transition-colors">{l.tryDemo}</a>
               <a href="#how" className="text-sm font-medium text-[--ink-2] hover:text-[--ink-1] px-3 py-2.5 rounded-xl hover:bg-[--surface-2] transition-colors">{l.ctaSecondary}</a>
             </div>
             <p className="mt-3 text-[14px] font-medium text-[--ink-2]">{l.noSignupNote}</p>

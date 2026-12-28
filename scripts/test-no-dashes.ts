@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { translations as creatorT } from '../apps/creator-web/src/i18n';
 import { translations as playT } from '../apps/play-web/src/i18n';
+import '../apps/play-web/src/i18n.staff'; // fills t.staff, so it is checked like the rest
 import { LANDING_PAGES } from './lib/landingPages';
 import { TASK_BANK } from '../apps/creator-web/src/taskBank';
 

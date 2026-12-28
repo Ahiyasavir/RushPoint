@@ -92,6 +92,16 @@ export function availableGameTypes(templates: readonly WizardTemplateOption[]): 
  */
 export type WizardPath = 'scratch' | 'guided' | 'smart_build';
 
+/**
+ * The ways in the path step offers (overnight UX 15.12). The story path is shown
+ * only when a template can actually answer it: offered empty, it led a creator to
+ * a dead end that told them to go tag a template on an admin page they cannot see.
+ */
+export function offeredWizardPaths(templates: readonly WizardTemplateOption[]): WizardPath[] {
+  const story = Array.isArray(templates) && availableGameTypes(templates).length > 0;
+  return story ? ['smart_build', 'guided', 'scratch'] : ['smart_build', 'scratch'];
+}
+
 /** Where the wizard is. `closed` is a cancelled wizard; `done` is a finished one. */
 export type WizardStep = 'name' | 'path' | 'details' | 'smartBuildDetails' | 'done' | 'closed';
 

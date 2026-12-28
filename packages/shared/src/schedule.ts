@@ -148,6 +148,21 @@ export function expiryInstantMs(
 }
 
 /**
+ * Time left until the mission's window closes, as a DURATION on the caller's (server's) clock
+ * (change: expiry-countdown-from-server). The phone counts it down from when it received it and
+ * never compares an instant with its own clock. ≥ 0; null = no window (or not computable).
+ */
+export function expiresInMs(
+  gate: ExpiryGate | null | undefined,
+  runStartedAt: string | number | null | undefined,
+  nowMs: number,
+): number | null {
+  if (!Number.isFinite(nowMs)) return null;
+  const closes = expiryInstantMs(gate, runStartedAt);
+  return closes === null || !Number.isFinite(closes) ? null : Math.max(0, closes - nowMs);
+}
+
+/**
  * Static save-time validation of a release+expiry window. Returns an error
  * string when BOTH `releaseAfterMinutes` and `expiresAfterMinutes` are set and
  * the expiry is ≤ the release (an empty window — the task could never be

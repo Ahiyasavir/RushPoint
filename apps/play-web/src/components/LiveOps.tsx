@@ -7,11 +7,13 @@ import { feedback } from '../lib/sound';
 import { db } from '../services/firebase';
 import { translations } from '../i18n';
 import { haptic } from '../lib/haptics';
+import { newMessageIds } from '../lib/messageCue';
 import { boardTimeSeconds, formatDuration } from '../lib/boardTime';
 import { TAP_INLINE } from '../lib/interaction';
 import { loadDismissed, saveDismissed } from '../lib/dismissedAnnouncements';
 import { Collapsible } from './ui';
-import { Icon } from './Icon';
+import { Icon, medalFor } from './Icon';
+import { boardHook, rankRose } from '../lib/boardHook';
 
 interface Ctx { ownerUid: string; gameId: string; runId: string }
 
@@ -61,8 +63,12 @@ interface FlashDoc { id: string; title: string; titleHe?: string; description?: 
 // the map/task card so it never covers the active mission UI.
 export default function LiveOps({
   ctx, leaderboard, myTeamId, lang = 'en', timeOnly = false, showBoard = true, teamFlashId = null, myFlashClaims = null, onFlashClaimed,
-  activeTaskId = null,
+  activeTaskId = null, onOpenMessages, onAnnouncements,
 }: {
+  /** jaffa-race-screens: open the messages screen. With it, only the newest message shows here. */
+  onOpenMessages?: () => void;
+  /** Every announcement this team may read, dismissed ones too, for the messages screen. */
+  onAnnouncements?: (list: { id: string; text: string; createdAt?: string }[]) => void;
   /** The team's current mission: a "the staff sent you to X" notice shows only while X is current. */
   activeTaskId?: string | null;
   ctx: Ctx;
@@ -216,6 +222,23 @@ export default function LiveOps({
     return true;
   });
 
+  const isMessage = (a: AnnouncementDoc) => a.kind !== 'score' && a.kind !== 'forceAssign';
+  const report = useRef(onAnnouncements);
+  report.current = onAnnouncements;
+  useEffect(() => {
+    report.current?.(announcements.filter((a) => isMessage(a) && announcementVisibleTo(a, myTeamId))
+      .map((a) => ({ id: a.id, text: (lang === 'he' && a.messageHe ? a.messageHe : a.message) ?? '', createdAt: a.createdAt })));
+  }, [announcements, myTeamId, lang]);
+  const newestMessage = liveAnnouncements.find(isMessage)?.id;
+  function openMessages() {
+    setDismissed((prev) => {
+      const next = new Set([...prev, ...liveAnnouncements.filter(isMessage).map((a) => a.id)]);
+      saveDismissed(runId, next);
+      return next;
+    });
+    onOpenMessages?.();
+  }
+
   function dismiss(id: string) {
     setDismissed((prev) => {
       const next = new Set(prev).add(id);
@@ -241,6 +264,15 @@ export default function LiveOps({
       const createdMs = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       if (createdMs > mountedAt.current) haptic((a.delta ?? 0) >= 0 ? 'success' : 'warn');
     }
+  }, [liveAnnouncements]);
+
+  // jaffa-race-fixes: an organizer's message plays once. Score notices keep their own buzz above.
+  const cued = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const ids = newMessageIds(liveAnnouncements.filter((a) => a.kind !== 'score'), { sinceMs: mountedAt.current, seen: cued.current });
+    if (ids.length === 0) return;
+    for (const id of ids) cued.current.add(id);
+    feedback('alert');
   }, [liveAnnouncements]);
 
   const hasBanners = liveAnnouncements.length > 0 || liveFlashes.length > 0;
@@ -273,6 +305,17 @@ export default function LiveOps({
               </div>
               <button aria-label={translations[lang].liveOps.dismiss} className={`text-zinc-500 text-xs shrink-0 ${TAP_INLINE}`} onClick={() => dismiss(a.id)}>✕</button>
             </div>
+          );
+        }
+        if (onOpenMessages && isMessage(a)) {
+          if (a.id !== newestMessage) return null;
+          return (
+            <button key={a.id} type="button" onClick={openMessages} data-testid="message-banner"
+              className="flex w-full items-center gap-2 rounded-xl bg-accent/10 border border-accent/40 px-3 py-2 min-h-[48px] text-start">
+              <Icon name="megaphone" className="w-5 h-5 shrink-0 text-ink-fire" />
+              <span dir="auto" className="flex-1 min-w-0 line-clamp-2 text-sm font-semibold text-zinc-200">{lang === 'he' && a.messageHe ? a.messageHe : a.message}</span>
+              <span className="shrink-0 text-sm font-bold text-ink-fire">{translations[lang].flow.read}</span>
+            </button>
           );
         }
         return (
@@ -393,6 +436,27 @@ export function LeaderboardPeek({
   const [open, setOpen] = useState(false);
   const top = leaderboard.rankings.slice(0, 5);
   const mine = leaderboard.rankings.find((r) => r.teamId === myTeamId);
+  const L = translations[lang].liveOps;
+  // The header names the number that matters to this team (lib/boardHook.ts).
+  // An unpublished board keeps the plain "#rank" header it always had.
+  const hook = leaderboard.published ? boardHook(leaderboard.rankings, myTeamId, timeOnly) : ({ kind: 'unknown' } as const);
+  const hookText = hook.kind === 'gap' ? L.hookGap({ rank: hook.rank, gap: hook.gap, aboveRank: hook.aboveRank })
+    : hook.kind === 'tie' ? L.hookTie({ rank: hook.rank })
+      : hook.kind === 'lead' ? L.hookLead({ by: hook.by })
+        : hook.kind === 'tiedLead' ? L.hookTiedLead
+          : hook.kind === 'alone' ? L.hookAlone
+            : hook.kind === 'place' ? L.hookPlace({ rank: hook.rank })
+              : null;
+
+  // Slide the team's own row up when its rank improves. `riseKey` bumps on a
+  // rise, which remounts the row so the CSS animation replays (reduced motion:
+  // .rp-rank-rise is a no-op, see index.css).
+  const prevRank = useRef<number | undefined>(mine?.rank);
+  const [riseKey, setRiseKey] = useState(0);
+  useEffect(() => {
+    if (rankRose(prevRank.current, mine?.rank)) setRiseKey((k) => k + 1);
+    prevRank.current = mine?.rank;
+  }, [mine?.rank]);
 
   return (
     <Collapsible
@@ -400,23 +464,49 @@ export function LeaderboardPeek({
       onToggle={() => setOpen((o) => !o)}
       bodyClassName="px-3 pb-2 space-y-1"
       header={
-        <span className="truncate inline-flex items-center gap-1.5"><Icon name="trophy" className="w-4 h-4 shrink-0" />{translations[lang].liveOps.leaderboardHeading}
-          {leaderboard.frozen && <span className="ms-2 text-xs text-zinc-500">{translations[lang].liveOps.frozenTag}</span>}
-          {mine && <span className="ms-2 text-ink-fire font-mono">#{mine.rank}</span>}
+        <span className="min-w-0 inline-flex items-center gap-2" data-testid="board-hook">
+          <Icon name="trophy" className="w-5 h-5 shrink-0 text-ink-fire" />
+          {hookText ? (
+            <span className="min-w-0 flex flex-col">
+              <span className="text-[11px] leading-tight text-zinc-500">
+                {L.leaderboardHeading}
+                {leaderboard.frozen && <span className="ms-1">{L.frozenTag}</span>}
+              </span>
+              <span className="truncate font-semibold text-zinc-100 tabular-nums" data-testid="board-hook-text">{hookText}</span>
+            </span>
+          ) : (
+            <span className="truncate">
+              {L.leaderboardHeading}
+              {leaderboard.frozen && <span className="ms-2 text-xs text-zinc-500">{L.frozenTag}</span>}
+              {mine && <span className="ms-2 text-ink-fire font-mono">#{mine.rank}</span>}
+            </span>
+          )}
         </span>
       }
     >
-          {top.map((r) => (
-            <div
-              key={r.teamId}
-              className={`flex items-center justify-between text-sm ${r.teamId === myTeamId ? 'text-ink-fire font-semibold' : 'text-zinc-400'}`}
-            >
-              <span dir="auto" className="truncate min-w-0"><span className="font-mono me-2">{r.rank}</span>{r.teamName}</span>
-              <span className="font-mono shrink-0">
-                {timeOnly ? (() => { const s = boardTimeSeconds(r); return s != null ? formatDuration(s) : '—'; })() : r.score}
-              </span>
-            </div>
-          ))}
+          {/* overnight-ux P12: a team outside the top five still sees its own row, under the five. */}
+          {(mine && !top.some((r) => r.teamId === myTeamId) ? [...top, mine] : top).map((r) => {
+            const isMe = r.teamId === myTeamId;
+            return (
+              <div
+                key={isMe ? `${r.teamId}-${riseKey}` : r.teamId}
+                data-testid={isMe ? 'board-row-mine' : 'board-row'}
+                className={`flex items-center justify-between gap-2 text-sm rounded-lg px-2 py-1.5 ${isMe ? 'bg-accent/10 text-zinc-100 font-semibold' : 'text-zinc-300'} ${isMe && riseKey > 0 ? 'rp-rank-rise' : ''} ${isMe && r.rank > 5 ? 'mt-1 border-t border-glass-border' : ''}`}
+              >
+                <span dir="auto" className="truncate min-w-0 inline-flex items-center gap-2">
+                  <span className="w-5 shrink-0 inline-flex justify-center">
+                    {medalFor(r.rank - 1, 'w-5 h-5') ?? <span className="font-mono text-xs text-zinc-500 tabular-nums">{r.rank}</span>}
+                  </span>
+                  <span className={`truncate ${isMe ? 'font-extrabold' : ''}`}>{r.teamName}</span>
+                  {/* overnight-ux P12: the own row is unmistakably theirs, not only tinted. */}
+                  {isMe && <span data-testid="board-row-you" className="shrink-0 rounded-full bg-ink-fire px-2 py-0.5 text-[11px] font-bold leading-none text-white">{L.youTag}</span>}
+                </span>
+                <span className={`font-mono tabular-nums shrink-0 ${isMe ? 'text-ink-fire' : ''}`}>
+                  {timeOnly ? (() => { const s = boardTimeSeconds(r); return s != null ? formatDuration(s) : '—'; })() : r.score}
+                </span>
+              </div>
+            );
+          })}
     </Collapsible>
   );
 }

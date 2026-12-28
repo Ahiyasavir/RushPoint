@@ -14,15 +14,25 @@ import { isDailyQuotaRejection, staffRefusal } from '@rushpoint/shared';
 // TaskRunner's single `msg` sink carries BOTH progress ("Uploading photo…") and
 // rejections ("Too far, 120m away") and used to render them in identical neutral
 // grey. The tone travels with the text so the two can never be confused again.
-export type MessageTone = 'error' | 'progress';
+// 'wrong' is a WRONG ANSWER (race 10.12 debrief, player feel): not a failure of the app, so it
+// is drawn as a bold pill right under the inputs, where the player is looking, instead of a
+// small red line at the bottom of the card.
+export type MessageTone = 'error' | 'progress' | 'wrong';
 
 export interface TaskMessage {
   text: string;
   tone: MessageTone;
+  /** A second line under a wrong answer: how many tries are left, when that applies. */
+  detail?: string;
+  /** A step that was accepted: the line carries a drawn check (it used to append a glyph). */
+  good?: boolean;
 }
 
 /** Static Tailwind class string for a task-card message of this tone. */
 export function taskMessageClass(tone: MessageTone): string {
+  if (tone === 'wrong') {
+    return 'mt-3 mx-auto flex w-fit max-w-full items-start gap-2 rounded-2xl border-2 border-rp-alert bg-rp-alert/10 px-4 py-2 text-sm font-bold text-ink-alert';
+  }
   return tone === 'error'
     ? 'text-center text-sm mt-3 font-medium text-rp-alert'
     : 'text-center text-sm mt-3 text-zinc-300';

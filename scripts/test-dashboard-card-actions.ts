@@ -32,34 +32,31 @@ function eq<T>(label: string, got: T, want: T): void {
 const ALL_SIX: DashboardCardActionId[] = ['edit', 'launch', 'testRun', 'history', 'shareLink', 'delete'];
 // (publish|unpublish counts as the remaining one; asserted per-case below.)
 
-// ── inline is always Edit + Launch ───────────────────────────────────────────
+// ── ONE primary per card (overnight UX 15.12) ───────────────────────────────
+// The card used to carry Edit AND an orange "Launch ↗" at equal weight, plus a
+// live-run strip above them: three loud things competing. Now one primary verb:
+// Edit, or "open the live run" while one is running. Launch moves to the top of ⋯.
 console.log('\n── inline ──');
 for (const g of [undefined, null, {}, { visibility: 'public' }, { visibility: 'private' }]) {
-  eq(`inline is ['edit','launch'] for ${JSON.stringify(g)}`,
-    dashboardCardActions(g as never).inline, ['edit', 'launch']);
+  eq(`inline is ['edit'] for ${JSON.stringify(g)}`,
+    dashboardCardActions(g as never).inline, ['edit']);
+  eq(`inline is ['openRun'] while live for ${JSON.stringify(g)}`,
+    dashboardCardActions(g as never, { live: true }).inline, ['openRun']);
 }
 
-// ── overflow order + visibility ──────────────────────────────────────────────
 console.log('\n── overflow ──');
-// `history` (change: post-run-player-report) sits with the other post-launch
-// verbs and BEFORE share/delete: it is a read, not a publication or a destruction.
-// `shareLink` (change: game-share-link) REPLACED the public promo share. Two
-// entries both called "share" shipped for one deploy and the wrong one was the
-// one people pressed: it opens a URL that resolves only for a PUBLISHED game and,
-// on a published game with instant play, starts a solo demo run instead of
-// showing the reader the game. There is one share verb now, and it works whether
-// or not the game was ever published.
-eq('a private game overflows [testRun, history, publish, shareLink, delete]',
+eq('a private game overflows [launch, testRun, history, publish, shareLink, delete]',
   dashboardCardActions({ visibility: 'private' }).overflow,
-  ['testRun', 'history', 'publish', 'shareLink', 'delete']);
+  ['launch', 'testRun', 'history', 'publish', 'shareLink', 'delete']);
 eq('a game with no visibility overflows the publish variant',
   dashboardCardActions({}).overflow,
-  ['testRun', 'history', 'publish', 'shareLink', 'delete']);
-eq('a public game overflows [testRun, history, unpublish, shareLink, delete]',
+  ['launch', 'testRun', 'history', 'publish', 'shareLink', 'delete']);
+eq('a public game overflows [launch, testRun, history, unpublish, shareLink, delete]',
   dashboardCardActions({ visibility: 'public' }).overflow,
-  ['testRun', 'history', 'unpublish', 'shareLink', 'delete']);
-// The share entry is IDENTICAL for both, which is the fix: it is the one action
-// on this menu whose behaviour does not depend on the game's visibility.
+  ['launch', 'testRun', 'history', 'unpublish', 'shareLink', 'delete']);
+eq('while live, edit leads the overflow',
+  dashboardCardActions({ visibility: 'private' }, { live: true }).overflow,
+  ['edit', 'launch', 'testRun', 'history', 'publish', 'shareLink', 'delete']);
 eq('sharing does not depend on whether the game is published',
   dashboardCardActions({ visibility: 'private' }).overflow.filter((a) => a === 'shareLink'),
   dashboardCardActions({ visibility: 'public' }).overflow.filter((a) => a === 'shareLink'));
@@ -74,18 +71,19 @@ for (const g of [{}, { visibility: 'public' }, { visibility: 'private' }, { visi
 
 // ── coverage: every underlying action appears exactly once ───────────────────
 console.log('\n── coverage ──');
-function coverageOk(g: unknown): boolean {
-  const { inline, overflow } = dashboardCardActions(g as never);
+function coverageOk(g: unknown, live = false): boolean {
+  const { inline, overflow } = dashboardCardActions(g as never, { live });
   const all = [...inline, ...overflow];
   // Normalize the publish/unpublish slot to a single "publishToggle" bucket so
   // the six actions can be counted regardless of visibility.
   const norm = all.map((id) => (id === 'publish' || id === 'unpublish' ? 'publishToggle' : id));
-  const want = ['edit', 'launch', 'testRun', 'history', 'publishToggle', 'shareLink', 'delete'];
+  const want = ['edit', 'launch', 'testRun', 'history', 'publishToggle', 'shareLink', 'delete', ...(live ? ['openRun'] : [])];
   if (norm.length !== want.length) return false;
   return want.every((id) => norm.filter((x) => x === id).length === 1);
 }
 for (const g of [{}, { visibility: 'public' }, { visibility: 'private' }]) {
   check(`each action appears exactly once for ${JSON.stringify(g)}`, coverageOk(g));
+  check(`each action appears exactly once while live for ${JSON.stringify(g)}`, coverageOk(g, true));
 }
 void ALL_SIX;
 
@@ -98,8 +96,8 @@ for (const g of garbage) {
   try {
     const r = dashboardCardActions(g as never);
     wellFormed = Array.isArray(r.inline) && Array.isArray(r.overflow)
-      && JSON.stringify(r.inline) === JSON.stringify(['edit', 'launch'])
-      && r.overflow.length === 5 && r.overflow[r.overflow.length - 1] === 'delete'
+      && JSON.stringify(r.inline) === JSON.stringify(['edit'])
+      && r.overflow.length === 6 && r.overflow[r.overflow.length - 1] === 'delete'
       && coverageOk(g);
   } catch { threw = true; }
   check(`${JSON.stringify(g)} does not throw and is well formed`, !threw && wellFormed);

@@ -18,7 +18,9 @@ const SCALE5: IconName[] = ['face1', 'face2', 'face3', 'face4', 'face5'];
 const STORE_PREFIX = 'rushpoint.feedback.';
 
 function storeKey(runId: string) { return STORE_PREFIX + runId; }
-function alreadyHandled(runId: string): boolean {
+// Exported for the finish screen (player-simplify): the survey sits behind one tap, and that tap
+// must not be offered once this device already answered or dismissed it for this run.
+export function alreadyHandled(runId: string): boolean {
   try { return !!localStorage.getItem(storeKey(runId)); } catch { return false; }
 }
 function remember(runId: string, state: 'done' | 'dismissed') {

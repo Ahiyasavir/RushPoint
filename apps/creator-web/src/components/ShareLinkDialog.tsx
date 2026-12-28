@@ -8,8 +8,8 @@
 // and offers to publish the game, which is the exact thing this flow exists to
 // avoid. It does borrow the same three affordances (QR, copy, native share),
 // because a link people send from a phone needs all three.
+import { useEffect, useRef, useState } from 'react';
 import { usePlanGate } from './PlanSheet';
-import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import type { GameShareLink, ShareLinkRefusal } from '@rushpoint/shared';
@@ -24,6 +24,7 @@ import {
 } from '../services/calls';
 import { sharedGamePath } from '../lib/publicCreatorPath';
 import { TAP_TARGET } from '../lib/interaction';
+import { trackFunnel } from '../lib/funnelEvents';
 
 type LinkRow = GameShareLink & { refusal?: ShareLinkRefusal | null };
 
@@ -35,10 +36,18 @@ export function shareLinkUrl(token: string): string {
 
 const EXPIRY_CHOICES = [0, 7, 30, 90] as const;
 
-export default function ShareLinkDialog({ gameId, gameTitle, onClose }: {
+// creator-activation-funnel (2026-11-08): two of four new creators made a share link, opened it
+// themselves and never launched a run, because a share link SHOWS the game and nothing said so.
+// Once a link exists the dialog names the difference and offers the two real next steps. The
+// host page owns both actions; this dialog never imports launch logic.
+export default function ShareLinkDialog({ gameId, gameTitle, onClose, onPlayNow, onLaunchRun }: {
   gameId: string;
   gameTitle: string;
   onClose: () => void;
+  /** Test drive the game (the host's existing path). */
+  onPlayNow?: () => void;
+  /** Launch a real run with a join code (the host's existing launch path, with its checks). */
+  onLaunchRun?: () => void;
 }) {
   const t = useT();
   const s = t.share;
@@ -56,6 +65,13 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose }: {
   const [qrFor, setQrFor] = useState<string | null>(null);
   const [qr, setQr] = useState('');
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [justCreated, setJustCreated] = useState(false);
+  // On a phone the dialog has scrolled down to the create button by now; bring the next step back
+  // into view so it is seen, not just rendered above the fold.
+  const nextStepRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (justCreated) nextStepRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [justCreated]);
   useModalDismiss(onClose);
 
   async function reload() {
@@ -84,6 +100,8 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose }: {
         allowLaunch: allowLaunch && mayMove,
         ...(expiresInDays > 0 ? { expiresInDays } : {}),
       });
+      trackFunnel('share_link_created', { gameId });
+      setJustCreated(true);
       await reload();
     } catch (e) {
       const message = e instanceof Error ? e.message : '';
@@ -115,6 +133,7 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose }: {
   async function copyLink(token: string) {
     try {
       await navigator.clipboard.writeText(shareLinkUrl(token));
+      trackFunnel('share_link_copied', { gameId });
       setCopiedToken(token);
       setTimeout(() => setCopiedToken(null), 2000);
     } catch { /* no clipboard permission — the field below is selectable */ }
@@ -138,14 +157,18 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose }: {
   const dead = (links ?? []).filter((l) => !!l.refusal);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+    // No `items-center`: a dialog taller than a phone screen was centred by overflowing UPWARD, past
+    // scrollTop 0, so its title, close button and the next step were unreachable (found at 375x667,
+    // creator-activation-funnel). `my-auto` on the panel centres when it fits and pins to the top
+    // when it does not.
+    <div className="fixed inset-0 z-50 bg-black/50 flex justify-center p-4 overflow-y-auto">
       {/* The backdrop is a real <button>, not a clickable <div>: click-to-dismiss
           then costs no keyboard trap and no onClick on a non-interactive element,
           and the content below is a SIBLING rather than a child, so no
           stopPropagation is needed to keep a click inside from closing it. */}
       <button type="button" aria-label={s.close} onClick={onClose} className="absolute inset-0 w-full h-full cursor-default" />
       <div
-        className="relative bg-app-card border border-glass-border rounded-2xl w-full max-w-lg p-5 my-8"
+        className="relative bg-app-card border border-glass-border rounded-2xl w-full max-w-lg p-5 my-auto"
         role="dialog"
         aria-modal="true"
         aria-label={s.title}
@@ -164,6 +187,25 @@ export default function ShareLinkDialog({ gameId, gameTitle, onClose }: {
             ✕
           </button>
         </div>
+
+        {/* ── The next real step, once a link exists (creator-activation-funnel) ── */}
+        {justCreated && (onPlayNow || onLaunchRun) && (
+          <div ref={nextStepRef} className="rounded-xl border border-rp-fire/40 bg-rp-fire/5 p-3 mb-4 scroll-mt-4" data-testid="share-next-step">
+            <p dir="auto" className="text-sm text-[--ink-1] mb-2">{s.nextStepExplain}</p>
+            <div className="flex flex-wrap gap-2">
+              {onLaunchRun && (
+                <Button className="min-h-11" onClick={() => { onClose(); onLaunchRun(); }}>
+                  {s.nextStepLaunch}
+                </Button>
+              )}
+              {onPlayNow && (
+                <Button variant="ghost" className="min-h-11" onClick={() => { onClose(); onPlayNow(); }}>
+                  {s.nextStepPlay}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* ── What the next link will allow ── */}
         <div className="rounded-xl border border-[--rp-border] p-3 space-y-3 mb-4">

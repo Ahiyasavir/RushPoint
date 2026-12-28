@@ -141,8 +141,11 @@ export function stripUnsafeDisplayChars(value: string): string {
  * is not what the strip is for. A CRLF is kept as a single LF.
  */
 export function stripUnsafeProseChars(value: string): string {
-  return value.replace(/\r\n?/g, '\n').split('\n').map(stripUnsafeDisplayChars).join('\n');
+  return value.replace(/\r\n?/g, '\n').split('\n').map(stripUnsafeDisplayChars).join('\n').replace(/\n{3,}/g, '\n\n');
 }
+
+/** The name the 24.12 branch gave the same strip (change: jaffa-race-fixes). */
+export const stripUnsafeMultilineText = stripUnsafeProseChars;
 
 // ─── Structural winnability guard (wave-j J2/J3/J4) ───────────────────────────
 // The single SOURCE of the "a broken game can't be saved or published" rule,

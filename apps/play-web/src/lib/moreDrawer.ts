@@ -96,6 +96,8 @@ export function planMoreDrawer(input: MoreDrawerInput | null | undefined): MoreD
     tabs,
     totalBadge,
     empty: false,
-    defaultTab: (attention ?? tabs[0]).id,
+    // player-simplify: the drawer is labelled by its chat, so a usually empty photo feed
+    // never opens ahead of it.
+    defaultTab: (attention ?? (tabs[0].id === 'feed' && present.chat ? { id: 'chat' as const } : tabs[0])).id,
   };
 }

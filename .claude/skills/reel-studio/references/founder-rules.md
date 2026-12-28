@@ -188,3 +188,72 @@ contradicts one, follow the rule and tell him in one line.
     סרטון שגוללים, זה סרטון ששולחים בווצאפ... מי שפותח יראה כנראה עד הסוף, פשוט צריך לפתוח"). WhatsApp shows frame 0: put
     who it is for, what it is and "free" on it, over his face, and drop lines like "אל תדלגו על זה". Ask where a video will
     be shared before choosing the hook. Example: `drafts/24-madrichim`.
+
+## From 2026-10-22 (reel 23 "מהמיטה": v1 rejected, v2 approved the same evening)
+94. **Never send him a preview build.** `build.py --opening A` encodes at crf 26 for iteration; v1 went out that way
+    and his first note was "האיכות נראית על הפנים". Anything that reaches him is `--final` (or `variants.py --final`).
+    A wide take cropped into a close up also shows noise: denoise the clip (`hqdn3d`) and crop no tighter than ~900 px of a 2.7K source.
+95. **Cold open on the strongest VISUAL moment of the reel, wherever it happens in the story.** v1 opened on him in bed on the
+    phone and buried the notification explosion at second 17 ("ההוק לא נראלי מספיק חזק, סרטון אדיש"). v2 opens on the
+    explosion with a huge word and a hit, then cuts to the call that caused it.
+96. **No beat where he only looks** (at a phone, a laptop) without speaking or an event on screen: "מיותר לחלוטין".
+97. **He may ask for a dramatised element** (reel 23: dozens of fake "לאאאא / איזה באסה" notifications). Build it the way he
+    asks, with invented names except people he names, and record in the README that it is dramatised.
+98. **When a script for the reel already exists, build THAT script** (26.10, reel 25: v1 invented a new notebook story while
+    the 13.10 playbook already had "היעדים", and he rejected it: "זה לא מה שרצינו וכתבנו אליו סקריפט"). Before any idea
+    work, grep `docs/marketing/playbooks/` and `docs/marketing/videos/` for the reel's subject, and ask him if nothing is found.
+99. **Little camera movement on a single object** (26.10: "יותר מידי תזוזות" on the notebook). Hold one framing; let the
+    action (a hand, a stamp) be the only movement. Save the big move for ONE transition he can feel (reel 25: a dive into
+    the zero of 350, which he asked for: "טרנזישן מטורף בקטע של האירוע").
+100. **No shots of people running a race; show a cool MISSION instead** (26.10: "אל תעשה תמונה שרצים במרוץ, אני לא אוהב
+    את זה, תעשה איזו משימה מגניבה, מישהו שאוכל פלאפל על טיימר"). The reusable piece is
+    `RushPoint-reels-work/_shared/mission_shot.py`: vertical stock under the app's mission card with a live countdown.
+101. **People on screen should look like his Israeli audience** (26.10). First choice is real footage from his events
+    (the Google Photos album of המרוץ לציון), then stock that reads local. Not the tank top shots of him from the library.
+102. **Stock is welcome, and good stock beats his weak footage** (26.10: "תשיג סרטונים מגוגל"). Pexels portrait search
+    works through curl (`_stock-hunt/px.py`, up to 1440x2732, free license); Mixkit is landscape and lower resolution.
+    Ask him for a specific clip of his only when it is urgent.
+103. **Real music, not synthesised beds** (26.10: "המוזיקה לא מספיק טובה בסרטונים"). Use a real free track (Mixkit
+    `assets.mixkit.co/music/<id>/<id>.mp3`, free for commercial use) through `music: {file, offset, gain}` in the timeline,
+    with `offset` chosen so the track's measured drop lands on the reel's turn (`_music/`, librosa). The synthesised styles
+    in `lib/music*.py` are a fallback only.
+104. **Video over stills of a real event** (26.10: "למה אתה לא שם סרטונים? זה הרבה יותר יצא טוב"). When his album has
+    clips of the moment, use the clip (cropped to 9:16) and not the photo, even if the photo is sharper.
+105. **The writing hand must move like a person** (26.10: "היד שכותבת נראית סופר רובוטית", and with no hand "זה נראה מוזר"). A matted still hand pinned to a pen tip reads
+    as a robot when it glides during pauses and bounces at a fixed rate. Park it near the last stroke, travel only in the last 0.4 s on a minimum jerk arc (`goals.py hand_pose`), and use REAL pen recordings (`_sfx/`, Mixkit), never generated noise.
+106. **Every on screen message gets time to be read** (26.10, reel 26: seven notifications in two seconds, "אני לא מספיק
+    לקרוא"). About one second per short message, at most five, then a hold. And stock people must look real: an over
+    acted studio face "looks AI" (the screaming man in blue); prefer a natural scene (a man yelling into his phone in a kitchen).
+107. **No shot reused across reels** (28.10: "יש כבר כמה מהפריימים האלה בסרטון קודם וזה לא טוב שזה חוזר על עצמו"). Before
+    cutting a source, grep every reel's `make_timeline*.py` in the work folder for that source id and in point; a moment
+    already used elsewhere is out, even in another reel of the same batch.
+108. **Say "no material" instead of shipping a weak shot** (28.10: "אם אין לך חומרים לסרטון מסוים אז תגיד, זה עדיף על
+    להכין סרטון גרוע"). Cut the beat, or tell him exactly what is missing; never fill it with the nearest bad clip.
+109. **No app screen recordings until he says the builder is ready** (28.10: the builder screenshots read "מסובך ומסורבל";
+    he will ship a builder update first). Drawn app graphics with one big readable fact are fine.
+110. **A character for a story reel is chosen for gut appeal, not cleverness** (28.10: "אף אחד לא מכיר מה זה דוכיפת ...
+    תחשוב על משהו שפסיכולוגית יעבוד טוב על אנשים"). Puppies, babies, the underdog; never a symbol people must decode.
+111. **A trend that lives on its sound gets that sound, not a lookalike** (28.10, reel 29: "המוזיקה פשוט לא קשורה בעליל").
+    "Saxophones are getting louder" IS the saxophone audio; a generic dramatic track reads as unrelated. Deliver such a reel
+    without music and say which trending sound to add in the Instagram editor (licensed there, not in our file).
+112. **Every frame must SHOW the line on it** (28.10: "יש הרבה פריימים שלא כל כך קשורים"). A story beat ("he leads, they
+    follow, they are lost") needs footage of exactly that; crowd B roll under a caption is not that beat. If the library
+    has no such shot, write the shot list or shelve (rule 108).
+113. **The hook clip gets time to be watched** (28.10, reel 33: "תתן יותר זמן לראות את הקולה עפה באוויר ותעשה את זה יותר
+    מואר"). A borrowed impact clip of ~2 s is too short to enjoy: slow the flight (minterpolate, half speed) to ~4 s and
+    lift a dark clip with a curve before the cut.
+114. **Say how RushPoint is used in his words: "נכנסים לאתר, אומרים למחולל המשחקים איזה מירוץ אתם רוצים, משחקים עם
+    החברים"** (28.10). Not "שמים משימות על טיימר": the creator does not hand place missions in the pitch, the game generator
+    builds the race. Any reel that explains the process uses these three steps.
+115. **"Like in the video I sent" means EXACTLY that clip, untouched** (28.10, reel 33, after v2 and v3 slowed, brightened and
+    reversed it: "אל תערוך אותו, שהוא יראה בול אותו דבר"). Crop out the platform UI and nothing else: same speed, same colour,
+    same start. If a note can be read two ways ("more time", "brighter"), ask which part before re-editing a borrowed clip.
+116. **Footage from "המירוץ לציון" is FORBIDDEN from now on** (29.10, Ahiya: "אסור להשתמש בחומרים מהמרוץ לציון מעכשיו").
+    Nothing from `_race-album` (the Google Photos album: videos, photos), the race opening film's participants, or any library
+    clip shot at that race, in any new cut or re-edit. Drafts 25, 27 and 28 contain it and must not be posted; rebuild them
+    from stock if they are wanted.
+
+117. **A card people must read stays on screen and animates** (2.11, day 0 reel: "הפוסטר עומד קצת מידי זמן"). A static poster for 2 s is unread. The items land one by one, big, no captions over them, and the call to action ("החוקים בתיאור") is the largest thing on the card from its first frame and repeats on the last shot ("זה חייב להיות סופר סופר ברור").
+118. **Centred screens are centred on the frame** (2.11: "קצת מוטה לצד ימין, זה לא נראה טוב"). Keeping off the right column in the safe zone must not shift a full screen graphic; he reads the shift at once.
+119. **No silence under a card** (2.11: "יש שתיקה מוזרה"). If his voice ends before the card does, fill it with sound: a tick per item and a crowd roar (he chose the roar). When a request needs a recording with no clear licence, say so at once and offer him to record it.
+120. **Say which music you changed, and level his voice first** (2.11: "גם לא שינית את המוזיקה וגם הקול שלי מדבר הוא חלש מידי"). Voice takes about -15 LUFS relative to music near -29; on this reel the voice files got +5 dB (the quiet opening line +11) and the music -19.

@@ -114,8 +114,10 @@ export default function MissionSheet({ children, openKey, headerH = 56, onHeight
       >
         <span aria-hidden="true" className="block w-12 h-1.5 rounded-full bg-zinc-600" />
       </div>
-      <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
-        {children}
+      <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4">
+        {/* The bottom gap is inside: padding on the scroller itself would lift the docked button off the
+            edge and let text show under it (jaffa-race-screens). */}
+        <div className="pb-4">{children}</div>
       </div>
     </div>
   );

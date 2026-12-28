@@ -24,6 +24,9 @@ export const TOP_OVERLAY_ORDER = {
   handover: 25,
   /** Transient celebration. Never outranks a problem. */
   powerUp: 30,
+  /** The published board moved past or under this team (overnight-ux P10). A friendly line,
+   *  just below a celebration and above any quiet note. */
+  rankChange: 32,
   /** Approved media still uploading in the background (change: background-media-upload). A
    *  quiet note, not a problem: below a celebration's moment, above a share acknowledgement. */
   backgroundUpload: 35,

@@ -13,6 +13,7 @@ Nothing is sent or uploaded anywhere.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -41,6 +42,10 @@ def deliver(reel: str, op: str, video: Path, cover: Path) -> Path:
          "-crf", str(CFG["video"]["crf_delivery"]), "-profile:v", "high", "-level", "4.1",
          "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(out)])
     shutil.copy(cover, dst / cover.name)
+    # the delivery is a new encode: its QA travels with it, so phone_copy can tell it was checked
+    rep = json.loads(video.with_suffix(".qa.json").read_text(encoding="utf-8"))
+    rep["video_sha256"] = qa.sha256_of(out)
+    out.with_suffix(".qa.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
 
 
