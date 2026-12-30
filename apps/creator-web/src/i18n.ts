@@ -97,6 +97,8 @@ const HE = {
     trustFreePlayers:   (n: number) => `${n} שחקנים חינם / ריצה`,
     signupBandTitle: 'צור חשבון חינמי',
     signupBandSub:   'המשחק הראשון שלך לוקח כחמש דקות.',
+    promoTitle:  'ככה נראה מרוץ בשטח',
+    promoAria:   'סרטון הדגמה של RushPoint',
     features: [
       { icon: '🎯', title: 'בוני ויזואלי',  body: 'גרור שלבים ומשימות גיאוגרפיות על המפה. חידון, תמונה, גיאופנס, תחנה חכמה, רצף. ללא קוד.' },
       { icon: '🗺️', title: 'כל קבוצה בדרך שלה', body: 'המערכת שולחת כל קבוצה לעצירה הבאה לפי מרחק, כמה עמוסה העמדה וכמה הקבוצה מהירה. כך שקבוצות לא מתקבצות.' },
@@ -1733,6 +1735,8 @@ const EN: typeof HE = {
     trustFreePlayers:   (n: number) => `${n} free players / run`,
     signupBandTitle: 'Create your free account',
     signupBandSub:   'Your first game takes about five minutes.',
+    promoTitle:  'This is a race in the field',
+    promoAria:   'RushPoint promo video',
     features: [
       { icon: '🎯', title: 'Visual builder',  body: 'Drag stages and geolocated tasks onto a map. Quiz, photo, geofence, smart station, sequence. No code required.' },
       { icon: '🗺️', title: 'Every team its own way', body: 'The system sends each team to its next stop by distance, how busy the stop is, and how fast the team is. Teams never bunch up.' },
