@@ -513,6 +513,23 @@ function Landing({ authCard }: { authCard: ReactNode }) {
           </div>
         </div>
 
+        {/* Promo video — the marketing team's clip of a real field race */}
+        <div className="pb-20 -mt-6 animate-fade-up" style={{ animationDelay: '220ms' }}>
+          <h2 className="text-center font-brand text-2xl font-bold text-[--ink-1] mb-6">{l.promoTitle}</h2>
+          <div className="relative max-w-3xl mx-auto rounded-2xl overflow-hidden border border-[--rp-border] shadow-2xl bg-black">
+            <div className="pointer-events-none absolute -inset-6 rounded-[2rem] bg-rp-fire/20 blur-3xl -z-10" />
+            <video
+              className="block w-full h-auto max-w-full"
+              src="/promo.mp4"
+              poster="/promo-poster.jpg"
+              controls
+              playsInline
+              preload="metadata"
+              aria-label={l.promoAria}
+            />
+          </div>
+        </div>
+
         {/* Sign-up band */}
         <div id="signin" className="scroll-mt-20 flex flex-col items-center pb-20">
           <h2 className="font-brand text-2xl font-bold text-[--ink-1]">{l.signupBandTitle}</h2>
